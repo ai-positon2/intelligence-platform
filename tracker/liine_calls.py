@@ -387,23 +387,32 @@ Maintain a neutral, professional, HIPAA-safe tone
 
 Output must be 3-4 lines only, no bullet points, no headings, no extra commentary"""
 
-# How the team sets Type (AU), written from 3,400 calls they typed by hand in the PSCHR sheet and tightened after checking the
-# model against them (2026-11-30): the team types a call by what the caller WANTED, not by how the call ended, so a voicemail
-# asking for a Botox appointment is an Opportunity and one asking to move an appointment is a Reschedule.
-TYPE_RULES = """Then choose the call's Type: exactly one label. Decide by what the caller wanted, not by how the call ended (a voicemail, an unanswered transfer or a promised callback does not change what the caller wanted). Go down this list and take the FIRST that fits:
+# How the team sets Type, written from the PSCHR sheet (2026-11-30): what the team typed on 7,241 calls against Liine's own
+# outcome and call type. Liine's outcome decides first (on the calls Liine marked Booked the team keeps Booked; on Not Booked it
+# mostly says Opportunity; with no outcome it almost never says Booked or Opportunity), then what the caller wanted.
+TYPE_RULES = """Then choose the call's Type: exactly one label. Liine has already decided whether the call was a booking opportunity: its outcome is given with the transcript. Start from it.
 
-1. Booked Later: Liine's outcome is "Booked Later". Always use it then.
-2. Booked: an appointment (consultation, procedure, treatment, injectables, follow-up visit) was booked or confirmed on this call.
-3. Reschedule: the caller wanted to move an existing appointment, or said they cannot keep one (also when they left a voicemail or asked to be called back about it).
-4. Not Booked: the caller wanted a service but it cannot happen for a reason that ends it: the treatment is not offered, their insurance is not accepted, they are not a candidate, the practice is too far, or they turned down the price.
-5. Opportunity: the caller (new or existing) wanted a new appointment, consultation, treatment or price for a service and nothing was booked yet: still deciding, checking dates, deposit not paid, left a voicemail asking for an appointment, the transfer was not answered, or a callback was promised.
-6. Call Back: the caller needs the practice to call back about something that is not a new booking or a reschedule: a question for a doctor or nurse, a follow-up on a clearance, a form or a result, or a message taken for staff.
-7. General: an existing patient or other caller whose need was met or was only information or admin: post-op or medical questions answered, records, billing, prescriptions, products, directions, hours, confirming or cancelling an appointment without rebooking, a referral office checking on a patient.
-8. Wrong: a wrong number, a sales or vendor call, spam or a scam, another business, or a caller who never meant to reach this practice.
-9. Job Inquiry: about a job, an application, employment verification or a reference.
-10. Unknown: what the caller wanted cannot be told: IVR or voicemail with no message, silence, a dropped or cut-off call, or a transcript too short or garbled to understand.
+A. Liine's outcome is "Booked Later": the Type is Booked Later.
 
-Liine's outcome and reason not booked (given with the transcript) are strong evidence, but the transcript decides, except for Booked Later."""
+B. Liine's outcome is "Booked": the Type is Booked, unless the transcript shows the call was plainly not about booking (a wrong number, a sales call, a job enquiry: then that label).
+
+C. Liine's outcome is "Not Booked" (Liine saw a chance to book and nothing was booked):
+   - Opportunity: the usual answer. The caller wanted a service, consultation, treatment or price and nothing was booked: still deciding, checking dates, needs records or a clearance first, the transfer was not answered, a message was taken, the call dropped.
+   - Call Back: the caller is mainly waiting to be called back about an existing matter (a question for a nurse or doctor, a result, a form), not asking for a new service.
+   - Reschedule: the caller wanted to move an existing appointment.
+   - Not Booked: the caller was told plainly it cannot happen and accepted that: the treatment is not offered, they are not a candidate, their insurance is not accepted.
+   - General: the call was not really about booking anything new: an existing patient's question, billing, records, a post-op concern.
+
+D. Liine gave no outcome (Liine did not see a booking opportunity). Do not use Booked, Booked Later or Not Booked here:
+   - Reschedule: the caller wanted to move an existing appointment to another day or time, or said they cannot make it (even when a new time was set on the call, or they left a voicemail about it).
+   - Call Back: the caller left a message or asked to be called back about an existing matter and is waiting for that call.
+   - Opportunity: only a voicemail or message from someone asking for a NEW appointment, consultation or treatment.
+   - General: everything else with a real purpose, mostly existing patients: questions, post-op or medical concerns, prescriptions, billing, records, directions, hours, confirming an appointment, cancelling without rebooking, booking a routine follow-up.
+   - Wrong: a wrong number, a sales or vendor call, spam or a scam, another business, or a caller who never meant to reach this practice.
+   - Job Inquiry: about a job, an application, employment verification or a reference.
+   - Unknown: what the caller wanted cannot be told: IVR or voicemail with no message, silence, a dropped or cut-off call, a transcript too short or garbled to understand.
+
+Wrong, Job Inquiry and Unknown apply under B and C too when the transcript plainly shows them."""
 
 SCHEMA = {
     "type": "object",
