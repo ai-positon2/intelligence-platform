@@ -1,11 +1,10 @@
 {
   "counts": {
     "C-Suite Join": 959,
-    "C-Suite Exit": 126,
-    "News Mention": 1
+    "C-Suite Exit": 127
   },
   "total": 1086,
   "companies": 1251,
-  "generated_at": "2026-11-23T20:31:45.206991+00:00",
-  "cutoff": "2026-11-16T20:31:45.203751+00:00"
+  "generated_at": "2026-11-30T21:38:23.096727+00:00",
+  "cutoff": "2026-11-23T21:38:23.093342+00:00"
 }
