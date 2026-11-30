@@ -5378,7 +5378,9 @@ def paid_liine_calls_status():
         # cannot be read must not be retried on every poll of the page).
         stale = not st or (st["status"] != "running" and (_age(st.get("readAt")) is None or _age(st.get("readAt")) > LIINE_CALLS_AUTO_SYNC_S)
                            and (_age(st.get("finishedAt")) is None or _age(st.get("finishedAt")) > 600))
-        if stale:
+        # A job a deploy or a restart stopped (no heartbeat for three minutes) is picked up at once: it goes on from the first
+        # call not yet read.
+        if stale or (st and st["status"] == "stalled"):
             job.start(b["key"], email)
             st = store.get_sync(b["key"], job.STALE_S)
         ev = dict((st or {}).get("eval") or {})

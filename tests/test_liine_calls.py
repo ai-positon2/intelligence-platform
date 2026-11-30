@@ -379,6 +379,27 @@ def test_status_lists_the_brands_and_says_when_a_brand_has_no_sheet():
     assert "brand" not in c.get("/p2/paid-marketing/api/liine/calls/status?brand=../../x").get_json()
 
 
+def test_status_picks_up_a_stopped_job_at_once_but_not_a_fresh_finished_one(monkeypatch):
+    started = []
+    monkeypatch.setattr(job, "start", lambda *a, **k: started.append(a) or True)
+    for name in ("counts", "agreement"):
+        monkeypatch.setattr(store, name, lambda *a, **k: {})
+    monkeypatch.setattr(store, "facets", lambda *a, **k: {})
+    now = dt.datetime.now(dt.timezone.utc).isoformat()
+    state = {"status": "stalled", "readAt": now, "finishedAt": None, "eval": {}}
+    monkeypatch.setattr(store, "get_sync", lambda *a, **k: dict(state))
+    c = client_as(STAFF)
+    c.get("/p2/paid-marketing/api/liine/calls/status?brand=pschr")
+    assert len(started) == 1
+    state.update(status="done", finishedAt=now)
+    c.get("/p2/paid-marketing/api/liine/calls/status?brand=pschr")
+    assert len(started) == 1
+    old = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=7)).isoformat()
+    state.update(readAt=old, finishedAt=old)
+    c.get("/p2/paid-marketing/api/liine/calls/status?brand=pschr")
+    assert len(started) == 2
+
+
 def test_rows_pass_only_known_filters_and_export_is_an_xlsx(monkeypatch):
     seen = {}
 
