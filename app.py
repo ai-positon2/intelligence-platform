@@ -23742,7 +23742,7 @@ def _vimi_accounts(call):
 def _vimi_web(question):
     from tracker import claude_websearch as cw
     res = cw.ask("You answer one research question from the public web. Be exact and brief, give dates, say plainly when sources disagree or nothing was found, and never use an em dash.",
-                 question, max_uses=3, max_tokens=2000, timeout=75.0, deadline=100.0)      # the call's own wall-clock bound is 40 minutes: a chat answer must not wait that long; narrow questions finish well inside this
+                 question, max_uses=3, max_tokens=2000, timeout=75.0, deadline=100.0, tool_versions=("web_search_20250305", "web_search_20260209", "web_search_20260318"))      # the call's own wall-clock bound is 40 minutes: a chat answer must not wait that long; narrow questions finish well inside this
     if res.get("error") and not res.get("text"):
         raise RuntimeError((res["error"] or {}).get("detail") or "the web search failed")
     return res.get("text") or ""

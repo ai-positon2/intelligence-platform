@@ -438,7 +438,7 @@ def spend_usd(record: dict) -> float:
 def _ask(system: str, user: str, *, max_uses: int = 8, max_tokens: int = 8000,
         timeout: float = 280.0, model: str | None = None,
         temperature: float | None = 0.0,
-        deadline: float | None = None) -> dict:
+        deadline: float | None = None, tool_versions: tuple | None = None) -> dict:
     """One streamed Claude call, with the web_search tool when max_uses > 0.
 
     max_uses <= 0 means "no tool at all", which is a real mode rather than a
@@ -484,7 +484,9 @@ def _ask(system: str, user: str, *, max_uses: int = 8, max_tokens: int = 8000,
     model_id = model or os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-5")
 
     global _WEB_SEARCH_TOOL
-    if max_uses > 0:
+    if max_uses > 0 and tool_versions:
+        versions = tuple(tool_versions)                  # a caller that wants a quick lookup names the basic tool (the newer ones run extra code steps: minutes, not seconds)
+    elif max_uses > 0:
         versions = WEB_SEARCH_TOOL_VERSIONS
         if _WEB_SEARCH_TOOL in versions:
             versions = (_WEB_SEARCH_TOOL,) + tuple(v for v in versions if v != _WEB_SEARCH_TOOL)
@@ -536,7 +538,7 @@ def _ask(system: str, user: str, *, max_uses: int = 8, max_tokens: int = 8000,
             break
         else:
             used_version = version
-            if version and _WEB_SEARCH_TOOL != version:
+            if version and not tool_versions and _WEB_SEARCH_TOOL != version:
                 _WEB_SEARCH_TOOL = version
                 logger.info("claude_websearch: tool version '%s' confirmed working", version)
             break
@@ -792,7 +794,8 @@ def _limit_kind(message: str) -> str:
 
 def ask(system: str, user: str, *, max_uses: int = 8, max_tokens: int = 8000,
         timeout: float = 280.0, model: str | None = None,
-        temperature: float | None = 0.0, deadline: float | None = None):
+        temperature: float | None = 0.0, deadline: float | None = None,
+        tool_versions: tuple | None = None):
     """Record and bound event-worker calls; other platform callers are unchanged.
 
     reserve_call decides what is replayed. A stored reply that failed for a
@@ -810,7 +813,7 @@ def ask(system: str, user: str, *, max_uses: int = 8, max_tokens: int = 8000,
     from .event_intel_jobs import CURRENT, reserve_call, finish_call
     import time
     kw = dict(max_uses=max_uses, max_tokens=max_tokens, timeout=timeout,
-              model=model, temperature=temperature, deadline=deadline)
+              model=model, temperature=temperature, deadline=deadline, tool_versions=tool_versions)
     if CURRENT.get() is None:
         return _ask(system, user, **kw)
     began = time.monotonic()

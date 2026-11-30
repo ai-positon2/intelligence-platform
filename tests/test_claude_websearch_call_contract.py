@@ -186,3 +186,16 @@ def test_a_stored_success_is_replayed_without_a_call(ledger, transport):
     r = C.ask("s", "u")
     assert r["text"] == "kept" and transport["calls"] == 0
     assert ledger["finished"] == []
+
+
+# ── a quick lookup can ask for the basic search tool ─────────────────────────
+
+def test_a_caller_can_name_the_search_tool_versions_and_the_process_wide_choice_is_left_alone(transport):
+    """The newest dated versions run extra code steps and take minutes: the Master Agent's chat names the basic one first. That choice must not become
+    every other caller's, and a version the provider refuses falls through to the next one named."""
+    C._WEB_SEARCH_TOOL = None
+    C.ask("s", "u", tool_versions=("web_search_20250305", "web_search_20260209"))
+    assert transport["kw"]["tools"][0]["type"] == "web_search_20250305" and C._WEB_SEARCH_TOOL is None
+    C.ask("s", "u")
+    assert transport["kw"]["tools"][0]["type"] == C.WEB_SEARCH_TOOL_VERSIONS[0]
+    C._WEB_SEARCH_TOOL = None
