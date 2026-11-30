@@ -304,7 +304,9 @@ TOOL_SPECS = [
              "field": {"type": "string"}, "fn": {"type": "string", "enum": list(vd.FUNCS)}, "as": {"type": "string"}}, "required": ["fn"]}}},
          "required": ["id"]}},
     {"name": "web_research",
-     "description": "Search the public web for something the platform does not hold (a company's news, an industry benchmark, how an ad platform feature works). One focused question per call. Never use it for the team's own accounts or data.",
+     "description": ("Search the public web for something the platform does not hold (a company's news, an industry benchmark, how an ad platform feature works). Never use it for the team's own accounts or data. "
+                     "Ask ONE NARROW question per call (one platform, one topic, e.g. 'Meta Reels video specs: aspect ratio, resolution, length, file size'): a broad question needs many searches and is slow and may be cut short. "
+                     "For several topics, make several calls in the same step: they run together. Say what the answer must contain (the numbers, the dates)."),
      "input_schema": {"type": "object", "properties": {"question": {"type": "string"}}, "required": ["question"]}},
 ]
 TOOL_NAMES = tuple(t["name"] for t in TOOL_SPECS)

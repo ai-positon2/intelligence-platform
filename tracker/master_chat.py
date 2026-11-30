@@ -96,7 +96,8 @@ def instructions(*, roster, today=None, is_admin=False, email="", name="", notes
         "3. Get exact numbers from the source: google_ads_query and meta_graph from code, or agent_data / read_agent. Prefer pulling the raw rows into the sandbox and computing there over reading digests by eye. "
         "BE QUICK, because every step costs the person's time: work out every read you need first, then fetch them all in ONE code run (asyncio.gather) that also does the whole calculation and prints the final figures and tables ready to quote. "
         "Fewer, bigger code runs beat many small ones: no separate run to look at the data's shape (the guides below give the field names and units), no run only to print what the last one fetched, and never read again what you already have (variables stay in the sandbox). "
-        "For a simple lookup, answer right after the read.\n"
+        "For a simple lookup, answer right after the read. "
+        "For the public web (specs, benchmarks, how a feature works) make several NARROW web_research calls in one step (one platform and one topic each), not one broad question: broad searches are slow and get cut short.\n"
         "4. Verify before you answer. Re-compute key totals a second way when they matter (campaign rows against the account total, a GAQL total against the agent's figure). If two sources disagree, find out why (date range, time zone, conversion action, attribution, a removed campaign) and say which you trust and why.\n"
         "5. Answer: the answer first, then the evidence, then what to do. Name campaigns, ad groups, keywords and search terms, with the money at stake.\n"
         "6. Work as long as the question needs: a simple lookup is two or three tool calls; a full analysis can be many. Do not stop at a first read if it leaves the question half answered.",
