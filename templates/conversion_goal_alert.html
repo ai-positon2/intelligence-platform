@@ -1,0 +1,52 @@
+{% extends "_paid_base.html" %}
+{% block title %}Conversion Goal Alert{% endblock %}
+{% block content %}
+<div class="pm pm-cga" id="cga" data-channel="{{ channel }}">
+  <section class="pm-hero">
+    <div class="pm-hero-l">
+      <span class="pm-eyebrow"><span class="d"></span>Paid Marketing · Monitoring</span>
+      <h1 class="pm-title">Is every conversion goal <span class="pm-grad">still recording?</span></h1>
+      <p class="pm-sub">Every day the agent holds each Google Ads <b>conversion goal's last 7 days against the 7 before</b> (on Monday 30 Nov: 23 to 29 Nov against 16 to 22 Nov) and tells the
+        Slack channel <b>when a goal stopped, went silent or lost most of its conversions</b> while the account kept spending. Nothing is changed in an account.</p>
+    </div>
+  </section>
+
+  <section class="pm-panel cga-rules">
+    <div class="pm-panel-h"><span class="pm-panel-t">What it alerts</span><span class="pm-panel-s">Slack channel <b id="chan"></b></span></div>
+    <ul class="cga-list">
+      <li><b>Stopped</b> (high when the earlier week had 5 or more conversions, else medium): no conversions in the last 7 days, some in the 7 before.</li>
+      <li><b>Silent</b> (medium): none in either week, but some in the 14 days before. It stopped a while ago.</li>
+      <li><b>Dropped</b> (medium, high at 80 percent or more): at least half down on an earlier week of 10 or more conversions.</li>
+      <li><b>All goals stopped</b> (high): every goal of an account at once, one alert for the account because the cause is shared (tag manager, thank-you page, site change).</li>
+    </ul>
+    <p class="pd-foot">Stopped and silent need the account to have spent in the last 7 days, and a drop needs the spend to hold (at least 70 percent of the week before), so a paused account is not an alert.
+      Conversions are Google's "All conversions", so goals not used for bidding are watched too. Each new problem is alerted once; the first run only sets the baseline and sends nothing.</p>
+  </section>
+
+  <section class="pm-panel" id="statePanel">
+    <div class="pm-panel-h"><span class="pm-panel-t">Status</span><span class="pm-panel-s" id="runNote"></span></div>
+    <div class="pd-strip" id="kpis"></div>
+    <div class="cga-actions">
+      <button class="pm-btn" id="runBtn" type="button">Run now</button>
+      <button class="pm-btn-ghost" id="testBtn" type="button">Send a test message to Slack</button>
+      <span class="pm-panel-s" id="actionNote"></span>
+    </div>
+  </section>
+
+  <section class="pm-panel">
+    <div class="pm-panel-h"><span class="pm-panel-t">Open problems</span><span class="pm-panel-s" id="openNote"></span></div>
+    <div id="open"></div>
+  </section>
+  <section class="pm-panel">
+    <div class="pm-panel-h"><span class="pm-panel-t">Fixed lately</span></div>
+    <div id="fixed"></div>
+  </section>
+  <section class="pm-panel">
+    <div class="pm-panel-h"><span class="pm-panel-t">Recent runs</span></div>
+    <div id="runs"></div>
+  </section>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/conversion_goal_alert.js') }}?v=1"></script>
+{% endblock %}
