@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>{% block title %}{% endblock %} · Paid Marketing Agents</title>
+  <title>{% block title %}{% endblock %} · {{ crumb[0] if crumb else 'Paid Marketing Agents' }}</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -15,7 +15,7 @@
   <link rel="stylesheet" href="/static/css/aurora-app.css?v=3">
   <script src="/static/js/aurora.js?v=1" defer></script>
   <link rel="stylesheet" href="/static/css/thinking-orb.css">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/paid_marketing.css') }}?v=75">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/paid_marketing.css') }}?v=76">
   {% block head %}{% endblock %}
 </head>
 <body>
@@ -29,9 +29,9 @@
       <div class="breadcrumb">
         <a href="/p2/hub" class="bc-link">Hub</a>
         <span class="bc-sep">›</span>
-        <a href="/p2/paid-marketing" class="bc-link">Paid Marketing Agents</a>
+        <a href="{{ crumb[1] if crumb else '/p2/paid-marketing' }}" class="bc-link">{{ crumb[0] if crumb else 'Paid Marketing Agents' }}</a>
         <span class="bc-sep">›</span>
-        <span class="bc-cur" style="color:#fbbf24">{{ self.title() }}</span>
+        <span class="bc-cur" style="color:{{ accent or '#fbbf24' }}">{{ self.title() }}</span>
       </div>
     </div>
     <div class="topbar-right">

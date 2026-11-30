@@ -256,20 +256,39 @@ def client_as(email):
 
 def test_the_page_and_api_need_a_position2_login():
     anon = client_as(None)
-    for path in ("/p2/paid-marketing/gsc-agent", "/p2/paid-marketing/api/gsc/status"):
+    for path in ("/p2/seo-aeo/gsc-agent", "/p2/paid-marketing/gsc-agent", "/p2/paid-marketing/api/gsc/status"):
         assert anon.get(path).status_code == 302, path
     assert anon.post("/p2/paid-marketing/api/gsc/chat", data="{}", content_type="application/json", headers=SAME).status_code == 302
     assert anon.get("/p2/paid-marketing/api/gsc/jobs/" + "a" * 32).status_code == 302
 
 
-def test_the_page_renders_for_staff():
-    html = client_as(STAFF).get("/p2/paid-marketing/gsc-agent").get_data(as_text=True)
+def test_the_page_renders_for_staff_under_the_seo_hub():
+    html = client_as(STAFF).get("/p2/seo-aeo/gsc-agent").get_data(as_text=True)
     assert "Google Search Console Agent" in html and "js/gsc_agent.js" in html
+    assert 'href="/p2/seo-aeo" class="bc-link">SEO + AEO</a>' in html and 'class="bc-link">Paid Marketing Agents</a>' not in html and "SEO + AEO · Organic search" in html
 
 
-def test_the_card_is_on_the_paid_marketing_page():
-    html = client_as(STAFF).get("/p2/paid-marketing").get_data(as_text=True)
-    assert 'href="/p2/paid-marketing/gsc-agent" class="dash-card active c-gsc"' in html
+def test_the_old_paid_marketing_address_goes_to_the_new_one():
+    r = client_as(STAFF).get("/p2/paid-marketing/gsc-agent")
+    assert r.status_code == 301 and r.headers["Location"].endswith("/p2/seo-aeo/gsc-agent")
+
+
+def test_the_card_is_in_the_seo_hub_and_no_longer_in_the_paid_marketing_hub(monkeypatch):
+    monkeypatch.setitem(appmod._SEO_MANIFEST, "tools", None)
+    monkeypatch.setattr(appmod.requests, "get", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("offline")))
+    seo = client_as(STAFF).get("/p2/seo-aeo").get_data(as_text=True)
+    assert 'href="/p2/seo-aeo/gsc-agent"' in seo and "Google Search Console Agent" in seo
+    paid = client_as(STAFF).get("/p2/paid-marketing").get_data(as_text=True)
+    assert "gsc-agent" not in paid and "Google Search Console Agent" not in paid
+
+
+def test_a_manifest_that_already_has_the_tool_does_not_get_it_twice(monkeypatch):
+    class R:
+        def raise_for_status(self): pass
+        def json(self): return {"tools": [{"slug": "gsc-agent", "name": "x", "path": "/x"}, {"slug": "other", "name": "o", "path": "/o"}]}
+    monkeypatch.setitem(appmod._SEO_MANIFEST, "tools", None)
+    monkeypatch.setattr(appmod.requests, "get", lambda *a, **k: R())
+    assert [t["slug"] for t in appmod._seo_tools()].count("gsc-agent") == 1
 
 
 def post(c, body):
