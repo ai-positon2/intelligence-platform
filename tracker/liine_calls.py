@@ -53,6 +53,8 @@ TEAM_COLS = {
 }
 TABS = {"calls": "Liine Calls", "forms": "Liine Forms"}
 LOOKUP_COLS = ("lead status look", "type of the call")
+# Headers that would be Liine's own transcript TEXT (not the Call_Transcript link), if Liine adds one to its export.
+TRANSCRIPT_TEXT_COLS = ("transcript", "transcript_text", "call_transcript_text", "transcription", "call_transcription")
 
 
 def letter(i):
@@ -179,9 +181,9 @@ class SheetHead:
             self.liine.setdefault(h.lower(), i)
         self.team = head[self.end + 1:]
         self.text_col = None                                    # a transcript TEXT column in Liine's part (the link does not count)
-        for name, i in self.liine.items():
-            if "transcript" in name and name != "call_transcript":
-                self.text_col = i
+        for name in TRANSCRIPT_TEXT_COLS:
+            if name in self.liine:
+                self.text_col = self.liine[name]
                 break
 
     def has_liine(self):
@@ -227,9 +229,9 @@ def transcript_of(cells, pasted="", liine_text=""):
     2. The Call_Transcript cell itself, if Liine ever puts the text there instead of a link.
     3. The transcript the team pasted ("No Transcript", in any case, means none).
     """
-    for t in (liine_text, cells[C_LINK] if not re.match(r"^\s*https?://", cells[C_LINK] or "") else "", pasted):
+    for t in (liine_text, cells[C_LINK], pasted):
         t = (t or "").strip()
-        if t and t.lower() != NO_TRANSCRIPT.lower() and len(t) > 20:
+        if t and t.lower() != NO_TRANSCRIPT.lower() and len(t) > 20 and not re.match(r"^https?://\S*$", t):
             return t
     return ""
 
@@ -282,6 +284,17 @@ def sheet_date(d):
     return "%d/%d/%d" % (d.month, d.day, d.year) if d else ""
 
 
+def sort_time(t):
+    """Liine's Time as a sortable 24-hour HH:MM:SS (it is 14:25:30 today; 2:25:30 PM and 9:05 are read too)."""
+    t = (t or "").strip()
+    for fmt in ("%H:%M:%S", "%H:%M", "%I:%M:%S %p", "%I:%M %p"):
+        try:
+            return dt.datetime.strptime(t, fmt).strftime("%H:%M:%S")
+        except ValueError:
+            pass
+    return t
+
+
 def formula_type(outcome):
     """=IF(Outcome="","Unknown",Outcome)."""
     return (outcome or "").strip() or "Unknown"
@@ -308,8 +321,8 @@ def derive(lay, cells, team, transcript, lookup_table, emails=frozenset(), ai=No
     if lay.tab == "calls":
         if transcript and ai and ai.get("summary"):
             summary, typ = ai["summary"], ai.get("type") or team_type or formula_type(cells[C_OUTCOME])
-        elif transcript:
-            summary, typ = "", team_type or formula_type(cells[C_OUTCOME])            # waiting for the agent
+        elif transcript:                                         # the agent has not read it: the sheet's own summary meanwhile
+            summary, typ = team_value(lay.sheet_team, team, "summary"), team_type or formula_type(cells[C_OUTCOME])
         else:
             summary, typ = NO_TRANSCRIPT_SUMMARY, team_type or formula_type(cells[C_OUTCOME])
     else:
@@ -321,7 +334,9 @@ def derive(lay, cells, team, transcript, lookup_table, emails=frozenset(), ai=No
     if lay.tab == "calls":
         computed.update({"transcript": transcript or NO_TRANSCRIPT, "summary": summary})
     else:
-        computed["vlookup"] = email if email and email.lower() in emails else NA
+        # VLOOKUP(Email, the Email list, 1, 0) answers with the list's own entry (its case), not the lead's.
+        hit = emails.get(email.lower()) if isinstance(emails, dict) else (email if email.lower() in emails else None)
+        computed["vlookup"] = hit if email and hit else NA
     out = list(cells)
     for j, h in enumerate(lay.team):
         n = h.lower()

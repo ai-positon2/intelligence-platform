@@ -221,22 +221,25 @@ class FakeSheets:
     """Serves tabs as a list of rows; like Google it leaves out empty rows at the end of a range."""
 
     def __init__(self, tabs, prompt="", grid_extra=10):
-        self.tabs, self.prompt, self.grid_extra, self.ranges = tabs, prompt, grid_extra, []
+        self.tabs, self.prompt, self.grid_extra, self.ranges, self.formulas = tabs, prompt, grid_extra, [], {}
 
     def spreadsheets(self):
         return self
 
-    def get(self, spreadsheetId=None, fields=None, range=None):
+    def get(self, spreadsheetId=None, fields=None, range=None, valueRenderOption=None):
         if range is not None:
-            return self._values(range)
+            return self._values(range, valueRenderOption)
         return NS(execute=lambda: {"sheets": [{"properties": {"title": t, "gridProperties": {"rowCount": len(r) + self.grid_extra, "columnCount": 53}}}
-                                             for t, r in self.tabs.items()]})
+                                             for t, r in self.tabs.items()] +
+                                            ([{"properties": {"title": "Prompt", "gridProperties": {"rowCount": 5, "columnCount": 5}}}] if self.prompt is not None else [])})
 
     def values(self):
         return self
 
-    def _values(self, rng):
+    def _values(self, rng, render=None):
         self.ranges.append(rng)
+        if render == "FORMULA":
+            return NS(execute=lambda: {"values": [[v] for v in self.formulas.get(rng, [])]})
         m = re.match(r"^'((?:[^']|'')+)'!([A-Z]+)(\d+)(?::[A-Z]+(\d+))?$", rng)
         title = m.group(1).replace("''", "'")
         if title == "Prompt":
@@ -302,7 +305,7 @@ def test_the_lookup_table_and_email_list_come_from_the_tab_itself():
            sheet_row("forms", liine(Call_Id="f2"), ax="Two@example.com")]
     sh = lc.SheetHead(head)
     assert job.lookup_of(sh, raw, "forms") == [("Booked", "Booked!")]
-    assert job.emails_of(sh, raw) == frozenset({"one@example.com", "two@example.com"})
+    assert job.emails_of(sh, raw) == {"one@example.com": "one@example.com", "two@example.com": "Two@example.com"}
     assert job.lookup_of(lc.SheetHead(head[:43]), raw, "forms") == lc.DEFAULT_LOOKUP["forms"]
 
 
@@ -312,7 +315,7 @@ def fake_store(monkeypatch, items):
     saved, errors, beats = [], [], []
     monkeypatch.setattr(store, "pending", lambda brand, limit=100000: list(items))
     monkeypatch.setattr(store, "save_ai", lambda *a: saved.append(a) or 1)
-    monkeypatch.setattr(store, "save_ai_error", lambda brand, key, e: errors.append((key, str(e))))
+    monkeypatch.setattr(store, "save_ai_error", lambda brand, key, e, h=None: errors.append((key, str(e))))
     monkeypatch.setattr(store, "beat", lambda *a, **k: beats.append(a))
     return saved, errors
 
@@ -330,7 +333,7 @@ def test_the_agent_writes_summary_and_type_into_the_row(monkeypatch):
     monkeypatch.setattr(job, "read_call", lambda cells, t, p, m, c=None: ("Summary of %s." % cells[0], "Booked" if cells[lc.C_OUTCOME] == "Booked" else "Opportunity",
                                                                           {"usage": {"input_tokens": 100, "output_tokens": 10}, "model_served": "claude-haiku-5-5"}))
     usage = job.Usage()
-    done, failed, total, stop = job.summarise("x", "", LOOK, "claude-haiku-5-5", usage)
+    done, failed, total, stop = job.summarise("x", "", LOOK, "claude-haiku-5-5", usage, client=object())
     assert (done, failed, total, stop) == (2, 0, 2, None) and not errors
     by = {s[1]: s for s in saved}
     _brand, key, ih, summary, typ, model, cells, category, search = by["b"]
@@ -339,7 +342,7 @@ def test_the_agent_writes_summary_and_type_into_the_row(monkeypatch):
     assert usage.snapshot()["calls"] == 2 and usage.snapshot()["inputTokens"] == 200
     lay = lc.Layout("calls", MARIETTA_CALLS)                                  # in a brand's own layout
     saved.clear()
-    job.summarise("x", "", LOOK, "m", job.Usage(), lay=lay)
+    job.summarise("x", "", LOOK, "m", job.Usage(), client=object(), lay=lay)
     assert all(len(s[6]) == 52 and s[6][49].startswith("Summary of") for s in saved)
 
 
@@ -355,13 +358,13 @@ def test_the_agent_stops_after_too_many_failures_in_a_row_and_at_once_without_a_
         raise ModelError("api_error", "overloaded")
     monkeypatch.setattr(job, "read_call", bad)
     monkeypatch.setattr(job, "CONCURRENCY", 1)
-    done, failed, total, stop = job.summarise("x", "", LOOK, "m", job.Usage())
+    done, failed, total, stop = job.summarise("x", "", LOOK, "m", job.Usage(), client=object())
     assert done == 0 and failed == job.GIVE_UP_AFTER and calls["n"] == job.GIVE_UP_AFTER and "stopped" in stop
 
     def nokey(*a, **k):
         raise ModelError("not_configured", "ANTHROPIC_API_KEY is not set")
     monkeypatch.setattr(job, "read_call", nokey)
-    done, failed, total, stop = job.summarise("x", "", LOOK, "m", job.Usage())
+    done, failed, total, stop = job.summarise("x", "", LOOK, "m", job.Usage(), client=object())
     assert failed == 1 and "ANTHROPIC_API_KEY" in stop
 
 
@@ -434,7 +437,7 @@ ADMIN = sorted(appmod.ADMIN_EMAILS)[0]
 def test_every_route_is_for_staff_and_the_model_and_the_check_for_admins(monkeypatch):
     monkeypatch.setattr(job, "start", lambda *a, **k: True)
     monkeypatch.setattr(job, "set_model", lambda *a: None)
-    monkeypatch.setattr(job, "start_eval", lambda *a, **k: None)
+    monkeypatch.setattr(job, "start_eval", lambda *a, **k: True)
     gets = ["/p2/paid-marketing/liine-lead-analysis/calls", "/p2/paid-marketing/api/liine/calls/status",
             "/p2/paid-marketing/api/liine/calls/rows?brand=pschr", "/p2/paid-marketing/api/liine/calls/row?brand=pschr&key=a",
             "/p2/paid-marketing/api/liine/calls/export?brand=pschr"]
@@ -540,6 +543,7 @@ def test_a_full_sync_against_postgres(monkeypatch):
              sheet_row("calls", liine(Call_Id="b", Date="10/2/2026", Outcome="Booked"), "", "No Transcript", az="Booked", ba="Opportunity")]
     forms = [lc.header("forms"), sheet_row("forms", liine(Call_Id="f", Date="11/1/2026", Email="x@example.com"), ax="x@example.com")]
     sheets = FakeSheets({"Liine Calls": calls, "Liine Forms": forms}, prompt="Write 3 lines.")
+    sheets.formulas["'Liine Calls'!AU2:AU3"] = ["General", '=IF(AL3="", "Unknown",AL3)']     # a typed by hand, b still the formula
 
     class Msgs:
         n = 0
@@ -565,4 +569,147 @@ def test_a_full_sync_against_postgres(monkeypatch):
     assert store.agreement(brand) == {"n": 1, "same": 0, "byTeam": {"General": {"Opportunity": 1}}}
     assert job.sync(brand, "t", True, sheets, client) and Msgs.n == 1             # nothing new: nothing read again
     assert store.export_rows(brand, "forms", {})[0][FAT["vlookup"]] == "x@example.com"
-    assert not store.claim(brand, "t", 180) or store.finish(brand, "done") is None
+    run = store.claim(brand, "t", 180)
+    assert run and store.finish(brand, run, "done")
+
+
+# ── what the independent review found (2026-11-30) ──────────────────────────────────────────────────────────────────
+
+def test_a_call_the_agent_has_not_read_keeps_the_sheets_own_summary():
+    out = derive("calls", liine(Outcome="Booked"), {"summary": "The team's summary."}, TRANSCRIPT)
+    assert out[AT["summary"]] == "The team's summary."
+    out = derive("calls", liine(Outcome="Booked"), {"summary": "The team's summary."}, TRANSCRIPT, ai={"summary": "Agent.", "type": "Booked"})
+    assert out[AT["summary"]] == "Agent."
+
+
+def test_vlookup_answers_with_the_lists_own_entry_and_a_blank_category_is_kept():
+    out = derive("forms", liine(Email="pat@example.com"), {}, emails={"pat@example.com": "Pat@Example.com"})
+    assert out[FAT["vlookup"]] == "Pat@Example.com"
+    sh = lc.SheetHead(lc.header("forms"))
+    raw = [sheet_row("forms", liine(Call_Id="f"), az="Odd", ba="")]
+    assert job.lookup_of(sh, raw, "forms") == [("Odd", "")] and lc.lookup([("Odd", "")], "odd") == ""
+
+
+def test_only_a_real_transcript_column_counts_and_a_link_is_never_a_transcript():
+    head = lc.LIINE_COLS[:40] + ["Transcript_Url"] + lc.LIINE_COLS[40:] + lc.TEAM_COLS["calls"]
+    assert lc.SheetHead(head).text_col is None
+    head = lc.LIINE_COLS[:40] + ["Transcript_Text"] + lc.LIINE_COLS[40:] + lc.TEAM_COLS["calls"]
+    assert lc.SheetHead(head).text_col == 40
+    assert lc.transcript_of(liine(), "", "https://app.liine.com/dashboard/call_details/a-long-id-here") == ""
+
+
+def test_times_sort_as_a_clock_whatever_way_liine_writes_them():
+    assert [lc.sort_time(t) for t in ("14:25:30", "9:05:00", "2:25:30 PM", "9:05 AM", "")] == ["14:25:30", "09:05:00", "14:25:30", "09:05:00", ""]
+
+
+def test_typed_by_hand_is_read_from_the_type_columns_formulas():
+    head = lc.header("calls")
+    sheets = FakeSheets({"Liine Calls": [head]})
+    sheets.formulas["'Liine Calls'!AU2:AU4"] = ["General", '=IF(AL3="", "Unknown",AL3)', ""]
+    assert job.read_typed(sheets, "sid", "Liine Calls", lc.SheetHead(head), 3) == [True, False, False]
+    assert job.read_typed(sheets, "sid", "Liine Calls", lc.SheetHead(head[:43]), 2) == [True, True]     # no Type column
+
+
+def test_a_prompt_that_cannot_be_read_is_none_so_the_last_one_is_kept():
+    class Broken(FakeSheets):
+        def _values(self, rng, render=None):
+            if rng.startswith("'Prompt'"):
+                raise RuntimeError("429 quota")
+            return super()._values(rng, render)
+    assert job.read_prompt(Broken({}, prompt="x"), "sid") is None
+    assert job.read_prompt(FakeSheets({}, prompt="Write 3 lines."), "sid") == "Write 3 lines."
+
+
+def test_the_run_stops_when_the_agent_is_switched_off_or_the_spending_limit_is_reached(monkeypatch):
+    saved, _errors = fake_store(monkeypatch, [item(str(i)) for i in range(40)])
+    monkeypatch.setattr(store, "beat", lambda *a, **k: True)
+    monkeypatch.setattr(job, "BEAT_S", 0.01)
+    monkeypatch.setattr(job, "CONCURRENCY", 1)
+    model = {"now": "m"}
+    monkeypatch.setattr(job, "model_for", lambda brand: model["now"])
+    import time as _t
+
+    def slow(cells, t, p, m, c=None):
+        _t.sleep(0.02)
+        if len(saved) == 3:
+            model["now"] = ""                                             # an admin switches the agent off
+        return "S.", "Booked", {"usage": {"input_tokens": 10, "output_tokens": 1}, "model_served": "claude-haiku-5-5"}
+    monkeypatch.setattr(job, "read_call", slow)
+    done, failed, total, stop = job.summarise("x", "", LOOK, "m", job.Usage(), client=object(), run="r1")
+    assert total == 40 and done < 15 and "switched off" in stop
+    saved.clear()
+    model["now"] = "m"
+    monkeypatch.setattr(job, "MAX_USD_PER_RUN", 0.0)
+    done, failed, total, stop = job.summarise("x", "", LOOK, "m", job.Usage(), client=object(), run="r1")
+    assert done == 0 and "spending limit" in stop
+
+
+def test_the_run_stops_when_another_job_took_the_brand_over(monkeypatch):
+    fake_store(monkeypatch, [item(str(i)) for i in range(40)])
+    monkeypatch.setattr(store, "beat", lambda *a, **k: False)
+    monkeypatch.setattr(job, "BEAT_S", 0.01)
+    monkeypatch.setattr(job, "CONCURRENCY", 1)
+    monkeypatch.setattr(job, "model_for", lambda brand: "m")
+    import time as _t
+    monkeypatch.setattr(job, "read_call", lambda *a, **k: (_t.sleep(0.02), ("S.", "Booked", {"usage": {}}))[1])
+    done, failed, total, stop = job.summarise("x", "", LOOK, "m", job.Usage(), client=object(), run="r1")
+    assert done < 40 and "took over" in stop
+
+
+def test_start_claims_the_brand_before_it_returns(monkeypatch):
+    claimed, threads = [], []
+    monkeypatch.setattr(store, "claim", lambda brand, by, stale: claimed.append(brand) or "run1")
+    monkeypatch.setattr(job.threading, "Thread", lambda **kw: threads.append(kw) or NS(start=lambda: None))
+    assert job.start("pschr", "me") is True and claimed == ["pschr"] and threads[0]["kwargs"] == {"run": "run1"}
+    monkeypatch.setattr(store, "claim", lambda *a: None)
+    threads.clear()
+    assert job.start("pschr", "me") is False and threads == []
+
+
+def test_a_check_that_fails_says_so_and_a_second_check_is_refused(monkeypatch):
+    saved = {}
+    monkeypatch.setattr(store, "get_sync", lambda *a, **k: {"prompt": "", "eval": dict(saved)})
+    monkeypatch.setattr(store, "update_eval", lambda brand, **f: saved.update(f))
+
+    def boom(*a):
+        raise RuntimeError("database went away")
+    monkeypatch.setattr(store, "sample_for_eval", boom)
+    job.evaluate("pschr", ["m"], 10, client=object())
+    assert saved["status"] == "failed" and "database went away" in saved["error"]
+    saved.update(status="running", startedAt=time_now())
+    assert job.eval_running("pschr") and job.start_eval("pschr", ["m"]) is False
+    saved.update(startedAt="2020-01-01T00:00:00Z")
+    assert not job.eval_running("pschr")                                  # a check a deploy stopped can be started again
+
+
+def time_now():
+    import time as _t
+    return _t.strftime("%Y-%m-%dT%H:%M:%SZ", _t.gmtime())
+
+
+@pytest.mark.skipif(not os.environ.get("LIINE_TEST_DATABASE_URL"), reason="no test database")
+def test_ownership_failures_and_a_missing_tab_against_postgres(monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", os.environ["LIINE_TEST_DATABASE_URL"])
+    brand = "pschr"
+    with store._tx() as cur:
+        cur.execute("DELETE FROM pm_liine_calls WHERE brand=%s; DELETE FROM pm_liine_call_sync WHERE brand=%s", (brand, brand))
+    a = store.claim(brand, "t", 180)
+    assert a and store.claim(brand, "t", 180) is None                     # one job at a time
+    with store._tx() as cur:
+        cur.execute("UPDATE pm_liine_call_sync SET beat_at = now() - interval '10 minutes' WHERE brand=%s", (brand,))
+    b = store.claim(brand, "t", 180)
+    assert b and b != a                                                   # a quiet job is taken over
+    assert store.beat(brand, a) is False and store.replace_rows(brand, "calls", [], a) is False   # and the old one finds out
+    assert store.finish(brand, a, "done") is False and store.get_sync(brand)["status"] == "running"
+    calls = [lc.header("calls"), sheet_row("calls", liine(Call_Id="a", Date="11/27/2026", Outcome="Booked"), "General", TRANSCRIPT)]
+    rows, lay = job.build_rows(brand, "calls", calls[0], calls[1:], LOOK, "", {})
+    assert store.replace_rows(brand, "calls", rows, b, lay.sheet_team, LOOK)
+    assert store.get_sync(brand)["headers"]["calls"] == lc.TEAM_COLS["calls"]
+    for i in range(store.MAX_ATTEMPTS):                                   # a call the model keeps failing on is left alone
+        assert [p["row_key"] for p in store.pending(brand)] == ["a"]
+        store.save_ai_error(brand, "a", "truncated", rows[0]["in_hash"])
+    assert store.pending(brand) == [] and store.counts(brand)["calls"]["failed"] == 1
+    again, _ = job.build_rows(brand, "calls", calls[0], calls[1:], LOOK, "", store.ai_of(brand, "calls"))
+    assert again[0]["ai_attempts"] == store.MAX_ATTEMPTS                  # and stays left alone after the next read
+    assert store.clear_tab(brand, "calls", b) and store.counts(brand) == {} and "calls" not in store.get_sync(brand)["headers"]
+    assert store.finish(brand, b, "done")

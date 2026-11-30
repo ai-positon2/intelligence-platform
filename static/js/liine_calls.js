@@ -21,7 +21,7 @@ var WIDE = {18:1,19:1,25:1,26:1};      // landing and referrer URLs
 // Outcome, Reason_Not_Booked, the link, then AR..AX. The Excel file always has every column.
 var KEY_LIINE = [7,8,9,11,2,3,15,16,20,22,37,38,40];
 var KEY_TEAM = ["date_1","weekday","month","type","category","transcript","summary","vlookup","email"];
-var S = {st:null, brand:"", tab:"calls", page:1, size:50, data:null, poll:null, qTimer:null, seq:0, cols:"all"};
+var S = {stSeq:0, st:null, brand:"", tab:"calls", page:1, size:50, data:null, poll:null, qTimer:null, seq:0, cols:"all"};
 function head(){ return ((S.st&&S.st.headers)||{})[S.tab]||[]; }
 function team(name){ var h=head(); for(var i=NLIINE;i<h.length;i++){ if(String(h[i]).toLowerCase()===name) return i; } return -1; }
 function shown(){
@@ -59,7 +59,9 @@ function params(extra){
 // ── status ────────────────────────────────────────────────────────────────────────────────────────────────
 
 function loadStatus(first){
+  var my=++S.stSeq, asked=S.brand;
   return getJSON(API+"/status?"+new URLSearchParams({brand:S.brand}).toString()).then(function(st){
+    if(my!==S.stSeq||asked!==S.brand) return;     // an answer for a brand the person has since left
     S.st=st;
     if(first) drawBrands();
     if(!S.brand){ return; }
@@ -88,7 +90,8 @@ function drawBrands(){
   sel.innerHTML=st.brands.map(function(b){
     return '<option value="'+esc(b.key)+'">'+esc(b.name)+(b.connected?"":" (sheet not connected)")+'</option>';
   }).join("");
-  if(!S.brand){ var first=st.brands.filter(function(b){return b.connected;})[0]; S.brand=(first||st.brands[0]).key; }
+  var known=st.brands.some(function(b){return b.key===S.brand;});
+  if(!S.brand||!known){ var first=st.brands.filter(function(b){return b.connected;})[0]; S.brand=(first||st.brands[0]).key; }
   sel.value=S.brand;
   if(!st.brand) loadStatus(true);
 }
@@ -110,8 +113,8 @@ function drawStatus(){
     kp("Calls and bookings",n(calls.rows),"Newest "+esc(calls.newest||"–"),"#818cf8")+
     kp("Form fills",n(forms.rows),"Newest "+esc(forms.newest||"–"),"#38bdf8")+
     kp("Calls with a transcript",n(calls.withTranscript),pct(calls.withTranscript,calls.rows)+" of calls and bookings","#a78bfa")+
-    kp("Read by the agent",n(calls.summarised),(calls.waiting?n(calls.waiting)+" waiting":"None waiting")+(calls.failed?", "+n(calls.failed)+" failed":""),"#34d399")+
-    kp("Type agrees with the sheet",ag.n?pct(ag.same,ag.n):"–",ag.n?n(ag.same)+" of "+n(ag.n)+" calls the team typed":"Shown once the agent has read calls the team typed","#f59e0b");
+    kp("Read by the agent",n(calls.summarised),(calls.waiting?n(calls.waiting)+" waiting":"None waiting")+(calls.failed?", "+n(calls.failed)+" it could not read":""),"#34d399")+
+    kp("Type agrees with the team",ag.n?pct(ag.same,ag.n):"–",ag.n?n(ag.same)+" of "+n(ag.n)+" calls the team typed by hand":"Shown once the agent has read calls the team typed by hand","#f59e0b");
   void agent;
 }
 
@@ -151,6 +154,7 @@ function drawAdmin(){
     models.map(function(m){return '<option value="'+esc(m)+'">'+esc(m)+'</option>';}).join("")+'</select></label>'+
     '<label><span>Calls</span><select class="ps-sel" id="evalN"><option>30</option><option selected>60</option><option>100</option></select></label>'+
     '<button type="button" class="pm-btn-ghost" id="evalBtn"'+(ev.status==="running"?" disabled":"")+'>'+(ev.status==="running"?"Checking…":"Check against the team's Type")+'</button></div>'+
+    (ev.status==="failed"||ev.status==="stalled"?'<p class="ps-hint lc-err">The last check did not finish'+(ev.error?": "+esc(ev.error):"")+'.</p>':"")+
     (rows?'<div class="ps-tscroll"><table class="ps-table sa-table lc-evt"><thead><tr><th>Model</th><th class="num">Same Type as the team</th><th class="num">Calls</th><th class="num">Per call</th><th class="num">This check</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
       '<p class="ps-hint">'+(ev.status==="running"?"Running…":"Checked "+when(ev.finishedAt))+'. The same random calls for every model, compared with the Type the team set in the sheet. Nothing is saved but this score.</p>':"");
   $("#agentSave").onclick=function(){
@@ -205,7 +209,10 @@ function cell(i,v,r){
     return '<td class="lc-dim">'+esc(v)+'</td>';
   }
   if(i===team("summary")&&S.tab==="calls"){
-    if(r.waiting) return '<td class="lc-sum lc-dim">'+(r.error?'<span class="lc-err" title="'+esc(r.error)+'">Agent could not read it yet</span>':"Waiting for the agent")+'</td>';
+    if(r.waiting){
+      var note=r.error?'<span class="lc-err" title="'+esc(r.error)+'">The agent could not read this call</span>':'<span class="lc-tag">Waiting for the agent</span>';
+      return '<td class="lc-sum">'+(v?'<div>'+esc(v)+'</div><span class="lc-was">The sheet\'s summary. </span>':"")+note+'</td>';
+    }
     return '<td class="lc-sum"><div>'+esc(v)+'</div></td>';
   }
   if(i===team("type")) return '<td><span class="lc-type '+typeCls(v)+'">'+esc(v)+'</span>'+(S.tab==="calls"&&r.teamType&&r.teamType.toLowerCase()!==v.toLowerCase()&&!r.waiting?'<span class="lc-was" title="The Type in the sheet">sheet: '+esc(r.teamType)+'</span>':"")+'</td>';
@@ -239,7 +246,8 @@ function openRow(key){
     var body='<div class="lc-dmeta"><div><span>Type</span><b><span class="lc-type '+typeCls(at("type"))+'">'+esc(at("type"))+'</span></b></div><div><span>Category</span><b>'+esc(at("category"))+'</b></div>'+meta+'</div>';
     if(S.tab==="calls"){
       body+='<h4>Summary'+(r.aiModel?' <small>by '+esc(r.aiModel)+(r.aiAt?", "+when(r.aiAt):"")+'</small>':"")+'</h4>'+
-        (r.waiting?'<p class="lc-dim">'+(r.error?"The agent could not read this call yet: "+esc(r.error):"Waiting for the agent.")+'</p>':'<p class="lc-sumfull">'+esc(at("summary"))+'</p>')+
+        (r.waiting?(at("summary")?'<p class="lc-sumfull">'+esc(at("summary"))+'</p><p class="lc-dim">This is the summary in the sheet.</p>':"")+
+          '<p class="lc-dim">'+(r.error?"The agent could not read this call: "+esc(r.error):"Waiting for the agent.")+'</p>':'<p class="lc-sumfull">'+esc(at("summary"))+'</p>')+
         (r.teamType&&r.teamType.toLowerCase()!==String(at("type")).toLowerCase()&&!r.waiting?'<p class="lc-dim">The sheet has this call as <b>'+esc(r.teamType)+'</b>.</p>':"")+
         '<h4>Transcript</h4><pre class="lc-pre">'+esc(at("transcript"))+'</pre>';
     } else {

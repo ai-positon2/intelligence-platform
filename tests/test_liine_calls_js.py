@@ -161,3 +161,20 @@ def test_the_forms_tab_and_a_brand_without_a_sheet():
     assert ">Vlookup<" in out["formsTable"] and "a@example.com" in out["formsTable"] and any("tab=forms" in u for u in out["seen"])
     none = run({"search": "?brand=millard", "routes": {"/calls/status": status({"calls": lay.header, "forms": flay.header}, "millard", True)}})
     assert none["dashHidden"] is True and "signal-tracker@" in none["notice"] and "Millard" in none["notice"]
+
+
+def test_an_unknown_brand_in_the_address_falls_back_to_a_connected_one_without_looping():
+    lay = lc.Layout("calls")
+    st = status({"calls": lay.header, "forms": lc.header("forms")})
+    bare = {k: v for k, v in st.items() if k in ("brands", "isAdmin", "models", "headers")}        # what the server says for an unknown brand
+    out = run({"search": "?brand=nope", "routes": {"brand=nope": bare, "/calls/status": st, "/calls/rows": rows_for(lay)}})
+    statuses = [u for u in out["seen"] if "/calls/status" in u]
+    assert len(statuses) <= 3 and any("brand=pschr" in u for u in statuses) and "She booked" in out["table"]
+
+
+def test_a_waiting_call_shows_the_sheets_summary_and_says_it_is_waiting():
+    lay = lc.Layout("calls")
+    data = rows_for(lay)
+    data["rows"][1]["cells"][lay.pos("summary")] = "Summary from the sheet."
+    out = run({"search": "?brand=pschr", "routes": {"/calls/status": status({"calls": lay.header, "forms": lc.header("forms")}), "/calls/rows": data}})
+    assert "Summary from the sheet." in out["table"] and "The sheet's summary." in out["table"] and "Waiting for the agent" in out["table"]

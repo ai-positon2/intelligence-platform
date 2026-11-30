@@ -122,3 +122,4 @@ body.lc-noscroll{overflow:hidden}
   .pm-lc .lc-filters select,.pm-lc .lc-filters input{min-width:0;max-width:none;width:100%}
   .pm-lc .lc-drawer-p{padding:16px}
 }
+.pm-lc .lc-tag{display:inline-block;margin-top:4px;font-size:11px;color:var(--pm-faint)}

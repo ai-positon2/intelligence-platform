@@ -2,7 +2,7 @@
 {% block title %}Liine Call Log{% endblock %}
 {% block head %}
   <link rel="stylesheet" href="{{ url_for('static', filename='css/performance_summarizer.css') }}?v=10">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/liine.css') }}?v=2">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/liine.css') }}?v=3">
 {% endblock %}
 {% block content %}
 <div class="pm pm-ps pm-ln pm-lc" id="lc">
@@ -54,8 +54,8 @@
       <label><span>Category</span><select class="ps-sel" id="fCat"><option value="">All categories</option></select></label>
       <label id="fItypeWrap"><span>Interaction</span><select class="ps-sel" id="fItype"><option value="">Calls and bookings</option></select></label>
       <label id="fStateWrap"><span>Agent</span><select class="ps-sel" id="fState">
-        <option value="">All</option><option value="summarised">Read by the agent</option><option value="waiting">Waiting for the agent</option>
-        <option value="differs">Type differs from the sheet</option></select></label>
+        <option value="">All</option><option value="summarised">Read by the agent</option><option value="waiting">Waiting for the agent</option><option value="failed">The agent could not read</option>
+        <option value="differs">Type differs from the team's</option></select></label>
       <label class="lc-q"><span>Search</span><input class="ps-sel" id="fQ" type="search" placeholder="Name, phone, email, campaign, summary" autocomplete="off"></label>
       <label><span>Columns</span><select class="ps-sel" id="fCols"><option value="all">All columns (A to AX)</option><option value="key">Key columns</option></select></label>
       <label><span>Order</span><select class="ps-sel" id="fSort"><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="sheet">Sheet order</option></select></label>
@@ -79,5 +79,5 @@
 </div>
 {% endblock %}
 {% block scripts %}
-<script src="{{ url_for('static', filename='js/liine_calls.js') }}?v=3"></script>
+<script src="{{ url_for('static', filename='js/liine_calls.js') }}?v=4"></script>
 {% endblock %}

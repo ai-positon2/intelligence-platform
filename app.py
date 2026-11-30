@@ -5391,6 +5391,8 @@ def paid_liine_calls_status():
         out.update({"sync": {k: v for k, v in (st or {}).items() if k not in ("prompt", "eval", "headers")}, "counts": store.counts(b["key"]),
                     "agreement": store.agreement(b["key"]), "facets": {t: store.facets(b["key"], t) for t in lc.TABS},
                     "agentModel": ev.get("agentModel", ""), "promptFromSheet": bool((st or {}).get("prompt"))})
+        if ev.get("status") == "running" and not job.eval_running(b["key"]):
+            ev["status"] = "stalled"                       # the check stopped (a deploy): it can be started again
         if out["isAdmin"]:
             out["eval"] = ev
     except store.StoreUnavailable as e:
@@ -5480,7 +5482,8 @@ def paid_liine_calls_eval():
         n = 60
     if not b or not b["sheet"] or not models:
         return jsonify(error="Choose a connected brand and at least one model."), 400
-    job.start_eval(b["key"], models, n)
+    if not job.start_eval(b["key"], models, n):
+        return jsonify(error="A check is already running for this brand."), 409
     return jsonify(started=True, n=n, models=models), 202
 
 
