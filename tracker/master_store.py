@@ -262,16 +262,21 @@ def cancel_turn(tid):
         return cur.rowcount > 0
 
 
-def get_turn(tid):
+def _cols(steps):
+    """The turn columns; without `steps` the working steps (code and output of every sandbox run: hundreds of KB on a long turn, read only by admins) are not fetched."""
+    return TURN_COLS if steps else TURN_COLS.replace(" steps,", " '[]'::jsonb,")
+
+
+def get_turn(tid, steps=True):
     with _tx() as cur:
-        cur.execute("SELECT %s FROM pm_master_turns WHERE id = %%s" % TURN_COLS, (tid,))
+        cur.execute("SELECT %s FROM pm_master_turns WHERE id = %%s" % _cols(steps), (tid,))
         r = cur.fetchone()
     return _turn_row(r) if r else None
 
 
-def list_turns(cid, limit=200):
+def list_turns(cid, limit=200, steps=True):
     with _tx() as cur:
-        cur.execute("SELECT %s FROM pm_master_turns WHERE convo_id = %%s ORDER BY created_at ASC LIMIT %%s" % TURN_COLS, (cid, int(limit)))
+        cur.execute("SELECT %s FROM pm_master_turns WHERE convo_id = %%s ORDER BY created_at ASC LIMIT %%s" % _cols(steps), (cid, int(limit)))
         return [_turn_row(r) for r in cur.fetchall()]
 
 

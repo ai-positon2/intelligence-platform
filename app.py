@@ -6546,7 +6546,7 @@ def master_chat_convo(cid):
     from tracker import master_store
     try:
         convo = _master_convo_or_404(cid)
-        turns = [_master_turn_view(t) for t in master_store.list_turns(cid)]
+        turns = [_master_turn_view(t) for t in master_store.list_turns(cid, steps=_pm_is_admin())]
     except master_store.StoreUnavailable as e:
         return _pm_store_error(e)
     return jsonify(convo={k: convo.get(k) for k in ("id", "title", "createdAt", "updatedAt")}, turns=turns)
@@ -6655,7 +6655,7 @@ def master_chat_turn(tid):
     if not MASTER_ID.match(tid or ""):
         abort(404)
     try:
-        t = master_store.get_turn(tid)
+        t = master_store.get_turn(tid, steps=_pm_is_admin())
     except master_store.StoreUnavailable as e:
         return _pm_store_error(e)
     if not _master_owner_ok(t):
@@ -6663,7 +6663,7 @@ def master_chat_turn(tid):
     if t.get("status") == "running":
         try:
             if _master_resume(t):
-                t = master_store.get_turn(tid) or t
+                t = master_store.get_turn(tid, steps=_pm_is_admin()) or t
         except Exception:                                                    # noqa: BLE001 (a failed restart is shown as the turn's own failure after a while)
             app.logger.exception("master: could not start turn %s again", tid)
     return jsonify(turn=_master_turn_view(t))
@@ -23742,7 +23742,7 @@ def _vimi_accounts(call):
 def _vimi_web(question):
     from tracker import claude_websearch as cw
     res = cw.ask("You answer one research question from the public web. Be exact and brief, give dates, say plainly when sources disagree or nothing was found, and never use an em dash.",
-                 question, max_uses=4, max_tokens=2500, timeout=90.0)
+                 question, max_uses=3, max_tokens=2000, timeout=60.0, deadline=80.0)      # the call's own wall-clock bound is 40 minutes: a chat answer must not wait that long
     if res.get("error") and not res.get("text"):
         raise RuntimeError((res["error"] or {}).get("detail") or "the web search failed")
     return res.get("text") or ""

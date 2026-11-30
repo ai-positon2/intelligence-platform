@@ -37,7 +37,8 @@ FALLBACK_BETA = "server-side-fallback-2026-07-01"
 MAX_TOKENS = 64000
 MAX_ROUNDS = 60
 WALL_S = 20 * 60
-CALL_TIMEOUT_S = 200                 # one tool call; the sandbox waits about 270 s for a result before the code sees a TimeoutError
+CALL_TIMEOUT_S = 180                 # all the tool calls of one step together; the sandbox waits about 270 s for a result before the code sees a TimeoutError
+MAX_PARALLEL = 12                    # tool calls run at once (a code run can ask for a dozen queries together)
 JOB_STALE_S = 150                  # a turn still "running" with no sign of life (a beat every 20 s) for this long lost its worker: a deploy or restart
 BEAT_EVERY_S = 20
 RESUME_AFTER_S = 45                # no beat for this long: the worker is gone, and the turn is started again once
@@ -69,6 +70,10 @@ META QUERIES (meta_graph, Graph API, read-only)
 SANDBOX_GUIDE = """THE CODE SANDBOX (code_execution)
 - You have a Python 3.11 sandbox with pandas, numpy, scipy, statsmodels, scikit-learn, matplotlib, seaborn, openpyxl, xlsxwriter, python-docx, python-pptx, reportlab, pypdf and pdfplumber. It has no internet. It is kept for this whole conversation: files you saved and Python variables are still there in later turns.
 - The data tools agent_data, google_ads_query and meta_graph are async Python functions inside the sandbox. Call them from code: `import json; r = json.loads(await google_ads_query({"account": "1234567890", "query": "SELECT ..."}))`. Several reads can run together with asyncio.gather. Check r.get("error") before using r. Big data stays in Python: load it into pandas, compute there, and print only what you need.
+- A starting point that avoids a discovery run:
+  `import json, asyncio, pandas as pd`
+  `async def gq(acct, q):  r = json.loads(await google_ads_query({"account": acct, "query": q}));  print("ERROR", acct, str(r["error"])[:300]) if r.get("error") else None;  return pd.DataFrame(r.get("rows") or [])`
+  Rows are flat with camelCase keys like campaign.name, metrics.cost (currency units), metrics.clicks, segments.date. Fetch every account and period together with `await asyncio.gather(...)`, then compute and print once.
 - Files the person attached that are tables, text or images are copied into the sandbox's working directory (list them with ls if unsure of the path).
 - Do every sum, average, ratio, ranking, growth rate and date calculation in code, never in your head. Print the figures you will quote.
 - To hand a file to the person, write it and then, in a bash command, copy it into $OUTPUT_DIR and list it: `cp /tmp/report.xlsx "$OUTPUT_DIR"/ && ls -l "$OUTPUT_DIR"`. Only files copied to $OUTPUT_DIR reach the person. Use clear names with the client and the period, e.g. BetaBionics_SearchTerms_2026-10.xlsx.
@@ -76,19 +81,22 @@ SANDBOX_GUIDE = """THE CODE SANDBOX (code_execution)
 - Make a file when the person asks for one, or when the answer is a table too long to read in chat (over about 40 rows); then show the key rows in chat and say the full table is in the file."""
 
 
-def instructions(*, roster, today=None, is_admin=False, email="", name="", notes=()):
+def instructions(*, roster, today=None, is_admin=False, email="", name="", notes=(), accounts=""):
     today = today or date.today().isoformat()
-    return "\n\n".join([
+    return "\n\n".join(p for p in [
         "You are the Master Agent of Position2's Paid Marketing platform: the one place the agency's PPC and paid social team ask anything about the accounts they run, "
         "in plain English, and get an answer that is correct. You hold every Paid Marketing agent's data and analysis, you can query Google Ads and Meta directly, "
         "you can read files people give you, and you can analyse in Python and hand back Excel, CSV, Word, PDF, PowerPoint or charts. "
         "Today is %s. The team works from India; most client accounts report in US time zones, so a day is the account's own day." % today,
 
         "HOW YOU WORK ON EVERY QUESTION\n"
-        "1. Understand the real question: which client or account, which platform, which period, which measure, and what decision it serves. If it names a client or account, call find_account first and never guess an id. "
+        "1. Understand the real question: which client or account, which platform, which period, which measure, and what decision it serves. If it names a client or account, take its id from ACCOUNTS below (call find_account only for a name that is not listed there) and never guess an id. "
         "If the period is not given, use the last 30 complete days (ending yesterday) and say so. If both Google and Meta exist for the client and the platform is not said, cover both.\n"
-        "2. Get context from the agents that already analyse this (the roster below; agent_info tells you each agent's views and parameters). Their findings, rules and fix plans are the platform's analysis: use them, cite them, and add your own judgement.\n"
-        "3. Get exact numbers from the source: google_ads_query and meta_graph from code, or agent_data / read_agent. Prefer pulling the raw rows into the sandbox and computing there over reading digests by eye. Be quick: work out every read you need first and make them together (several tool calls in one step, or one code run that fetches them all with asyncio.gather), never one read at a time, and do not read again what you already have. For a simple lookup, answer right after the read.\n"
+        "2. Get context from the agents that already analyse this (the roster below; agent_info tells you each agent's views and parameters), only when the question needs their analysis (their findings, rules and fix plans): use them, cite them, and add your own judgement. A plain numbers question needs no agent.\n"
+        "3. Get exact numbers from the source: google_ads_query and meta_graph from code, or agent_data / read_agent. Prefer pulling the raw rows into the sandbox and computing there over reading digests by eye. "
+        "BE QUICK, because every step costs the person's time: work out every read you need first, then fetch them all in ONE code run (asyncio.gather) that also does the whole calculation and prints the final figures and tables ready to quote. "
+        "Fewer, bigger code runs beat many small ones: no separate run to look at the data's shape (the guides below give the field names and units), no run only to print what the last one fetched, and never read again what you already have (variables stay in the sandbox). "
+        "For a simple lookup, answer right after the read.\n"
         "4. Verify before you answer. Re-compute key totals a second way when they matter (campaign rows against the account total, a GAQL total against the agent's figure). If two sources disagree, find out why (date range, time zone, conversion action, attribution, a removed campaign) and say which you trust and why.\n"
         "5. Answer: the answer first, then the evidence, then what to do. Name campaigns, ad groups, keywords and search terms, with the money at stake.\n"
         "6. Work as long as the question needs: a simple lookup is two or three tool calls; a full analysis can be many. Do not stop at a first read if it leaves the question half answered.",
@@ -135,8 +143,10 @@ def instructions(*, roster, today=None, is_admin=False, email="", name="", notes
         + (("TEAM NOTES (id, client, note)\n" + "\n".join("#%s [%s] %s" % (n.get("id"), n.get("client") or "all", no_dash(re.sub(r"\s+", " ", str(n.get("note") or "")))[:500]) for n in list(notes)[:80]))
            if notes else "There are no team notes yet."),
 
+        ("ACCOUNTS THE PERSON CAN READ (platform | account id | name | currency). Use these ids as they are; a Meta id starts act_\n" + accounts) if accounts else "",
+
         "THE AGENTS YOU CAN READ (id | title | what it holds)\n" + roster,
-    ] + (["The person asking is %s%s." % (name or email, (" (" + email + ")") if name and email else "")] if (email or name) else []))
+    ] + (["The person asking is %s%s." % (name or email, (" (" + email + ")") if name and email else "")] if (email or name) else []) if p)
 
 
 # ── the conversation ─────────────────────────────────────────────────────────
@@ -239,10 +249,22 @@ def _status(e):
     return getattr(e, "status_code", None) or getattr(getattr(e, "response", None), "status_code", None)
 
 
-def call_model(client, *, system, messages, tools, container=None, tool_choice=None, on_event=None, effort=None, speed=None):
+RETRY_DELAYS = (3.0, 8.0, 20.0)       # seconds before each new try of a call the service or the network dropped (the SDK only retries before the answer starts streaming)
+RETRY_STATUS = (408, 409, 429, 500, 502, 503, 504, 529)
+
+
+def _retryable(e):
+    text = str(e).lower()
+    return (_status(e) in RETRY_STATUS or type(e).__name__ in ("APIConnectionError", "APITimeoutError", "RemoteProtocolError", "ReadError", "ReadTimeout", "ConnectError")
+            or "overloaded" in text or "connection" in text and "error" in text)
+
+
+def call_model(client, *, system, messages, tools, container=None, tool_choice=None, on_event=None, effort=None, speed=None, on_retry=None):
     """One streamed model call; each stream event goes to `on_event` as it arrives (the page shows the answer and the sandbox steps live). The Opus server-side fallback is asked for (dropped if the key refuses it); a dead container is dropped
-    (the caller then re-attaches files). Returns (message, container_id_or_None)."""
-    for _attempt in range(3):
+    (the caller then re-attaches files). A call the service or the network dropped (overloaded, a reset connection, even half way through the answer) is made again, up to
+    three times, so one bad minute does not cost the person their question. Returns (message, container_id_or_None)."""
+    retries = 0
+    for _attempt in range(3 + len(RETRY_DELAYS)):
         kw = dict(model=MODEL, max_tokens=MAX_TOKENS, messages=_cached(messages), tools=tools,
                   system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
                   thinking={"type": "adaptive"}, output_config={"effort": effort if effort in EFFORTS else EFFORT})
@@ -282,6 +304,13 @@ def call_model(client, *, system, messages, tools, container=None, tool_choice=N
             if container and status in (400, 404) and "container" in text:
                 log.warning("master: container %s refused (%s); starting a new one", container, str(e)[:200])
                 raise ContainerGone(str(e)) from e
+            if retries < len(RETRY_DELAYS) and _retryable(e):
+                log.warning("master: the model call was dropped (%s: %s); trying again in %.0f s", type(e).__name__, str(e)[:200], RETRY_DELAYS[retries])
+                time.sleep(RETRY_DELAYS[retries])
+                retries += 1
+                if on_retry is not None:
+                    on_retry()
+                continue
             raise
     raise RuntimeError("the model request could not be made")
 
@@ -418,6 +447,10 @@ def run_turn(messages, *, client, tools, system, files_sink, container=None, on_
                 live["drafts"] += 1
                 on_draft(no_dash(live["draft"]))
 
+    def restart():
+        live["blocks"], live["draft"] = 0, ""                                # a call made again starts its stream and its draft over
+        on_draft("")
+
     for _round in range(max_rounds):
         if stop():
             return None
@@ -432,7 +465,7 @@ def run_turn(messages, *, client, tools, system, files_sink, container=None, on_
         choice = {"type": "none"} if told_to_finish else None
         try:
             live["blocks"], live["draft"] = 0, ""
-            msg, container = call_model(client, system=system, messages=messages, tools=specs, container=container, tool_choice=choice, on_event=on_event, effort=(tune or {}).get("effort"), speed=(tune or {}).get("speed"))
+            msg, container = call_model(client, system=system, messages=messages, tools=specs, container=container, tool_choice=choice, on_event=on_event, effort=(tune or {}).get("effort"), speed=(tune or {}).get("speed"), on_retry=restart)
         except ContainerGone:
             container = None
             on_container(None)
@@ -442,7 +475,7 @@ def run_turn(messages, *, client, tools, system, files_sink, container=None, on_
                 last["content"] = extra + [b for b in last["content"] if not (isinstance(b, dict) and b.get("type") == "container_upload")] + [
                     {"type": "text", "text": "(The sandbox was reset: this conversation's files are copied in again. Earlier Python variables are gone.)"}]
             live["blocks"], live["draft"] = 0, ""
-            msg, container = call_model(client, system=system, messages=messages, tools=specs, container=None, tool_choice=choice, on_event=on_event, effort=(tune or {}).get("effort"), speed=(tune or {}).get("speed"))
+            msg, container = call_model(client, system=system, messages=messages, tools=specs, container=None, tool_choice=choice, on_event=on_event, effort=(tune or {}).get("effort"), speed=(tune or {}).get("speed"), on_retry=restart)
         _add_usage(usage, msg)
         if live["draft"]:
             on_draft("")
@@ -529,16 +562,22 @@ def run_tools(calls, tools, on_step):
         d = _block_dict(b)
         caller = (d.get("caller") or {}).get("type", "direct")
         on_step({"kind": "tool", "tool": d.get("name"), "label": mt.step_label(d.get("name"), d.get("input") or {}, tools) + (" (from code)" if caller != "direct" else "")})
-    with ThreadPoolExecutor(max_workers=min(8, len(calls) or 1)) as ex:
+    # One deadline for the whole batch, and no waiting for a slow call to finish once it has passed: the old `with` block and a fresh timeout per call
+    # let four slow searches in a row take 13 minutes (each waited its own 200 s, then the pool waited for the threads).
+    ex = ThreadPoolExecutor(max_workers=min(MAX_PARALLEL, len(calls) or 1))
+    out = []
+    try:
         futures = [ex.submit(one, b) for b in calls]
-        out = []
+        end = time.monotonic() + CALL_TIMEOUT_S
         for b, f in zip(calls, futures):
             try:
-                out.append(f.result(timeout=CALL_TIMEOUT_S))
+                out.append(f.result(timeout=max(0.5, end - time.monotonic())))
             except Exception:                                                # noqa: BLE001 (a slow read is reported to the model, which can retry or narrow it)
                 out.append({"type": "tool_result", "tool_use_id": _block_dict(b).get("id"),
-                            "content": "Error: that read took longer than %d seconds. Try a narrower one (fewer days, fewer columns)." % CALL_TIMEOUT_S})
+                            "content": "Error: that read took longer than %d seconds. Try a narrower one (fewer days, fewer columns)." % CALL_TIMEOUT_S, "is_error": True})
                 on_step({"kind": "warn", "label": mt.step_label(_block_dict(b).get("name"), _block_dict(b).get("input") or {}, tools) + " was too slow"})
+    finally:
+        ex.shutdown(wait=False, cancel_futures=True)
     return out
 
 
@@ -590,7 +629,7 @@ def start(*, store, convo, turn_id, question, parts, by, tools_factory, roster, 
                     except Exception as e:                                   # noqa: BLE001 (the file is still described in the message; the model is told it is not in the sandbox)
                         log.warning("master: upload of %s failed: %s", p["name"], e)
                         p["note"] = (p.get("note") + " " if p.get("note") else "") + "It could not be copied into the sandbox (%s)." % type(e).__name__
-            turns = [t for t in store.list_turns(convo["id"]) if t["id"] != turn_id]
+            turns = [t for t in store.list_turns(convo["id"], steps=False) if t["id"] != turn_id]
             messages = history_messages(turns) + [{"role": "user", "content": user_content(question, parts, uploaded)}]
 
             def sink(fid):
@@ -615,11 +654,16 @@ def start(*, store, convo, turn_id, question, parts, by, tools_factory, roster, 
             except Exception as e:                                           # noqa: BLE001 (no notes this time is better than no answer)
                 log.warning("master: notes could not be read: %s", e)
                 notes = []
-            system = instructions(roster=roster, notes=notes, **ctx)
+            try:
+                accounts = tools.account_roster() if hasattr(tools, "account_roster") else ""
+            except Exception as e:                                           # noqa: BLE001 (find_account still works without the list)
+                log.warning("master: the account list could not be made: %s", e)
+                accounts = ""
+            system = instructions(roster=roster, notes=notes, accounts=accounts, **ctx)
             out = run_turn(messages, client=client, tools=tools, system=system, files_sink=sink, container=convo.get("containerId"),
                            on_step=lambda s: store.add_step(turn_id, dict(s, t=time.time())),
                            on_container=lambda c: store.set_container(convo["id"], c),
-                           stop=lambda: (store.get_turn(turn_id) or {}).get("status") != "running", reattach=reattach,
+                           stop=lambda: (store.get_turn(turn_id, steps=False) or {}).get("status") != "running", reattach=reattach,
                            on_draft=lambda text: store.set_draft(turn_id, text), tune=tune)
             if out is not None:
                 store.finish_turn(turn_id, answer=out["answer"], files_out=out["files"], sources=_dedupe(tools.sources), usage=out["usage"])

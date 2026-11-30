@@ -250,21 +250,32 @@ function rate(tid, value){
 function stopPolling(){ if (S.polling){ clearTimeout(S.polling); S.polling = null; } S.running = null; }
 function poll(tid){
   stopPolling(); S.running = tid;
+  var misses = 0;
   var tick = function(){
     api("/turns/" + tid).then(function(j){
       if (S.running !== tid) return;
+      misses = 0;
       var t = j.turn, at = -1;
       S.turns.forEach(function(x, k){ if (x.id === tid) at = k; });
       if (at >= 0){
         var old = S.turns[at]; S.turns[at] = t;
         var node = document.getElementById("t-" + tid);
         if (node && old.status === t.status && (old.draft || "") === (t.draft || "")) { /* nothing new to show */ }
-        else if (node){ var wrap = document.createElement("div"); wrap.innerHTML = turnHtml(t); node.replaceWith(wrap.lastChild); $("#thread").scrollTop = $("#thread").scrollHeight; mountOrbs(); }
+        else if (node){
+          var th = $("#thread"), near = th.scrollHeight - th.scrollTop - th.clientHeight < 120;       // follow the answer only while the reader is at the bottom
+          var wrap = document.createElement("div"); wrap.innerHTML = turnHtml(t); node.replaceWith(wrap.lastChild);
+          if (near || t.status !== "running") th.scrollTop = th.scrollHeight;
+          mountOrbs();
+        }
         else drawThread();
       }
       if (t.status === "running") S.polling = setTimeout(tick, 1000);
       else { stopPolling(); drawThread(); loadConvos(); }
-    }).catch(function(){ if (S.running === tid) S.polling = setTimeout(tick, 4000); });
+    }).catch(function(e){
+      if (S.running !== tid) return;
+      if (++misses >= 45){ stopPolling(); toast("Lost touch with the server. Reload the page to see the answer."); return; }          // about three minutes of failures
+      S.polling = setTimeout(tick, 4000);
+    });
   };
   tick();
 }

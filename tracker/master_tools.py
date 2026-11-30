@@ -158,6 +158,21 @@ class Tools(vt.Tools):
 
     # ── which accounts can be read ────────────────────────────────────────────
 
+    def account_roster(self, limit=300):
+        """Every account the person can read, one per line, for the prompt: with it the model needs no find_account round for a client it can see. '' when none could be listed."""
+        data = self._load_accounts()
+        google, meta = data.get("google") or [], data.get("meta") or []
+        lines = ["%s | %s | %s | %s" % (p, a["id"], re.sub(r"\s+", " ", str(a.get("name") or ""))[:60], a.get("currency") or "")
+                 for p, rows in (("google", google), ("meta", meta)) for a in rows if a.get("id")]
+        if not lines:
+            return ""
+        more = len(lines) - limit
+        text = "\n".join(lines[:limit]) + ("\n(%d more accounts are not listed: find_account finds them)" % more if more > 0 else "")
+        clients = [c for c in (data.get("clients") or []) if c.get("name") and c.get("accounts")]
+        if clients:
+            text += "\nCLIENTS (name: their accounts)\n" + "\n".join("- %s: %s" % (re.sub(r"\s+", " ", str(c["name"]))[:60], ", ".join(list(c["accounts"].keys())[:6])) for c in clients[:80])
+        return text
+
     def _readable(self, platform):
         data = self._load_accounts()
         return {str(a.get("id")): a for a in (data.get(platform) or []) if a.get("id")}
