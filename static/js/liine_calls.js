@@ -255,6 +255,9 @@ function openRow(key){
     }
     if(/^https?:\/\//.test(c[C.link]||"")) body+='<p><a href="'+esc(c[C.link])+'" target="_blank" rel="noopener noreferrer">Open this call in Liine</a> (needs a Liine login)</p>';
     $("#drawerBody").innerHTML=body;
+    // The site's top bar sits above this page's layer: start the drawer just below it.
+    var bar=document.querySelector(".topbar"), top=bar&&bar.getBoundingClientRect?Math.max(0,Math.round(bar.getBoundingClientRect().bottom)):0;
+    var panel=document.querySelector(".lc-drawer-p"); if(panel&&panel.style) panel.style.top=top+"px";
     $("#drawer").hidden=false; document.body.classList.add("lc-noscroll");
     $("#drawer [data-close]").focus();
   }).catch(function(e){ notice(esc(e.message),"bad"); });
