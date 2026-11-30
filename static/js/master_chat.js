@@ -12,7 +12,7 @@ var MAX_FILES = 40, MAX_BYTES = 20 * 1024 * 1024;
 var $ = function(s,r){return (r||document).querySelector(s);};
 var esc = function(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){
   return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});};
-var S = {convos:[], cid:"", turns:[], files:[], polling:null, running:null, sending:false};
+var S = {convos:[], cid:"", turns:[], files:[], pollers:{}, sending:false, ready:{}, listTimer:null};   // pollers: one per running question, in any chat
 
 var SUGGESTIONS = [
   "Which Google Ads campaigns wasted the most spend last month, across all clients?",
@@ -101,29 +101,37 @@ function drawConvos(){
   var box = $("#convos");
   if (!S.convos.length){ box.innerHTML = '<p class="mx-none">No conversations yet.</p>'; return; }
   box.innerHTML = S.convos.map(function(c){
-    return '<div class="mx-ci' + (c.id === S.cid ? " on" : "") + '" role="listitem"><button type="button" class="mx-cbtn" data-id="' + esc(c.id) + '"><span class="t">' + esc(c.title || "New chat") +
-      '</span><span class="w">' + esc(ago(c.updatedAt)) + '</span></button><button type="button" class="mx-del" data-del="' + esc(c.id) + '" title="Delete this conversation" aria-label="Delete">&times;</button></div>';
+    var busy = !!(c.running || chatPolled(c.id)), done = !busy && S.ready[c.id] && c.id !== S.cid;
+    return '<div class="mx-ci' + (c.id === S.cid ? " on" : "") + (busy ? " live" : "") + '" role="listitem"><button type="button" class="mx-cbtn" data-id="' + esc(c.id) + '"><span class="t">' + esc(c.title || "New chat") +
+      '</span><span class="w">' + (busy ? '<span class="mx-dot" aria-hidden="true"></span>Answering' : done ? '<span class="mx-dot ok" aria-hidden="true"></span>Answer ready' : esc(ago(c.updatedAt))) + '</span></button><button type="button" class="mx-del" data-del="' + esc(c.id) + '" title="Delete this conversation" aria-label="Delete">&times;</button></div>';
   }).join("");
+}
+function chatPolled(cid){ for (var k in S.pollers){ if (S.pollers[k].cid === cid) return true; } return false; }
+/* while any chat is answering with nobody polling it here (after a reload), refresh the list so its "Answering" mark clears when it finishes */
+function watchList(){
+  var any = S.convos.some(function(c){ return c.running && !chatPolled(c.id); });
+  if (any && !S.listTimer) S.listTimer = setInterval(function(){ loadConvos(); }, 5000);
+  else if (!any && S.listTimer){ clearInterval(S.listTimer); S.listTimer = null; }
 }
 function loadConvos(){
   return api("/convos").then(function(j){
-    S.convos = j.convos || []; drawConvos();
+    S.convos = j.convos || []; drawConvos(); watchList();
     var cur = S.convos.filter(function(c){ return c.id === S.cid; })[0];
     if (cur && cur.title){ $("#title").textContent = cur.title; $("#renameBtn").hidden = false; }
   }).catch(function(e){ toast(e.message); });
 }
 function openConvo(cid){
-  stopPolling();
-  S.cid = cid; S.turns = [];
+  S.cid = cid; S.turns = []; delete S.ready[cid];                       // other chats keep answering while this one is open
   try { history.replaceState(null, "", cid ? "#c=" + cid : location.pathname); } catch (e) {}
   drawConvos();
   if (!cid){ drawThread(); return Promise.resolve(); }
   return api("/convos/" + cid).then(function(j){
+    if (S.cid !== cid) return;                                          // switched away while this loaded
     S.turns = j.turns || []; $("#title").textContent = (j.convo && j.convo.title) || "New chat"; $("#renameBtn").hidden = false;
     drawThread();
     var live = S.turns.filter(function(t){ return t.status === "running"; })[0];
-    if (live) poll(live.id);
-  }).catch(function(e){ toast(e.message); S.cid = ""; drawThread(); });
+    if (live) poll(live.id, cid);
+  }).catch(function(e){ if (S.cid !== cid) return; toast(e.message); S.cid = ""; drawThread(); });
 }
 
 /* ── the thread ────────────────────────────────────────────────────────── */
@@ -225,12 +233,13 @@ function ask(){
   if (S.sending || (!q && !S.files.length)) return;
   if (S.turns.some(function(t){ return t.status === "running"; })){ toast("Wait for the answer, or press Stop."); return; }
   S.sending = true; $("#sendBtn").disabled = true;
-  var files = S.files.slice();
+  var files = S.files.slice(), asked = "";
   Promise.all(files.map(readFile)).then(function(payload){
-    return ensureConvo().then(function(cid){ return api("/convos/" + cid + "/ask", {method: "POST", body: {question: q, files: payload}}); });
+    return ensureConvo().then(function(cid){ asked = cid; return api("/convos/" + cid + "/ask", {method: "POST", body: {question: q, files: payload}}); });
   }).then(function(j){
     $("#q").value = ""; S.files = []; drawChips(); autosize();
-    S.turns.push(j.turn); drawThread(); poll(j.turn.id); loadConvos();
+    if (S.cid === asked){ S.turns.push(j.turn); drawThread(); }       // still looking at the chat it was asked in
+    poll(j.turn.id, asked); loadConvos();
   }).catch(function(e){ toast(e.message); })
     .then(function(){ S.sending = false; $("#sendBtn").disabled = false; });
 }
@@ -247,16 +256,18 @@ function rate(tid, value){
   var next = t.rating === value ? "" : value;                          // pressing the same thumb again takes it back
   api("/turns/" + tid + "/rating", {method: "POST", body: {value: next}}).then(function(){ markRated(tid, next, "", false); }).catch(function(er){ toast(er.message); });
 }
-function stopPolling(){ if (S.polling){ clearTimeout(S.polling); S.polling = null; } S.running = null; }
-function poll(tid){
-  stopPolling(); S.running = tid;
-  var misses = 0;
+function stopPolling(tid){ var p = S.pollers[tid]; if (p){ clearTimeout(p.timer); delete S.pollers[tid]; } }
+/* One poller per running question, whichever chat it is in: asking in a second chat does not stop the first. */
+function poll(tid, cid){
+  if (S.pollers[tid]) return;
+  var me = S.pollers[tid] = {cid: cid || S.cid, timer: null}, misses = 0;
+  drawConvos();
   var tick = function(){
     api("/turns/" + tid).then(function(j){
-      if (S.running !== tid) return;
+      if (S.pollers[tid] !== me) return;
       misses = 0;
       var t = j.turn, at = -1;
-      S.turns.forEach(function(x, k){ if (x.id === tid) at = k; });
+      if (me.cid === S.cid) S.turns.forEach(function(x, k){ if (x.id === tid) at = k; });
       if (at >= 0){
         var old = S.turns[at]; S.turns[at] = t;
         var node = document.getElementById("t-" + tid);
@@ -269,12 +280,16 @@ function poll(tid){
         }
         else drawThread();
       }
-      if (t.status === "running") S.polling = setTimeout(tick, 1000);
-      else { stopPolling(); drawThread(); loadConvos(); }
+      if (t.status === "running") me.timer = setTimeout(tick, 1000);
+      else {
+        stopPolling(tid);
+        if (me.cid === S.cid) drawThread(); else S.ready[me.cid] = true;     // finished in a chat that is not open: mark it
+        loadConvos();
+      }
     }).catch(function(e){
-      if (S.running !== tid) return;
-      if (++misses >= 45){ stopPolling(); toast("Lost touch with the server. Reload the page to see the answer."); return; }          // about three minutes of failures
-      S.polling = setTimeout(tick, 4000);
+      if (S.pollers[tid] !== me) return;
+      if (++misses >= 45){ stopPolling(tid); toast("Lost touch with the server. Reload the page to see the answer."); drawConvos(); return; }          // about three minutes of failures
+      me.timer = setTimeout(tick, 4000);
     });
   };
   tick();
@@ -319,7 +334,7 @@ document.addEventListener("DOMContentLoaded", function(){
     if (del){
       var id = del.getAttribute("data-del");
       if (!window.confirm("Delete this conversation? It cannot be opened again.")) return;
-      api("/convos/" + id + "/delete", {method: "POST", body: {}}).then(function(){ if (id === S.cid) openConvo(""); loadConvos(); }).catch(function(er){ toast(er.message); });
+      api("/convos/" + id + "/delete", {method: "POST", body: {}}).then(function(){ Object.keys(S.pollers).forEach(function(k){ if (S.pollers[k].cid === id) stopPolling(k); }); if (id === S.cid) openConvo(""); loadConvos(); }).catch(function(er){ toast(er.message); });
       return;
     }
     var b = e.target.closest("[data-id]");

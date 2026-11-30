@@ -6410,6 +6410,12 @@ def paid_master_client_delete():
 # readable only by the person who owns them (or an admin). Files come as base64 in JSON, like every other state change under Paid Marketing.
 
 MASTER_DAILY_CAP = 150
+MASTER_PARALLEL_MAX = 5                       # questions one person can have running at once (one per chat)
+
+
+def _master_stale_s():
+    from tracker import master_chat
+    return master_chat.JOB_STALE_S
 MASTER_ID = re.compile(r"^[0-9a-f]{32}$")
 
 
@@ -6523,7 +6529,7 @@ def master_chat_convos():
     from tracker import master_store
     _master_scan_once()
     try:
-        return jsonify(convos=master_store.list_convos(_pm_user_email()))
+        return jsonify(convos=master_store.list_convos(_pm_user_email(), stale_s=_master_stale_s()))
     except master_store.StoreUnavailable as e:
         return _pm_store_error(e)
 
@@ -6612,9 +6618,12 @@ def master_chat_ask(cid):
     email = _pm_user_email()
     try:
         convo = _master_convo_or_404(cid)
-        running, today = master_store.turn_counts(email, master_chat.JOB_STALE_S)
-        if running:
-            return jsonify(error="Your previous question is still being answered. Wait for it, or press Stop."), 429
+        _, today = master_store.turn_counts(email, master_chat.JOB_STALE_S)
+        running, here = master_store.running_counts(email, cid, master_chat.JOB_STALE_S)
+        if here:                                                       # one question at a time in a chat (the next one builds on the last answer); other chats run alongside
+            return jsonify(error="This chat is still answering. Wait for it, press Stop, or ask in a new chat to run both at once."), 429
+        if running >= MASTER_PARALLEL_MAX:
+            return jsonify(error="You already have %d questions running. Wait for one to finish, or stop one." % running), 429
         if today >= MASTER_DAILY_CAP:
             return jsonify(error="That is %d questions in a day, the most this allows." % today), 429
         for p in parts:

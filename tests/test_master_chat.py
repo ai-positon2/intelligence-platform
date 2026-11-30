@@ -729,8 +729,9 @@ class RouteStore:
     def __init__(self):
         self.convos, self.turns, self.files, self.running = {}, {}, {}, 0
 
-    def list_convos(self, by):
-        return [c for c in self.convos.values() if c["createdBy"] == by and not c["archived"]]
+    def list_convos(self, by, limit=60, stale_s=150):
+        return [dict(c, running=any(t["convoId"] == c["id"] and t["status"] == "running" for t in self.turns.values()))
+                for c in self.convos.values() if c["createdBy"] == by and not c["archived"]]
 
     def create_convo(self, by, title=""):
         cid = "%032x" % (len(self.convos) + 1)
@@ -750,7 +751,11 @@ class RouteStore:
         return [t for t in self.turns.values() if t["convoId"] == cid]
 
     def turn_counts(self, by, stale):
-        return self.running, 0
+        return 0, 0
+
+    def running_counts(self, by, cid, stale):
+        mine = [t for t in self.turns.values() if t["createdBy"] == by and t["status"] == "running"]
+        return len(mine) + self.running, len([t for t in mine if t["convoId"] == cid])
 
     def save_file(self, cid, by, direction, name, mime, data, anthropic_id=None):
         fid = "%032x" % (1000 + len(self.files))
@@ -792,7 +797,7 @@ class RouteStore:
 def rs(monkeypatch):
     from tracker import master_store
     s = RouteStore()
-    for name in ("list_convos", "create_convo", "get_convo", "rename_convo", "archive_convo", "list_turns", "turn_counts", "save_file", "create_turn", "get_turn",
+    for name in ("list_convos", "create_convo", "get_convo", "rename_convo", "archive_convo", "list_turns", "turn_counts", "running_counts", "save_file", "create_turn", "get_turn",
                  "cancel_turn", "get_file", "claim_dead", "dead_turn_ids", "set_rating"):
         monkeypatch.setattr(master_store, name, getattr(s, name))
     monkeypatch.setattr(master_store, "StoreUnavailable", RuntimeError)
@@ -842,13 +847,31 @@ def test_asking_is_refused_with_words(rs, monkeypatch):
     assert "could not be read" in ask({"question": "q", "files": [{"name": "a.csv", "base64": "%%%"}]}).get_json()["error"]
     assert ask({"question": "q", "files": [{"name": "f%d.txt" % i, "base64": "eA=="} for i in range(F.MAX_FILES + 1)]}).status_code == 400
     assert "not a zip" in ask({"question": "q", "files": [{"name": "z.zip", "base64": "eA=="}]}).get_json()["error"]
-    rs.running = 1
-    assert ask({"question": "q"}).status_code == 429
-    rs.running = 0
+    assert ask({"question": "q"}).status_code == 202                       # a question is now running in this chat
+    assert "still answering" in ask({"question": "q2"}).get_json()["error"]
+    rs.started.clear()
     monkeypatch.delenv("ANTHROPIC_API_KEY")
     assert ask({"question": "q"}).status_code == 503
     assert not rs.started
     assert c.post(API + "/convos/%s/ask" % cid, data="question=q").status_code == 415
+
+
+def test_one_person_can_run_questions_in_several_chats_at_once_each_answered_on_its_own(rs):
+    c = client_as(STAFF)
+    cids = [c.post(API + "/convos", json={}).get_json()["convo"]["id"] for _ in range(appmod.MASTER_PARALLEL_MAX + 1)]
+    for k, cid in enumerate(cids[:appmod.MASTER_PARALLEL_MAX]):
+        r = c.post(API + "/convos/%s/ask" % cid, json={"question": "question %d" % k})
+        assert r.status_code == 202, k                                       # a running question in another chat does not block this one
+    assert [kw["convo"]["id"] for kw in rs.started] == cids[:appmod.MASTER_PARALLEL_MAX]          # each started against its own chat and question
+    assert [kw["question"] for kw in rs.started] == ["question %d" % k for k in range(appmod.MASTER_PARALLEL_MAX)]
+    assert len({kw["turn_id"] for kw in rs.started}) == appmod.MASTER_PARALLEL_MAX
+    over = c.post(API + "/convos/%s/ask" % cids[-1], json={"question": "one more"})
+    assert over.status_code == 429 and "already have" in over.get_json()["error"]
+    listed = {x["id"]: x["running"] for x in c.get(API + "/convos").get_json()["convos"]}
+    assert listed[cids[0]] is True and listed[cids[-1]] is False
+    other = client_as("other@position2.com")                                  # someone else's questions never count against this person
+    ocid = other.post(API + "/convos", json={}).get_json()["convo"]["id"]
+    assert other.post(API + "/convos/%s/ask" % ocid, json={"question": "mine"}).status_code == 202
 
 
 def test_only_admins_can_set_the_speed_settings(rs, monkeypatch):

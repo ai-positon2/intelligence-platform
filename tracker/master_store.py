@@ -124,11 +124,14 @@ def get_convo(cid):
     return _convo_row(r) if r else None
 
 
-def list_convos(by, limit=60):
+def list_convos(by, limit=60, stale_s=150):
+    """A person's chats, newest first; `running` is true for a chat with a question still being answered (its worker has beaten within stale_s)."""
     with _tx() as cur:
-        cur.execute("SELECT id, created_by, created_at, updated_at, title, container_id, archived FROM pm_master_convos "
-                    "WHERE created_by = %s AND NOT archived ORDER BY updated_at DESC LIMIT %s", (by, int(limit)))
-        return [_convo_row(r) for r in cur.fetchall()]
+        cur.execute("SELECT c.id, c.created_by, c.created_at, c.updated_at, c.title, c.container_id, c.archived, "
+                    "EXISTS (SELECT 1 FROM pm_master_turns t WHERE t.convo_id = c.id AND t.status = 'running' "
+                    "AND coalesce(t.beat_at, t.created_at) > now() - %s * interval '1 second') "
+                    "FROM pm_master_convos c WHERE c.created_by = %s AND NOT c.archived ORDER BY c.updated_at DESC LIMIT %s", (stale_s, by, int(limit)))
+        return [dict(_convo_row(r), running=bool(r[7])) for r in cur.fetchall()]
 
 
 def rename_convo(cid, title):
@@ -287,6 +290,15 @@ def turn_counts(by, stale_s):
                     "count(*) FILTER (WHERE created_at > now() - interval '1 day') FROM pm_master_turns WHERE created_by = %s", (stale_s, by))
         running, today = cur.fetchone()
     return int(running or 0), int(today or 0)
+
+
+def running_counts(by, cid, stale_s):
+    """(questions this person has running in all chats, of them how many in chat `cid`). A turn with no beat for stale_s seconds lost its worker and is not counted."""
+    with _tx() as cur:
+        cur.execute("SELECT count(*), count(*) FILTER (WHERE convo_id = %s) FROM pm_master_turns "
+                    "WHERE created_by = %s AND status = 'running' AND coalesce(beat_at, created_at) > now() - %s * interval '1 second'", (cid, by, stale_s))
+        total, here = cur.fetchone()
+    return int(total or 0), int(here or 0)
 
 
 # ── files ──────────────────────────────────────────────────────────────────
