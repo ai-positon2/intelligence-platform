@@ -1,0 +1,460 @@
+"""Liine Call Log (under Liine Lead Analysis).
+
+Pinned here: the formula columns match the sheet's formulas (Date_1, the Monday of the week, MMM-YY, IF(AL="","Unknown",AL),
+a VLOOKUP that is exact but not case-sensitive and says #N/A); Liine's columns are found by name, so a column Liine adds does not
+shift anything, and a transcript column Liine adds is used first; the transcript the team pasted is used until then and
+"No Transcript" (any case) is none; a call is read again only when its transcript, outcome or the prompt changes; the agent's
+summary and Type fill AX and AU, and with no transcript the sheet's own Type stays; the reader keeps rows at their own row
+numbers when Google leaves out empty rows at the end of a block; the agent stops after too many failures in a row and never
+writes a summary for a transcript that changed while it read; the Excel file has the sheet's 53 headers in order, the lookup
+table in AZ:BA, real dates, and text that a spreadsheet will never run as a formula; the routes are staff only and the model
+setting and the accuracy check are admin only. All data here is invented: no real patient call is kept in the repo.
+"""
+import datetime as dt
+import io
+import json
+import os
+import re
+import sys
+import threading
+from types import SimpleNamespace as NS
+
+import pytest
+
+os.environ.setdefault("GOOGLE_CLIENT_ID", "test")
+os.environ.setdefault("GOOGLE_CLIENT_SECRET", "test")
+os.environ.setdefault("FLASK_SECRET_KEY", "test")
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+import app as appmod  # noqa: E402
+from tracker import liine_calls as lc  # noqa: E402
+from tracker import liine_calls_export as xl  # noqa: E402
+from tracker import liine_calls_job as job  # noqa: E402
+from tracker import liine_calls_store as store  # noqa: E402
+
+LOOK = lc.DEFAULT_LOOKUP["calls"]
+
+
+def liine(**kw):
+    """43 Liine cells, with the named ones set."""
+    cells = [""] * 43
+    names = {c.lower(): i for i, c in enumerate(lc.LIINE_COLS)}
+    for k, v in kw.items():
+        cells[names[k.lower()]] = v
+    return cells
+
+
+def sheet_row(tab, cells, type_="", aw="", ax="", az="", ba=""):
+    return list(cells) + ["", "", "", type_, "", aw, ax, "", az, ba]
+
+
+TRANSCRIPT = "30:03-30:20Agent:Thank you for calling, how can I help?\r\n30:20-30:40Client:I would like a consultation for a facelift."
+
+
+# ── the formula columns ───────────────────────────────────────────────────────────────────────────────────────────
+
+def test_the_headers_are_the_sheets_53_in_order():
+    for tab in lc.TABS:
+        h = lc.header(tab)
+        assert len(h) == 53 and h[0] == "Call_Id" and h[42] == "Session_Guid" and h[43] == "Date_1" and h[52] == "Type of the Call"
+    assert lc.header("calls")[48:50] == ["Transcript", "Summary"] and lc.header("forms")[48:50] == ["Vlookup", "Email"]
+    assert [lc.letter(i) for i in (0, 25, 26, 40, 48, 52)] == ["A", "Z", "AA", "AO", "AW", "BA"]
+
+
+@pytest.mark.parametrize("raw,ar,as_,at", [
+    ("05/30/2025", "5/30/2025", "5/26/2025", "May-25"),          # a Friday
+    ("6/1/2025", "6/1/2025", "5/26/2025", "Jun-25"),             # a Sunday belongs to the week that began on Monday
+    ("12/1/2025", "12/1/2025", "12/1/2025", "Dec-25"),           # a Monday is its own week
+    ("2026-01-03", "1/3/2026", "12/29/2025", "Jan-26"),
+    ("45807", "5/30/2025", "5/26/2025", "May-25"),               # a sheet serial number
+    ("", "", "", ""),
+    ("not a date", "", "", ""),
+])
+def test_date_week_and_month_match_the_sheets_formulas(raw, ar, as_, at):
+    out = lc.derive("calls", liine(Date=raw), {}, "", LOOK)
+    assert (out[lc.C_AR], out[lc.C_AS], out[lc.C_AT]) == (ar, as_, at)
+
+
+def test_type_is_the_outcome_or_unknown_and_category_is_an_exact_case_blind_lookup():
+    assert lc.formula_type("") == "Unknown" and lc.formula_type(" Booked ") == "Booked"
+    assert lc.lookup(LOOK, "reschedule") == "Reschedule" and lc.lookup(LOOK, "Not Booked") == "General"
+    assert lc.lookup(LOOK, "Resched") == "#N/A" and lc.lookup(LOOK, "") == "#N/A"
+    assert lc.lookup(lc.DEFAULT_LOOKUP["forms"], "Not Booked") == "Unknown"       # the two tabs map Not Booked differently
+
+
+# ── the sheet's layout ────────────────────────────────────────────────────────────────────────────────────────────
+
+def test_liine_columns_are_found_by_name_so_an_added_column_shifts_nothing():
+    head = lc.header("calls")
+    head = head[:40] + ["Transcript_Text"] + head[40:]                         # Liine adds a column before the link
+    where = lc.layout(head)
+    raw = liine(Call_Id="c1", Outcome="Booked", Call_Transcript="https://app.liine.com/dashboard/call_details/c1")
+    raw = raw[:40] + [TRANSCRIPT] + raw[40:] + ["", "", "", "General", "", "pasted by the team", "", "", "", ""]
+    cells, team, ltext = lc.split_row(where, raw)
+    assert cells[lc.C_ID] == "c1" and cells[lc.C_OUTCOME] == "Booked" and cells[lc.C_LINK].startswith("https://")
+    assert team["type"] == "General" and team["transcript"] == "pasted by the team"
+    assert ltext == TRANSCRIPT and lc.transcript_of(cells, team, ltext) == TRANSCRIPT     # Liine's own text wins
+
+
+def test_the_transcript_is_the_pasted_one_until_liine_sends_it_and_no_transcript_is_none():
+    cells = liine(Call_Transcript="https://app.liine.com/dashboard/call_details/x")
+    assert lc.transcript_of(cells, {"transcript": TRANSCRIPT}) == TRANSCRIPT
+    for none in ("No Transcript", "no Transcript", "NO TRANSCRIPT", "", "  ", "ok"):
+        assert lc.transcript_of(cells, {"transcript": none}) == ""
+    assert lc.transcript_of(liine(Call_Transcript=TRANSCRIPT), {}) == TRANSCRIPT    # the text in AO instead of a link
+
+
+def test_row_keys_are_the_call_id_with_a_count_for_repeats_and_never_blank():
+    rows = [liine(Call_Id="a"), liine(Call_Id="a"), liine(Lead_Id="L9"), liine(), liine(Call_Id="a")]
+    assert lc.row_keys(rows) == ["a", "a#2", "lead:L9", "row:3", "a#3"]
+
+
+# ── one row ───────────────────────────────────────────────────────────────────────────────────────────────────────
+
+def test_a_call_the_agent_read_has_its_summary_and_type():
+    out = lc.derive("calls", liine(Outcome="Not Booked"), {"type": "General"}, TRANSCRIPT, LOOK,
+                    ai={"summary": "New patient asked about a facelift.", "type": "Opportunity"})
+    assert out[lc.C_AW] == TRANSCRIPT and out[lc.C_AX] == "New patient asked about a facelift."
+    assert out[lc.C_AU] == "Opportunity" and out[lc.C_AV] == "Opportunity" and len(out) == 53
+
+
+def test_a_call_waiting_for_the_agent_keeps_the_sheets_type_and_no_summary():
+    out = lc.derive("calls", liine(Outcome="Not Booked"), {"type": "Call Back"}, TRANSCRIPT, LOOK)
+    assert out[lc.C_AX] == "" and out[lc.C_AU] == "Call Back" and out[lc.C_AV] == "Call Back"
+    out = lc.derive("calls", liine(Outcome=""), {}, TRANSCRIPT, LOOK)
+    assert out[lc.C_AU] == "Unknown"
+
+
+def test_a_call_with_no_transcript_says_so_and_keeps_the_sheets_type():
+    out = lc.derive("calls", liine(Outcome="Booked"), {}, "", LOOK, ai={"summary": "x", "type": "Wrong"})
+    assert out[lc.C_AW] == "No Transcript" and out[lc.C_AX] == lc.NO_TRANSCRIPT_SUMMARY
+    assert out[lc.C_AU] == "Booked" and out[lc.C_AV] == "Opportunity"
+    assert lc.derive("calls", liine(Outcome="Booked"), {"type": "General"}, "", LOOK)[lc.C_AU] == "General"
+
+
+def test_a_form_looks_its_email_up_in_the_email_list_like_vlookup():
+    emails = frozenset({"a@example.com"})
+    hit = lc.derive("forms", liine(Email="A@Example.com", Outcome=""), {"email": "b@example.com"}, "", lc.DEFAULT_LOOKUP["forms"], emails)
+    assert hit[lc.C_AW] == "A@Example.com" and hit[lc.C_AX] == "b@example.com" and hit[lc.C_AU] == "Unknown" and hit[lc.C_AV] == "Unknown"
+    miss = lc.derive("forms", liine(Email="z@example.com", Outcome="Not Booked"), {"type": "Responded"}, "", lc.DEFAULT_LOOKUP["forms"], emails)
+    assert miss[lc.C_AW] == "#N/A" and miss[lc.C_AU] == "Responded" and miss[lc.C_AV] == "Opportunity"
+
+
+def test_a_call_is_read_again_only_when_what_it_depends_on_changes():
+    c = liine(Call_Type="New Lead", Outcome="Not Booked", Duration="60")
+    h = lc.input_hash(c, TRANSCRIPT)
+    assert h == lc.input_hash(list(c), TRANSCRIPT) and h == lc.input_hash(c, TRANSCRIPT, "")
+    assert h != lc.input_hash(c, TRANSCRIPT + ".")
+    assert h != lc.input_hash(liine(Call_Type="New Lead", Outcome="Booked", Duration="60"), TRANSCRIPT)
+    assert h != lc.input_hash(c, TRANSCRIPT, "a different prompt")
+    c2 = list(c)
+    c2[lc.C_NAME] = "Someone"                                                   # the name is not something the summary depends on
+    assert lc.input_hash(c2, TRANSCRIPT) == h
+
+
+def test_the_prompt_is_the_teams_with_every_type_and_the_call_carries_liines_outcome():
+    sp = lc.system_prompt("Summarise in 3 lines.")
+    assert "Summarise in 3 lines." in sp and lc.DEFAULT_PROMPT[:40] not in sp
+    assert lc.DEFAULT_PROMPT[:40] in lc.system_prompt("")
+    for t in lc.CALL_TYPES:
+        assert "- %s:" % t in sp
+    up = lc.user_prompt(liine(Outcome="Not Booked", Reason_Not_Booked="Price Objection"), "x" * (lc.MAX_TRANSCRIPT_CHARS + 50))
+    assert "Liine outcome: Not Booked" in up and "Price Objection" in up and up.endswith("[transcript cut here]")
+    assert lc.SCHEMA["properties"]["type"]["enum"] == lc.CALL_TYPES and "Responded" not in lc.CALL_TYPES
+
+
+def test_summary_and_type_are_cleaned():
+    assert lc.clean_summary("A call — booked.\n\n\n\nDone.") == "A call, booked.\n\nDone."
+    assert lc.check_type("call back") == "Call Back" and lc.check_type("Maybe") == "Unknown"
+
+
+# ── reading the sheet ─────────────────────────────────────────────────────────────────────────────────────────────
+
+class FakeSheets:
+    """Serves tabs as a list of rows; like Google it leaves out empty rows at the end of a range."""
+
+    def __init__(self, tabs, prompt="", grid_extra=10):
+        self.tabs, self.prompt, self.grid_extra, self.ranges = tabs, prompt, grid_extra, []
+
+    def spreadsheets(self):
+        return self
+
+    def get(self, spreadsheetId=None, fields=None, range=None):
+        if range is not None:
+            return self._values(range)
+        return NS(execute=lambda: {"sheets": [{"properties": {"title": t, "gridProperties": {"rowCount": len(r) + self.grid_extra, "columnCount": 53}}}
+                                             for t, r in self.tabs.items()]})
+
+    def values(self):
+        return self
+
+    def _values(self, rng):
+        self.ranges.append(rng)
+        m = re.match(r"^'((?:[^']|'')+)'!([A-Z]+)(\d+)(?::[A-Z]+(\d+))?$", rng)
+        title = m.group(1).replace("''", "'")
+        if title == "Prompt":
+            return NS(execute=lambda: {"values": [[self.prompt]]} if self.prompt else {})
+        rows = self.tabs[title]
+        a, b = int(m.group(3)), int(m.group(4) or m.group(3))
+        block = [list(r) for r in rows[a - 1:b]]
+        while block and not any(str(c).strip() for c in block[-1]):
+            block.pop()
+        return NS(execute=lambda: {"values": block} if block else {})
+
+
+def test_read_tab_keeps_rows_at_their_own_numbers_when_a_block_ends_in_empty_rows(monkeypatch):
+    monkeypatch.setattr(job, "ROWS_PER_READ", 3)
+    rows = [lc.header("calls"), sheet_row("calls", liine(Call_Id="r2")), [""] * 53, [""] * 53,
+            sheet_row("calls", liine(Call_Id="r5")), sheet_row("calls", liine(Call_Id="r6"))]
+    head, got = job.read_tab(FakeSheets({"Liine Calls": rows}), "sid", "Liine Calls")
+    assert head == lc.header("calls") and [r[0] if r else "" for r in got] == ["r2", "", "", "r5", "r6"]
+    assert job.read_tab(FakeSheets({"Liine Calls": rows}), "sid", "Other") is None
+
+
+def test_build_rows_keeps_an_earlier_summary_only_while_the_input_is_the_same():
+    head = lc.header("calls")
+    raw = [sheet_row("calls", liine(Call_Id="a", Date="11/27/2026", Time="10:00:00", Outcome="Not Booked", Name="Pat"), "General", TRANSCRIPT),
+           sheet_row("calls", liine(Call_Id="b", Date="11/27/2026", Outcome="Booked"), "", "No Transcript")]
+    first = job.build_rows("x", "calls", head, raw, LOOK, "", {})
+    a, b = first
+    assert a["transcript"] == TRANSCRIPT and a["cells"][lc.C_AW] == "" and a["ai_hash"] is None and a["type"] == "General"
+    assert a["pos"] == 2 and a["month"] == "Nov-26" and a["ts"].startswith("2026-11-27") and "pat" in a["search"]
+    assert b["transcript"] == "" and b["in_hash"] == "" and b["cells"][lc.C_AW] == "No Transcript" and b["type"] == "Booked"
+    done = {"a": {"hash": a["in_hash"], "summary": "Asked about a facelift.", "type": "Opportunity", "model": "m", "at": None}}
+    again = job.build_rows("x", "calls", head, raw, LOOK, "", done)[0]
+    assert again["ai_hash"] == a["in_hash"] and again["cells"][lc.C_AX] == "Asked about a facelift." and again["type"] == "Opportunity"
+    raw[0][lc.C_OUTCOME] = "Booked"                                                         # Liine changed the outcome
+    changed = job.build_rows("x", "calls", head, raw, LOOK, "", done)[0]
+    assert changed["ai_hash"] is None and changed["cells"][lc.C_AX] == "" and changed["in_hash"] != a["in_hash"]
+
+
+def test_the_lookup_table_and_email_list_come_from_the_tab_itself():
+    head = lc.header("forms")
+    raw = [sheet_row("forms", liine(Call_Id="f1"), ax="one@example.com", az="Booked", ba="Booked!"),
+           sheet_row("forms", liine(Call_Id="f2"), ax="Two@example.com")]
+    where = lc.layout(head)
+    assert job.lookup_of(where, raw, "forms") == [("Booked", "Booked!")]
+    assert job.emails_of(where, raw) == frozenset({"one@example.com", "two@example.com"})
+    assert job.lookup_of(lc.layout(head[:43]), raw, "forms") == lc.DEFAULT_LOOKUP["forms"]
+
+
+# ── the agent ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+def fake_store(monkeypatch, items):
+    saved, errors, beats = [], [], []
+    monkeypatch.setattr(store, "pending", lambda brand, limit=100000: list(items))
+    monkeypatch.setattr(store, "save_ai", lambda *a: saved.append(a) or 1)
+    monkeypatch.setattr(store, "save_ai_error", lambda brand, key, e: errors.append((key, str(e))))
+    monkeypatch.setattr(store, "beat", lambda *a, **k: beats.append(a))
+    return saved, errors
+
+
+def item(key, outcome="Not Booked"):
+    cells = liine(Call_Id=key, Outcome=outcome)
+    return {"row_key": key, "src": {"cells": cells, "team": {"type": "General"}}, "transcript": TRANSCRIPT,
+            "in_hash": lc.input_hash(cells, TRANSCRIPT)}
+
+
+def test_the_agent_writes_summary_and_type_into_the_row(monkeypatch):
+    saved, errors = fake_store(monkeypatch, [item("a"), item("b", "Booked")])
+    monkeypatch.setattr(job, "read_call", lambda cells, t, p, m, c=None: ("Summary of %s." % cells[0], "Booked" if cells[lc.C_OUTCOME] == "Booked" else "Opportunity",
+                                                                          {"usage": {"input_tokens": 100, "output_tokens": 10}, "model_served": "claude-haiku-5-5"}))
+    usage = job.Usage()
+    done, failed, total, stop = job.summarise("x", "", LOOK, "claude-haiku-5-5", usage)
+    assert (done, failed, total, stop) == (2, 0, 2, None) and not errors
+    by = {s[1]: s for s in saved}
+    _brand, key, ih, summary, typ, model, cells, category, search = by["b"]
+    assert summary == "Summary of b." and typ == "Booked" and category == "Opportunity" and model == "claude-haiku-5-5"
+    assert cells[lc.C_AX] == "Summary of b." and cells[lc.C_AU] == "Booked" and cells[lc.C_AW] == "" and "summary of b." in search
+    assert usage.snapshot()["calls"] == 2 and usage.snapshot()["inputTokens"] == 200
+
+
+def test_the_agent_stops_after_too_many_failures_in_a_row_and_at_once_without_a_key(monkeypatch):
+    from tracker.market_radar_llm import ModelError
+    fake_store(monkeypatch, [item(str(i)) for i in range(60)])
+    calls = {"n": 0}
+    lock = threading.Lock()
+
+    def bad(*a, **k):
+        with lock:
+            calls["n"] += 1
+        raise ModelError("api_error", "overloaded")
+    monkeypatch.setattr(job, "read_call", bad)
+    monkeypatch.setattr(job, "CONCURRENCY", 1)
+    done, failed, total, stop = job.summarise("x", "", LOOK, "m", job.Usage())
+    assert done == 0 and failed == job.GIVE_UP_AFTER and calls["n"] == job.GIVE_UP_AFTER and "stopped" in stop
+
+    def nokey(*a, **k):
+        raise ModelError("not_configured", "ANTHROPIC_API_KEY is not set")
+    monkeypatch.setattr(job, "read_call", nokey)
+    done, failed, total, stop = job.summarise("x", "", LOOK, "m", job.Usage())
+    assert failed == 1 and "ANTHROPIC_API_KEY" in stop
+
+
+def test_read_call_asks_for_json_with_the_type_list_and_cleans_the_answer():
+    seen = {}
+
+    class Msgs:
+        def create(self, **kw):
+            seen.update(kw)
+            return NS(content=[NS(type="text", text=json.dumps({"summary": "One — two.", "type": "call back"}))], stop_reason="end_turn",
+                      model=kw["model"], usage=NS(model_dump=lambda: {"input_tokens": 5, "output_tokens": 5}))
+    client = NS(messages=Msgs(), beta=NS(messages=Msgs()))
+    summary, typ, meta = job.read_call(liine(Outcome="Booked"), TRANSCRIPT, "", "claude-haiku-5-5", client)
+    assert summary == "One, two." and typ == "Call Back"
+    assert seen["output_config"]["format"]["schema"]["properties"]["type"]["enum"] == lc.CALL_TYPES and "tools" not in seen
+
+
+# ── the Excel file ────────────────────────────────────────────────────────────────────────────────────────────────
+
+def test_the_workbook_has_the_sheets_columns_lookup_table_dates_and_no_formulas():
+    import openpyxl
+    row = lc.derive("calls", liine(Call_Id="=HYPERLINK(\"http://evil\")", Date="05/30/2025", Duration="87", Pending_Liine_Review="FALSE",
+                                   Name="+1 Pat", Outcome="Booked"), {}, "@" + TRANSCRIPT + "x" * 40000, LOOK)
+    data = xl.workbook({"key": "pschr", "short": "PSCHR"}, [("calls", [row], LOOK), ("forms", [], lc.DEFAULT_LOOKUP["forms"])])
+    wb = openpyxl.load_workbook(io.BytesIO(data))
+    assert wb.sheetnames == ["Liine Calls", "Liine Forms"]
+    ws = wb["Liine Calls"]
+    assert [c.value or "" for c in ws[1]] == lc.header("calls")
+    r = [c for c in ws[2]]
+    assert r[0].value.startswith("=HYPERLINK") and r[0].data_type == "s" and r[lc.C_NAME].value == "+1 Pat" and r[lc.C_NAME].data_type == "s"
+    assert isinstance(r[lc.C_DATE].value, dt.datetime) and r[lc.C_DATE].number_format == "mm/dd/yyyy"
+    assert isinstance(r[lc.C_AR].value, dt.datetime) and r[lc.C_AS].value == dt.datetime(2025, 5, 26)
+    assert r[lc.C_DURATION].value == 87 and r[6].value is False and r[lc.C_AT].value == "May-25"
+    assert len(r[lc.C_AW].value) <= xl.XLSX_MAX and r[lc.C_AW].value.endswith("too long for one Excel cell]")
+    assert (r[lc.C_AZ].value, r[lc.C_BA].value) == LOOK[0]
+    assert [(ws.cell(i, 52).value, ws.cell(i, 53).value) for i in range(2, 2 + len(LOOK))] == LOOK   # the table is there in full
+    assert not any(c.data_type == "f" for rr in ws.iter_rows() for c in rr)
+    assert [c.value or "" for c in wb["Liine Forms"][1]] == lc.header("forms")
+    assert xl.file_name({"key": "pschr", "short": "PSCHR"}) == "PSCHR-Liine-Calls-and-Forms.xlsx"
+    assert xl.file_name({"key": "pschr", "short": "PSCHR"}, "forms") == "PSCHR-Liine-Forms.xlsx"
+
+
+# ── the routes ────────────────────────────────────────────────────────────────────────────────────────────────────
+
+def client_as(email):
+    c = appmod.app.test_client()
+    with c.session_transaction() as sess:
+        sess["google_user"] = {"email": email, "name": "T"}
+    return c
+
+
+STAFF = "someone@position2.com"
+ADMIN = sorted(appmod.ADMIN_EMAILS)[0]
+
+
+def test_every_route_is_for_staff_and_the_model_and_the_check_for_admins(monkeypatch):
+    monkeypatch.setattr(job, "start", lambda *a, **k: True)
+    monkeypatch.setattr(job, "set_model", lambda *a: None)
+    monkeypatch.setattr(job, "start_eval", lambda *a, **k: None)
+    gets = ["/p2/paid-marketing/liine-lead-analysis/calls", "/p2/paid-marketing/api/liine/calls/status",
+            "/p2/paid-marketing/api/liine/calls/rows?brand=pschr", "/p2/paid-marketing/api/liine/calls/row?brand=pschr&key=a",
+            "/p2/paid-marketing/api/liine/calls/export?brand=pschr"]
+    for path in gets:
+        assert client_as("someone@gmail.com").get(path).status_code in (301, 302, 403), path
+    assert client_as(STAFF).get(gets[0]).status_code == 200
+    body = {"brand": "pschr", "model": "claude-haiku-5-5", "models": ["claude-haiku-5-5"], "n": 20}
+    for path in ("/p2/paid-marketing/api/liine/calls/agent", "/p2/paid-marketing/api/liine/calls/eval"):
+        assert client_as(STAFF).post(path, json=body).status_code == 403, path
+        assert client_as(ADMIN).post(path, json=body).status_code in (200, 202), path
+    assert client_as(ADMIN).post("/p2/paid-marketing/api/liine/calls/agent", json={"brand": "pschr", "model": "gpt-5"}).status_code == 400
+    # the two admin routes run the same-site JSON check themselves, after the admin check
+    assert client_as(ADMIN).post("/p2/paid-marketing/api/liine/calls/agent", data="brand=pschr").status_code == 415
+    assert client_as(ADMIN).post("/p2/paid-marketing/api/liine/calls/eval", json=body, headers={"Origin": "https://evil.example"}).status_code == 403
+    assert client_as(STAFF).post("/p2/paid-marketing/api/liine/calls/sync", data="brand=pschr").status_code == 415
+    assert client_as(STAFF).post("/p2/paid-marketing/api/liine/calls/sync", json={"brand": "pschr"}).status_code == 202
+    assert client_as(STAFF).post("/p2/paid-marketing/api/liine/calls/sync", json={"brand": "epstein"}).status_code == 400
+
+
+def test_status_lists_the_brands_and_says_when_a_brand_has_no_sheet():
+    c = client_as(STAFF)
+    d = c.get("/p2/paid-marketing/api/liine/calls/status").get_json()
+    assert [b["key"] for b in d["brands"]][0] == "pschr" and len(d["brands"]) == 8 and d["isAdmin"] is False
+    assert d["headers"]["calls"] == lc.header("calls")
+    assert c.get("/p2/paid-marketing/api/liine/calls/status?brand=kamrava").get_json()["notConnected"] is True
+    assert "brand" not in c.get("/p2/paid-marketing/api/liine/calls/status?brand=../../x").get_json()
+
+
+def test_rows_pass_only_known_filters_and_export_is_an_xlsx(monkeypatch):
+    seen = {}
+
+    def query(brand, tab, f, page, size, sort):
+        seen.update(brand=brand, tab=tab, f=f, page=page, size=size, sort=sort)
+        return {"total": 0, "rows": []}
+    monkeypatch.setattr(store, "query", query)
+    c = client_as(STAFF)
+    out = c.get("/p2/paid-marketing/api/liine/calls/rows?brand=pschr&tab=forms&month=May-25&type=Booked&evil=1&from=2026-01-01&to=bad&page=3&size=9999")
+    assert out.status_code == 200 and seen["tab"] == "forms" and seen["f"] == {"month": "May-25", "type": "Booked", "from": "2026-01-01"}
+    assert seen["page"] == 3 and seen["size"] == 200
+    monkeypatch.setattr(store, "get_sync", lambda *a, **k: {"lookups": {}})
+    monkeypatch.setattr(store, "export_rows", lambda brand, tab, f, sort="sheet": [lc.derive(tab, liine(Call_Id="r1", Date="1/2/2026"), {}, "", LOOK)])
+    x = c.get("/p2/paid-marketing/api/liine/calls/export?brand=pschr&scope=both")
+    assert x.status_code == 200 and x.headers["Content-Type"].startswith("application/vnd.openxmlformats")
+    assert 'filename="PSCHR-Liine-Calls-and-Forms.xlsx"' in x.headers["Content-Disposition"] and x.data[:2] == b"PK"
+
+
+# ── wiring ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+def read(path):
+    with open(os.path.join(ROOT, path), encoding="utf-8") as f:
+        return f.read()
+
+
+def test_both_liine_pages_link_each_other_and_load_the_same_stylesheet_version():
+    a, b = read("templates/liine_analysis.html"), read("templates/liine_calls.html")
+    assert "/p2/paid-marketing/liine-lead-analysis/calls" in a and 'href="/p2/paid-marketing/liine-lead-analysis"' in b
+    va = re.search(r"liine\.css'\) }}\?v=(\d+)", a).group(1)
+    vb = re.search(r"liine\.css'\) }}\?v=(\d+)", b).group(1)
+    assert va == vb and "js/liine_calls.js" in b
+
+
+def test_no_em_dash_and_every_value_the_page_draws_is_escaped():
+    for path in ("templates/liine_calls.html", "static/js/liine_calls.js", "tracker/liine_calls.py", "tracker/liine_calls_job.py",
+                 "tracker/liine_calls_store.py", "tracker/liine_calls_export.py"):
+        assert "—" not in read(path), path
+    js = read("static/js/liine_calls.js")
+    for needle in ("esc(v)", "esc(head[i])", "esc(c[C.aw])", "esc(c[C.ax])", "esc(b.name)", "esc(r.key)"):
+        assert needle in js, needle
+    assert "eval(" not in js
+
+
+# ── against a real Postgres (set LIINE_TEST_DATABASE_URL to run) ────────────────────────────────────────────────────
+
+@pytest.mark.skipif(not os.environ.get("LIINE_TEST_DATABASE_URL"), reason="no test database")
+def test_a_full_sync_against_postgres(monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", os.environ["LIINE_TEST_DATABASE_URL"])
+    brand = "pschr"
+    with store._tx() as cur:
+        cur.execute("DELETE FROM pm_liine_calls WHERE brand=%s; DELETE FROM pm_liine_call_sync WHERE brand=%s", (brand, brand))
+    calls = [lc.header("calls"),
+             sheet_row("calls", liine(Call_Id="a", Date="11/27/2026", Time="10:00:00", Outcome="Not Booked", Name="Pat Doe"), "General", TRANSCRIPT, az="Not Booked", ba="General"),
+             sheet_row("calls", liine(Call_Id="b", Date="10/2/2026", Outcome="Booked"), "", "No Transcript", az="Booked", ba="Opportunity")]
+    forms = [lc.header("forms"), sheet_row("forms", liine(Call_Id="f", Date="11/1/2026", Email="x@example.com"), ax="x@example.com")]
+    sheets = FakeSheets({"Liine Calls": calls, "Liine Forms": forms}, prompt="Write 3 lines.")
+
+    class Msgs:
+        n = 0
+
+        def create(self, **kw):
+            Msgs.n += 1
+            return NS(content=[NS(type="text", text=json.dumps({"summary": "Asked about a facelift.", "type": "Opportunity"}))], stop_reason="end_turn",
+                      model=kw["model"], usage=NS(model_dump=lambda: {"input_tokens": 1000, "output_tokens": 50}))
+    client = NS(messages=Msgs(), beta=NS(messages=Msgs()))
+    assert job.sync(brand, "t", True, sheets, client) and Msgs.n == 0            # the agent is off until an admin picks a model
+    job.set_model(brand, "claude-haiku-5-5")
+    assert job.sync(brand, "t", True, sheets, client) and Msgs.n == 1
+    st = store.get_sync(brand)
+    assert st["status"] == "done" and st["prompt"] == "Write 3 lines." and st["lookups"]["calls"][0] == ["Not Booked", "General"]
+    c = store.counts(brand)
+    assert c["calls"]["rows"] == 2 and c["calls"]["summarised"] == 1 and c["forms"]["rows"] == 1
+    page = store.query(brand, "calls", {}, 1, 10, "newest")
+    assert page["total"] == 2 and page["rows"][0]["key"] == "a" and page["rows"][0]["cells"][lc.C_AX] == "Asked about a facelift."
+    assert store.query(brand, "calls", {"q": "pat doe"}, 1, 10)["total"] == 1 and store.query(brand, "calls", {"q": "100%_"}, 1, 10)["total"] == 0
+    assert store.query(brand, "calls", {"state": "differs"}, 1, 10)["total"] == 1
+    assert store.row(brand, "calls", "a")["cells"][lc.C_AW] == TRANSCRIPT
+    assert store.agreement(brand) == {"n": 1, "same": 0, "byTeam": {"General": {"Opportunity": 1}}}
+    assert job.sync(brand, "t", True, sheets, client) and Msgs.n == 1             # nothing new: nothing read again
+    assert store.export_rows(brand, "forms", {})[0][lc.C_AW] == "x@example.com"
+    assert not store.claim(brand, "t", 180) or store.finish(brand, "done") is None
