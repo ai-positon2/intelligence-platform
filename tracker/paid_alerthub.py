@@ -285,7 +285,11 @@ def plan(entries, open_rows, master, hub, default, agents):
     by_key = {(r["agent"], r["fingerprint"]): r for r in open_rows}
     routes, held = {}, []
 
-    def slot(account_id):
+    def slot(account_id, agent=None):
+        own = (agents.get(agent) or {}).get("channel") if agent else None
+        if own:                                          # a monitor with a Slack channel of its own (Conversion Goal Alert): its alerts go there, whatever the client's route is
+            r = {"key": "channel:" + own, "client": None, "slack": own, "emails": [], "floor": "P2", "own": True}
+            return routes.setdefault(r["key"], {"route": r, "name": agents[agent]["label"], "items": [], "skipped": [], "resolved": 0})
         r = route_for(master, hub, default, account_id)
         return routes.setdefault(r["key"], {"route": r, "name": (r["client"] or {}).get("name", "") if r["key"] != DEFAULT else "", "items": [], "skipped": [], "resolved": 0})
     for e in entries:
@@ -294,12 +298,12 @@ def plan(entries, open_rows, master, hub, default, agents):
             if lead is not None:
                 held.append({"row": p, "by": lead, "why": why_covered(lead, p)})
                 continue
-            s = slot(p["accountId"])
+            s = slot(p["accountId"], p["agent"])
             also = sorted({_agent_label(agents, a) for a, fp in covers.get((p["agent"], p["fingerprint"]), ())})
             item = dict(p, p=severity(p["level"]), agentLabel=e["label"], clientName=(s["route"]["client"] or {}).get("name", ""), alsoOn=also)
             (s["items"] if mon.rank(p["level"]) >= FLOOR_RANK[s["route"]["floor"]] else s["skipped"]).append(item)
         for r in e["resolved"]:
-            slot(r["accountId"])["resolved"] += 1
+            slot(r["accountId"], e["agent"])["resolved"] += 1
     return {"routes": routes, "held": held, "covers": covers, "byKey": by_key}
 
 

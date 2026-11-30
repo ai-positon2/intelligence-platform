@@ -581,6 +581,11 @@ details.sq-ref>summary{cursor:pointer;font-size:12.5px;font-weight:600;color:var
   --thumb:linear-gradient(135deg,#031d12 0%,#07162b 100%);
   --icon-glow:rgba(74,222,128,.5);--card-border:rgba(74,222,128,.35);
   --card-glow:0 0 40px rgba(74,222,128,.10);--arrow-color:#bbf7d0}
+.c-cga{--card-accent:#fb923c;
+  --band:linear-gradient(90deg,#fb923c,#f43f5e,#e879f9);
+  --thumb:linear-gradient(135deg,#210d02 0%,#240a16 100%);
+  --icon-glow:rgba(251,146,60,.5);--card-border:rgba(251,146,60,.35);
+  --card-glow:0 0 40px rgba(251,146,60,.10);--arrow-color:#fed7aa}
 .c-qa{--card-accent:#a78bfa;
   --band:linear-gradient(90deg,#a78bfa,#818cf8,#60a5fa);
   --thumb:linear-gradient(135deg,#150b2e 0%,#0a1330 100%);
@@ -1942,3 +1947,10 @@ video.ca-ad-m{background:#000}
 .cf-dl:hover{background:rgba(74,222,128,.24)}
 
 /* Master Agent (2026-11-27): the Ask / Clients tabs on both of its pages */
+.cga-list{margin:6px 0 0;padding-left:18px;display:grid;gap:6px;font-size:13.5px}
+.cga-actions{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:14px}
+.cga-issue{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-top:1px solid rgba(255,255,255,.08)}
+.cga-issue:first-child{border-top:0}
+.cga-issue p{margin:4px 0 0;font-size:13px;opacity:.9}
+.cga-runs{border-collapse:collapse;font-size:13px;width:100%}
+.cga-runs th,.cga-runs td{padding:6px 10px;text-align:left;border-bottom:1px solid rgba(255,255,255,.08)}

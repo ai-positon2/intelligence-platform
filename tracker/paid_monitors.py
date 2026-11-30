@@ -23,6 +23,7 @@ AGENTS = {
     "track": {"label": "Tracking & Data Health", "page": "/p2/paid-marketing/tracking-health"},
     "watch": {"label": "Account Watch", "page": "/p2/paid-marketing/account-watch"},
     "creative": {"label": "Creative & Asset Health", "page": "/p2/paid-marketing/creative-health"},
+    "convgoal": {"label": "Conversion Goal Alert", "page": "/p2/paid-marketing/conversion-goal-alert", "channel": "C0B322RN6SG"},         # its alerts go to a Slack channel of their own, not the default one
     "spend": {"label": "Spend Anomaly Alert", "page": "/p2/paid-marketing/spend-anomaly", "frequent": True},               # its own run every two hours: a spike is worth an alert the hour it starts
 }
 SHOWN_OPEN = 40
@@ -88,6 +89,9 @@ def spec_for(agent, store, *, today=None, search_fn=None, list_fn=None, meta_pag
     if agent == "track":
         from . import paid_track_monitor as tm
         return tm.make_spec(today=day, search_fn=search_fn, list_fn=list_fn, mon_store=store, meta_pages_fn=meta_pages_fn, meta_account_fn=meta_account_fn, now_fn=now_fn)
+    if agent == "convgoal":
+        from . import paid_convgoal_monitor as cg
+        return cg.make_spec(today=day, search_fn=search_fn, list_fn=list_fn, mon_store=store, meta_pages_fn=meta_pages_fn, meta_account_fn=meta_account_fn, now_fn=now_fn)
     if agent == "spend":
         from . import paid_anomaly_monitor as am
         return am.make_spec(today=day, search_fn=search_fn, list_fn=list_fn, mon_store=store, meta_pages_fn=meta_pages_fn, meta_account_fn=meta_account_fn, now_fn=now_fn)

@@ -12,7 +12,7 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/ds-tokens.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/ds-components.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/gtm.css') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/paid_marketing.css') }}?v=74">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/paid_marketing.css') }}?v=75">
   <script src="/static/js/theme.js"></script>
   <link rel="stylesheet" href="/static/css/aurora-app.css?v=3">
   <script src="/static/js/aurora.js?v=1" defer></script>
@@ -213,6 +213,26 @@
           </div>
           <div class="card-footer">
             <div class="card-tags"><span class="tag">Chat</span><span class="tag">Search Console</span></div>
+            <span class="card-arrow">→</span>
+          </div>
+        </div>
+      </a>
+
+      <!-- Conversion Goal Alert -->
+      <a href="/p2/paid-marketing/conversion-goal-alert" class="dash-card active c-cga">
+        <div class="card-band"></div>
+        <div class="card-thumb">
+          <div class="card-thumb-icon"><svg class="au-ic" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></div>
+          <div class="card-thumb-badge tb-live"><span class="tb-dot live"></span> Live</div>
+        </div>
+        <div class="card-body">
+          <div class="card-name">Conversion Goal Alert</div>
+          <div class="card-desc">
+            Every Google Ads conversion goal, last 7 days against the 7 before. When a goal stops
+            recording or loses half its conversions while spend carries on, it says so in Slack.
+          </div>
+          <div class="card-footer">
+            <div class="card-tags"><span class="tag">Alert</span><span class="tag">Slack</span></div>
             <span class="card-arrow">→</span>
           </div>
         </div>
@@ -958,6 +978,7 @@
     {t:'Master Agent',d:'Ask anything about any client: answers, tables and files from every agent and Google Ads and Meta',u:'/p2/paid-marketing/master-agent',i:'◎'},
     {t:'Alert Hub',d:'One alert layer: P1/P2/P3, held back when another monitor says it, a Slack channel per client',u:'/p2/paid-marketing/alert-hub',i:'⚑'},
     {t:'Competitor Analysis',d:'Competitor ads on Meta and Google against ours, with ideas to test',u:'/p2/paid-marketing/competitor-analysis',i:'⚖'},
+    {t:'Conversion Goal Alert',d:'A goal stopped or dropped week on week, alerted in Slack',u:'/p2/paid-marketing/conversion-goal-alert',i:'⚑'},
     {t:'Tracking & Data Health',d:'Are conversions, tags, pixels and audience lists still working',u:'/p2/paid-marketing/tracking-health',i:'∿'},
     {t:'Keyword Visibility Tracker',d:'Are the highest-spend keywords still at the top of the page, and who is new in the auctions',u:'/p2/paid-marketing/keyword-visibility',i:'⌕'},
     {t:'Dental Capacity Demo',d:'The appointment capacity dashboard, anonymized to show anyone',u:'/p2/paid-marketing/capacity-demo',i:'◷'},
