@@ -72,7 +72,7 @@ def read_tab(sheets, sid, title):
         return None
     grid = props.get("gridProperties", {})
     n_rows, n_cols = int(grid.get("rowCount", 0)), int(grid.get("columnCount", 0))
-    last = lc.letter(max(n_cols, lc.WIDTH) - 1)
+    last = lc.letter(max(n_cols, 60) - 1)
     q = "'%s'" % title.replace("'", "''")
     rows = []
     start = 1
@@ -103,65 +103,68 @@ def read_prompt(sheets, sid):
         return ""
 
 
-def lookup_of(where, raw_rows, tab):
-    """The tab's own AZ:BA table ("Lead Status look" -> "Type of the Call"), or the copy in liine_calls."""
-    a, b = where.get(("team", "lead status look")), where.get(("team", "type of the call"))
-    pairs = []
-    if a is not None and b is not None:
-        for r in raw_rows:
-            k = str(r[a]).strip() if a < len(r) else ""
-            v = str(r[b]).strip() if b < len(r) else ""
-            if k and v:
-                pairs.append((k, v))
+def lookup_of(head, raw_rows, tab):
+    """The tab's own lookup table ("Lead Status look" -> "Type of the Call"), or the copy in liine_calls."""
+    keys, vals = head.column(raw_rows, "Lead Status look"), head.column(raw_rows, "Type of the Call")
+    pairs = [(k, v) for k, v in zip(keys, vals) if k and v]
     return pairs or list(lc.DEFAULT_LOOKUP[tab])
 
 
-def emails_of(where, raw_rows):
-    i = where.get(("team", "email"))
-    if i is None:
-        return frozenset()
-    return frozenset(str(r[i]).strip().lower() for r in raw_rows if i < len(r) and str(r[i]).strip())
+def emails_of(head, raw_rows):
+    """The team's Email list on a forms tab (what Vlookup looks the lead's email up in)."""
+    return frozenset(e.lower() for e in head.column(raw_rows, "Email") if e)
 
 
 def search_text(cells, summary=""):
     parts = [cells[lc.C_ID], cells[lc.C_LEAD], cells[lc.C_NAME], cells[lc.C_EMAIL], cells[lc.C_PHONE], cells[20], cells[22],
-             cells[27], cells[29], cells[lc.C_OUTCOME], cells[lc.C_RNB], cells[lc.C_CTYPE], summary]
+             cells[27], cells[29], cells[lc.C_OUTCOME], cells[lc.C_RNB], cells[lc.C_CTYPE], summary or ""]
     return re.sub(r"\s+", " ", " ".join(p for p in parts if p)).lower()
 
 
-def build_rows(brand, tab, head, raw_rows, lookup_table, prompt, ai_map):
-    """The rows to store for one tab, as dicts with liine_calls_store.ROW_COLS keys."""
-    where = lc.layout(head)
-    emails = emails_of(where, raw_rows) if tab == "forms" else frozenset()
+def stored_cells(lay, full, transcript):
+    """The cells as kept: the transcript is kept once, in its own column, so its cell is left empty here."""
+    out = list(full)
+    tp = lay.pos("transcript")
+    if transcript and tp is not None:
+        out[tp] = ""
+    return out, (tp if tp is not None else -1)
+
+
+def build_rows(brand, tab, head_row, raw_rows, lookup_table, prompt, ai_map):
+    """(the rows to store for one tab, as dicts with liine_calls_store.ROW_COLS keys, the tab's Layout)."""
+    head = lc.SheetHead(head_row)
+    lay = lc.Layout(tab, head.team)
+    emails = emails_of(head, raw_rows) if tab == "forms" else frozenset()
     split = []
     for pos, raw in enumerate(raw_rows, start=2):                                   # the sheet's row number
-        cells, team, liine_text = lc.split_row(where, raw)
+        cells, team, liine_text = head.split(raw)
         if lc.is_blank(cells):
             continue
         split.append((pos, cells, team, liine_text))
     keys = lc.row_keys([s[1] for s in split])
     out = []
     for key, (pos, cells, team, liine_text) in zip(keys, split):
-        transcript = lc.transcript_of(cells, team, liine_text) if tab == "calls" else ""
+        pasted = lc.team_value(lay.sheet_team, team, "transcript")
+        transcript = lc.transcript_of(cells, pasted, liine_text) if tab == "calls" else ""
         ih = lc.input_hash(cells, transcript, prompt) if transcript else ""
         prev = ai_map.get(key)
         ai = {"summary": prev["summary"], "type": prev["type"]} if prev and transcript and prev["hash"] == ih else None
-        full = lc.derive(tab, cells, team, transcript, lookup_table, emails, ai)
-        stored = list(full)
-        if transcript:
-            stored[lc.C_AW] = ""                                                    # kept once, in its own column
+        full, info = lc.derive(lay, cells, team, transcript, lookup_table, emails, ai)
+        stored, tpos = stored_cells(lay, full, transcript)
+        keep = [t if lay.sheet_team[j].lower() not in ("transcript",) else "" for j, t in enumerate(team[:len(lay.sheet_team)])]
         d = lc.parse_date(cells[lc.C_DATE])
         out.append({
             "brand": brand, "tab": tab, "row_key": key, "pos": pos,
-            "src": {"cells": cells, "team": {k: v for k, v in team.items() if k in ("type", "email")}},
-            "transcript": transcript, "in_hash": ih, "cells": stored, "d": d,
-            "ts": "%s %s" % (d.isoformat() if d else "", cells[lc.C_TIME]), "month": full[lc.C_AT], "type": full[lc.C_AU],
-            "category": full[lc.C_AV], "itype": cells[lc.C_ITYPE], "team_type": (team.get("type") or "").strip(),
-            "search": search_text(cells, full[lc.C_AX] if ai or not transcript else ""),
+            "src": {"cells": cells, "team": keep},
+            "transcript": transcript, "in_hash": ih, "cells": stored, "tpos": tpos, "d": d,
+            "ts": "%s %s" % (d.isoformat() if d else "", cells[lc.C_TIME]), "month": info["month"], "type": info["type"],
+            "category": info["category"], "itype": cells[lc.C_ITYPE],
+            "team_type": lc.team_value(lay.sheet_team, team, "type").strip(),
+            "search": search_text(cells, info["summary"] if (ai or not transcript) else ""),
             "ai_hash": prev["hash"] if ai else None, "summary": prev["summary"] if ai else None,
             "ai_type": prev["type"] if ai else None, "ai_model": prev["model"] if ai else None, "ai_at": prev["at"] if ai else None,
         })
-    return out
+    return out, lay
 
 
 # ── the model ──────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -199,17 +202,16 @@ class Usage:
             return dict(self.d)
 
 
-def _apply(brand, item, summary, typ, model, lookups):
+def _apply(brand, item, summary, typ, model, lookups, lay):
     src = item["src"]
-    cells, team = src["cells"], src.get("team") or {}
-    full = lc.derive("calls", cells, team, item["transcript"], [tuple(p) for p in lookups], frozenset(),
-                     {"summary": summary, "type": typ})
-    stored = list(full)
-    stored[lc.C_AW] = ""
-    store.save_ai(brand, item["row_key"], item["in_hash"], summary, typ, model, stored, full[lc.C_AV], search_text(cells, summary))
+    cells, team = src["cells"], src.get("team") or []
+    full, info = lc.derive(lay, cells, team, item["transcript"], [tuple(p) for p in lookups], frozenset(),
+                           {"summary": summary, "type": typ})
+    stored, _tp = stored_cells(lay, full, item["transcript"])
+    store.save_ai(brand, item["row_key"], item["in_hash"], summary, typ, model, stored, info["category"], search_text(cells, summary))
 
 
-def summarise(brand, prompt, lookups, model, usage, client=None):
+def summarise(brand, prompt, lookups, model, usage, client=None, lay=None):
     """Read every call the agent has not read. Returns (done, failed). Stops early when GIVE_UP_AFTER calls fail in a row."""
     from .market_radar_llm import ModelError
     items = store.pending(brand)
@@ -223,7 +225,7 @@ def summarise(brand, prompt, lookups, model, usage, client=None):
         try:
             summary, typ, meta = read_call(item["src"]["cells"], item["transcript"], prompt, model, client)
             usage.add(meta)
-            _apply(brand, item, summary, typ, model, lookups)
+            _apply(brand, item, summary, typ, model, lookups, lay or lc.Layout("calls"))
             with lock:
                 state["done"] += 1
                 state["streak"] = 0
@@ -264,7 +266,7 @@ def sync(brand_key, by="", summarise_calls=True, sheets=None, client=None):
     usage = Usage()
     try:
         sheets = sheets or _sheets()
-        lookups, counts = {}, {}
+        lookups, counts, layouts = {}, {}, {}
         prompt = read_prompt(sheets, b["sheet"])
         for tab, title in lc.TABS.items():
             store.beat(brand_key, "reading %s" % title)
@@ -272,20 +274,21 @@ def sync(brand_key, by="", summarise_calls=True, sheets=None, client=None):
             if got is None:
                 counts[tab] = {"missing": True}
                 continue
-            head, raw = got
-            where = lc.layout(head)
-            if ("liine", "call_id") not in where:
+            head_row, raw = got
+            head = lc.SheetHead(head_row)
+            if not head.has_liine():
                 raise SheetError("%s does not start with Liine's columns (Call_Id, Lead_Id, ...)." % title)
-            lookups[tab] = lookup_of(where, raw, tab)
-            rows = build_rows(brand_key, tab, head, raw, lookups[tab], prompt, store.ai_of(brand_key, tab))
+            lookups[tab] = lookup_of(head, raw, tab)
+            rows, layouts[tab] = build_rows(brand_key, tab, head_row, raw, lookups[tab], prompt, store.ai_of(brand_key, tab))
             store.replace_rows(brand_key, tab, rows)
             counts[tab] = {"rows": len(rows)}
-        store.save_meta(brand_key, {k: [list(p) for p in v] for k, v in lookups.items()}, prompt)
+        store.save_meta(brand_key, {k: [list(p) for p in v] for k, v in lookups.items()}, prompt,
+                        {k: v.to_json() for k, v in layouts.items()})
         model = model_for(brand_key)
         stop = None
         if summarise_calls and model:
             done, failed, total, stop = summarise(brand_key, prompt, lookups.get("calls") or lc.DEFAULT_LOOKUP["calls"], model,
-                                                  usage, client)
+                                                  usage, client, layouts.get("calls"))
             counts["agent"] = {"toRead": total, "read": done, "failed": failed, "model": model}
         store.finish(brand_key, "failed" if stop else "done", stop, counts, usage.snapshot())
         return True

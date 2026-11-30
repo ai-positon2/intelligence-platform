@@ -5380,11 +5380,15 @@ def paid_liine_calls_status():
                            and (_age(st.get("finishedAt")) is None or _age(st.get("finishedAt")) > 600))
         # A job a deploy or a restart stopped (no heartbeat for three minutes) is picked up at once: it goes on from the first
         # call not yet read.
-        if stale or (st and st["status"] == "stalled"):
+        # A brand last read before the layout was kept (no headers yet) is read again too.
+        if stale or (st and st["status"] == "stalled") or (st and st["status"] != "running" and not st.get("headers")
+                                                             and (_age(st.get("finishedAt")) or 1e9) > 600):
             job.start(b["key"], email)
             st = store.get_sync(b["key"], job.STALE_S)
         ev = dict((st or {}).get("eval") or {})
-        out.update({"sync": {k: v for k, v in (st or {}).items() if k not in ("prompt", "eval")}, "counts": store.counts(b["key"]),
+        heads = (st or {}).get("headers") or {}
+        out["headers"] = {t: lc.Layout(t, heads.get(t)).header for t in lc.TABS}
+        out.update({"sync": {k: v for k, v in (st or {}).items() if k not in ("prompt", "eval", "headers")}, "counts": store.counts(b["key"]),
                     "agreement": store.agreement(b["key"]), "facets": {t: store.facets(b["key"], t) for t in lc.TABS},
                     "agentModel": ev.get("agentModel", ""), "promptFromSheet": bool((st or {}).get("prompt"))})
         if out["isAdmin"]:
@@ -5494,7 +5498,8 @@ def paid_liine_calls_export():
         tabs = []
         for t in (lc.TABS if both else [tab]):
             table = [tuple(p) for p in (st.get("lookups") or {}).get(t) or lc.DEFAULT_LOOKUP[t]]
-            tabs.append((t, store.export_rows(b["key"], t, {} if both else f), table))
+            head = lc.Layout(t, (st.get("headers") or {}).get(t)).header
+            tabs.append((t, head, store.export_rows(b["key"], t, {} if both else f), table))
         data = xl.workbook(b, tabs)
     except store.StoreUnavailable as e:
         return jsonify(error="The database is not reachable right now (%s)." % e), 503

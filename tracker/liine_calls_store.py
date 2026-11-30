@@ -1,10 +1,11 @@
 """Liine Call Log: where the rows and the agent's summaries are kept (Postgres, the same database as the rest of Paid Marketing).
 
   pm_liine_calls       one row of a brand's Liine Calls or Liine Forms tab: Liine's cells (A..AQ), what the team typed after
-                       them, the transcript, the 53 cells as the table shows them, and the agent's summary and Type with the
+                       them, the transcript (and where its column is), the cells in the brand's own column order, and the agent's summary and Type with the
                        hash of what they were written from (so a call is only read again when its transcript or outcome changes)
   pm_liine_call_sync   one per brand: the last read of the sheet, the job's state (one job at a time, with a heartbeat so a job
-                       a deploy killed is taken over), the sheet's lookup tables and prompt, and the last accuracy check
+                       a deploy killed is taken over), the sheet's lookup tables, team headers and prompt, the agent's model and
+                       the last accuracy check
 
 The transcripts are patient calls: every route that reads this is behind the Position2 login, and nothing here leaves it.
 """
@@ -15,7 +16,6 @@ import threading
 
 from . import paid_store
 from .paid_store import StoreUnavailable  # noqa: F401  (callers catch it from here)
-from . import liine_calls as lc
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS pm_liine_calls (
@@ -43,6 +43,7 @@ CREATE TABLE IF NOT EXISTS pm_liine_calls (
     ai_error      TEXT,
     PRIMARY KEY (brand, tab, row_key)
 );
+ALTER TABLE pm_liine_calls ADD COLUMN IF NOT EXISTS tpos INTEGER NOT NULL DEFAULT 48;
 CREATE INDEX IF NOT EXISTS pm_liine_calls_list ON pm_liine_calls (brand, tab, d DESC, ts DESC);
 CREATE INDEX IF NOT EXISTS pm_liine_calls_pos ON pm_liine_calls (brand, tab, pos);
 CREATE TABLE IF NOT EXISTS pm_liine_call_sync (
@@ -61,6 +62,7 @@ CREATE TABLE IF NOT EXISTS pm_liine_call_sync (
     usage         JSONB NOT NULL DEFAULT '{}'::jsonb,
     eval          JSONB NOT NULL DEFAULT '{}'::jsonb
 );
+ALTER TABLE pm_liine_call_sync ADD COLUMN IF NOT EXISTS headers JSONB NOT NULL DEFAULT '{}'::jsonb;
 """
 
 _READY = False
@@ -125,10 +127,11 @@ def finish(brand, status, error=None, counts=None, usage=None):
              json.dumps(usage) if usage is not None else None, brand))
 
 
-def save_meta(brand, lookups, prompt):
+def save_meta(brand, lookups, prompt, headers=None):
+    """What the last read found: each tab's lookup table, the team's prompt and each tab's team headers (its column layout)."""
     with _tx() as cur:
-        cur.execute("UPDATE pm_liine_call_sync SET lookups=%s::jsonb, prompt=%s, read_at=now() WHERE brand=%s",
-                    (json.dumps(lookups), prompt or "", brand))
+        cur.execute("UPDATE pm_liine_call_sync SET lookups=%s::jsonb, prompt=%s, headers=%s::jsonb, read_at=now() WHERE brand=%s",
+                    (json.dumps(lookups), prompt or "", json.dumps(headers or {}), brand))
 
 
 def save_eval(brand, result):
@@ -141,14 +144,14 @@ def get_sync(brand, stale_s=180):
     with _tx() as cur:
         cur.execute(
             "SELECT status, phase, started_at, beat_at, finished_at, read_at, started_by, counts, error, lookups, prompt, usage,"
-            " eval, (status='running' AND beat_at < now() - make_interval(secs => %s)) FROM pm_liine_call_sync WHERE brand=%s",
+            " eval, (status='running' AND beat_at < now() - make_interval(secs => %s)), headers FROM pm_liine_call_sync WHERE brand=%s",
             (int(stale_s), brand))
         r = cur.fetchone()
     if not r:
         return None
     return {"status": "stalled" if r[13] else r[0], "phase": r[1], "startedAt": _iso(r[2]), "beatAt": _iso(r[3]),
             "finishedAt": _iso(r[4]), "readAt": _iso(r[5]), "startedBy": r[6], "counts": r[7] or {}, "error": r[8],
-            "lookups": r[9] or {}, "prompt": r[10] or "", "usage": r[11] or {}, "eval": r[12] or {}}
+            "lookups": r[9] or {}, "prompt": r[10] or "", "usage": r[11] or {}, "eval": r[12] or {}, "headers": r[14] or {}}
 
 
 # ── the rows ───────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -161,8 +164,8 @@ def ai_of(brand, tab):
         return {r[0]: {"hash": r[1], "summary": r[2], "type": r[3], "model": r[4], "at": r[5]} for r in cur.fetchall()}
 
 
-ROW_COLS = ("brand", "tab", "row_key", "pos", "src", "transcript", "in_hash", "cells", "d", "ts", "month", "type", "category",
-            "itype", "team_type", "search", "ai_hash", "summary", "ai_type", "ai_model", "ai_at")
+ROW_COLS = ("brand", "tab", "row_key", "pos", "src", "transcript", "in_hash", "cells", "tpos", "d", "ts", "month", "type",
+            "category", "itype", "team_type", "search", "ai_hash", "summary", "ai_type", "ai_model", "ai_at")
 
 
 def replace_rows(brand, tab, rows):
@@ -258,11 +261,11 @@ def _where(brand, tab, f):
     return " AND ".join(sql), args
 
 
-def _full(cells, transcript):
-    """The stored cells with the transcript put back in AW (it is kept once, in its own column)."""
-    if transcript:
+def _full(cells, transcript, tpos):
+    """The stored cells with the transcript put back in its column (it is kept once, in its own database column)."""
+    if transcript and tpos is not None and 0 <= tpos < len(cells):
         cells = list(cells)
-        cells[lc.C_AW] = transcript
+        cells[tpos] = transcript
     return cells
 
 
@@ -300,21 +303,21 @@ def facets(brand, tab):
 def row(brand, tab, key):
     with _tx() as cur:
         cur.execute("SELECT cells, transcript, ai_model, ai_at, ai_error, team_type, (transcript<>'' AND (ai_hash IS NULL OR"
-                    " ai_hash<>in_hash)) FROM pm_liine_calls WHERE brand=%s AND tab=%s AND row_key=%s", (brand, tab, key))
+                    " ai_hash<>in_hash)), tpos FROM pm_liine_calls WHERE brand=%s AND tab=%s AND row_key=%s", (brand, tab, key))
         r = cur.fetchone()
     if not r:
         return None
-    return {"key": key, "cells": _full(r[0], r[1]), "aiModel": r[2], "aiAt": _iso(r[3]), "error": r[4], "teamType": r[5],
+    return {"key": key, "cells": _full(r[0], r[1], r[7]), "aiModel": r[2], "aiAt": _iso(r[3]), "error": r[4], "teamType": r[5],
             "waiting": bool(r[6])}
 
 
 def export_rows(brand, tab, f, sort="sheet", limit=200000):
-    """Every row matching the filters, full (transcript included), as lists of 53 cells, in sheet order by default."""
+    """Every row matching the filters, full (transcript included), in the brand's column order, in sheet order by default."""
     where, args = _where(brand, tab, f)
     with _tx() as cur:
-        cur.execute("SELECT cells, transcript FROM pm_liine_calls WHERE " + where + " ORDER BY " + SORTS.get(sort, SORTS["sheet"]) +
+        cur.execute("SELECT cells, transcript, tpos FROM pm_liine_calls WHERE " + where + " ORDER BY " + SORTS.get(sort, SORTS["sheet"]) +
                     " LIMIT %s", args + [int(limit)])
-        return [_full(r[0], r[1]) for r in cur.fetchall()]
+        return [_full(r[0], r[1], r[2]) for r in cur.fetchall()]
 
 
 def agreement(brand):

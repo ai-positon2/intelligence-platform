@@ -1,29 +1,29 @@
 """Liine Call Log: every call, online booking and form fill Liine sends to a brand's weekly Google Sheet, as one table.
 
-Each brand has a Google Sheet (for PSCHR: "PSCHR - Weekly data") with two tabs the team keeps:
+Each brand has a Google Sheet ("PSCHR - Weekly data", "Marietta - Weekly data", ...) with two tabs the team keeps:
 
   Liine Calls   calls and online bookings
   Liine Forms   form fills
 
-Columns A to AQ (Call_Id ... Session_Guid) are written there by Liine. Everything after AQ is the team's own work, which this
-agent now does:
+Columns A to AQ (Call_Id ... Session_Guid) are written there by Liine. The columns after them are the team's own work, which this
+agent now does. They are found by their header, because the brands' sheets do not put them in the same place (PSCHR has an empty
+column before the lookup table, Marietta has none, Garramone's form tab has no Vlookup or Email column):
 
-  AR Date_1     =INT(H)                          the day
-  AS WeekDay    =AR-WEEKDAY(AR,2)+1              the Monday of that week
-  AT Month      =TEXT(AR,"MMM-YY")
-  AU Type       Calls: read from the summary (the team set it by hand); with no transcript, =IF(AL="","Unknown",AL)
-                Forms: =IF(AL="","Unknown",AL), or what the team typed over it
-  AV Category   =VLOOKUP(AU,AZ:BA,2,0)           the "Lead Status look" -> "Type of the Call" table in AZ:BA
-  AW            Calls: the call's transcript ("No Transcript" when there is none)
-                Forms: "Vlookup" =VLOOKUP(K,AX:AX,1,0), the lead's email when it is in the list in AX, else #N/A
-  AX            Calls: a 3 to 4 line summary of the transcript, written by Claude with the team's own prompt (tab "Prompt", B1)
-                Forms: "Email", a list the team keeps (copied as it is)
-  AY            empty
-  AZ:BA         the lookup table (copied as it is)
+  Date_1            =INT(H)                         the day
+  WeekDay           =Date_1-WEEKDAY(Date_1,2)+1     the Monday of that week
+  Month             =TEXT(Date_1,"MMM-YY")
+  Type              Calls: read from the summary (the team set it by hand); with no transcript, =IF(Outcome="","Unknown",Outcome)
+                    Forms: =IF(Outcome="","Unknown",Outcome), or what the team typed over it
+  Category          =VLOOKUP(Type, the "Lead Status look" -> "Type of the Call" table, 2, 0)
+  Transcript        Calls: the call's transcript ("No Transcript" when there is none)
+  Summary           Calls: a 3 to 4 line summary of the transcript, written by Claude with the team's own prompt (tab "Prompt", B1)
+  Vlookup           Forms: =VLOOKUP(Email, the Email column, 1, 0), the lead's email when it is in the team's list, else #N/A
+  Lead Status look, Type of the Call    the lookup table (in the rows at the top, as the sheet has it)
+  any other column  copied as it is (the forms' Email list, an empty spacer column)
 
-The transcript: the AO link opens the call in Liine, which needs a Liine login the platform does not have. Until Liine puts the
-transcript text in its own export, the transcript is the one the team pastes into AW. When Liine adds a transcript column to
-A:AQ, it is used first and nothing else has to change (see `transcript_of`).
+The transcript: the Call_Transcript link opens the call in Liine, which needs a Liine login the platform does not have. Until Liine
+puts the transcript text in its own export, the transcript is the one the team pastes into the Transcript column. When Liine adds a
+transcript column to A:AQ, it is used first and nothing else has to change (see `transcript_of`).
 
 This module is pure: no network, no database. tracker/liine_calls_job.py reads the sheet and runs the model;
 tracker/liine_calls_store.py keeps the rows.
@@ -34,7 +34,7 @@ import datetime as dt
 import hashlib
 import re
 
-# ── the columns, exactly as the sheet has them ────────────────────────────────────────────────────────────────────────────
+# ── the columns ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
 LIINE_COLS = [
     "Call_Id", "Lead_Id", "Call_Type", "Interaction_Type", "Status", "Direction", "Pending_Liine_Review", "Date", "Time", "Name",
@@ -45,16 +45,14 @@ LIINE_COLS = [
     "First_Time_Interaction", "Tracking_Number", "Agent", "initial_division", "last_touch_division", "Outcome",
     "Reason_Not_Booked", "Intent_Level", "Call_Transcript", "Helper_Cell", "Session_Guid",
 ]                                                                       # A .. AQ (43)
+N_LIINE = len(LIINE_COLS)
+# The team's columns when a tab has no header row to read them from (PSCHR's layout on 2026-11-30).
 TEAM_COLS = {
     "calls": ["Date_1", "WeekDay", "Month", "Type", "Category", "Transcript", "Summary", "", "Lead Status look", "Type of the Call"],
     "forms": ["Date_1", "WeekDay", "Month", "Type", "Category", "Vlookup", "Email", "", "Lead Status look", "Type of the Call"],
-}                                                                       # AR .. BA (10)
+}
 TABS = {"calls": "Liine Calls", "forms": "Liine Forms"}
-
-
-def header(tab):
-    """The 53 headers A..BA of a tab, as the sheet has them."""
-    return LIINE_COLS + TEAM_COLS[tab]
+LOOKUP_COLS = ("lead status look", "type of the call")
 
 
 def letter(i):
@@ -67,14 +65,50 @@ def letter(i):
     return s
 
 
-# Positions (0-based) of the columns this agent uses.
+class Layout:
+    """A tab's columns: Liine's 43, then the team's as the brand's sheet has them. A calls tab always gets a Transcript and a
+    Summary column (added at the end when the sheet has none), so the agent's work has somewhere to go."""
+
+    def __init__(self, tab, team_head=None):
+        self.tab = tab
+        team = [str(h if h is not None else "").strip() for h in (TEAM_COLS[tab] if team_head is None else team_head)]
+        while team and not team[-1]:
+            team.pop()
+        names = [t.lower() for t in team]
+        self.sheet_team = list(team)                                     # as the sheet has it, for copying its cells
+        if tab == "calls":
+            for need in ("Transcript", "Summary"):
+                if need.lower() not in names:
+                    team.append(need)
+                    names.append(need.lower())
+        self.team = team
+        self.header = LIINE_COLS + team
+        self.width = len(self.header)
+        self._pos = {}
+        for i, n in enumerate(names):
+            if n:
+                self._pos.setdefault(n, N_LIINE + i)
+
+    def pos(self, name):
+        """The 0-based position of a team column by its header (any case), or None."""
+        return self._pos.get((name or "").lower())
+
+    def to_json(self):
+        return list(self.team)
+
+
+def header(tab):
+    """The headers of a tab in the default (PSCHR) layout."""
+    return Layout(tab).header
+
+
+# Positions (0-based) of Liine's columns this agent uses. They are fixed: Liine's columns are put in this order whatever order the
+# sheet has them in.
 C_ID, C_LEAD, C_CTYPE, C_ITYPE = 0, 1, 2, 3
 C_DATE, C_TIME, C_NAME, C_EMAIL, C_PHONE, C_DURATION = 7, 8, 9, 10, 11, 15
 C_OUTCOME, C_RNB, C_LINK = 37, 38, 40
-C_AR, C_AS, C_AT, C_AU, C_AV, C_AW, C_AX, C_AY, C_AZ, C_BA = range(43, 53)
-WIDTH = 53
 
-# The AZ:BA tables as the sheet had them on 2026-11-30. The sheet's own table is read on every sync and wins; these are only
+# The lookup tables as the PSCHR sheet had them on 2026-11-30. A tab's own table is read on every sync and wins; these are only
 # used when a tab has none.
 DEFAULT_LOOKUP = {
     "calls": [("Not Booked", "General"), ("General", "General"), ("Opportunity", "Opportunity"), ("Responded", "Opportunity"),
@@ -85,7 +119,7 @@ DEFAULT_LOOKUP = {
               ("Job Inquiry", "Job Inquiry"), ("Booked Later", "Opportunity"), ("Booked", "Opportunity")],
 }
 
-# What the agent may set AU to on a call. "Responded" is a form status and is left out.
+# What the agent may set Type to on a call. "Responded" is a form status and is left out.
 CALL_TYPES = ["Booked Later", "Booked", "Reschedule", "Not Booked", "Opportunity", "Call Back", "General", "Wrong", "Job Inquiry",
               "Unknown"]
 
@@ -95,23 +129,27 @@ NA = "#N/A"
 
 # ── the brands ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-# The eight brands (Google Ads account names and ids as the team listed them). Only a brand with a sheet can be read; the
-# others are shown as waiting for their sheet. Adding one is one line: its sheet id.
+# The brands (Google Ads account names and ids as the team listed them; Liine's practice id). Only a brand with a sheet can be
+# read; the others are shown as waiting for their sheet. Adding one is one line: its sheet id. Every sheet below is owned by
+# sajjan@ and named "<Brand> - Weekly data".
 BRANDS = [
     {"key": "pschr", "name": "Plastic Surgery Center of Hampton Roads", "short": "PSCHR", "liine": 895,
      "googleAds": ["110-589-2184"], "sheet": "10xpjTDOdiSET9LOfgCHsMyBho1eO-AOhiAUOSOJ1Q0I"},
-    {"key": "epstein", "name": "Epstein & Bared", "short": "Epstein", "liine": 1005, "googleAds": ["130-058-6568"], "sheet": ""},
+    {"key": "epstein", "name": "Epstein & Bared", "short": "Epstein", "liine": 1005, "googleAds": ["130-058-6568"],
+     "sheet": "1pBQ1MgHCKEWTHbLTiIcIIIbh2VEruH4erjFrjTGhK80"},
     {"key": "garramone", "name": "Garramone Plastic Surgery", "short": "Garramone", "liine": 1207,
-     "googleAds": ["590-575-3505", "147-240-7899"], "sheet": ""},
+     "googleAds": ["590-575-3505", "147-240-7899"], "sheet": "1kVP5A0itC_KIK5bl79cxMr54q9JRXMopLeGwxE_44Hs"},
     {"key": "inspire", "name": "Inspire Aesthetics", "short": "Inspire", "liine": 945,
-     "googleAds": ["188-790-0641", "768-055-9090", "602-278-4848"], "sheet": ""},
-    {"key": "kamrava", "name": "Kamrava", "short": "Kamrava", "liine": None, "googleAds": ["882-001-3762"], "sheet": ""},
+     "googleAds": ["188-790-0641", "768-055-9090", "602-278-4848"], "sheet": "1pAFa0fYpJpuwPg2lcPw-jc6pv3FaZb636OFFyBgcugQ"},
     {"key": "marietta", "name": "Marietta Plastic Surgery Georgia", "short": "Marietta", "liine": 921,
-     "googleAds": ["637-455-6990"], "sheet": ""},
+     "googleAds": ["637-455-6990"], "sheet": "1mBnEeWUzVRJGPJzsFX-KRx-N5WZZ5xTNqlhd4Jm3p_s"},
+    {"key": "southern", "name": "Southern Coastal", "short": "Southern Coastal", "liine": 960, "googleAds": ["204-873-3325"],
+     "sheet": "1ssV8LRH6nUDEMX4-5WTbuCZBbqXrDMxv5ZKCZcJ0hpM"},
+    {"key": "shapiro", "name": "Shapiro Aesthetic Plastic Surgery", "short": "Shapiro", "liine": 959, "googleAds": [],
+     "sheet": "1CAnGytZF8xJaY5igRhL1eGNIe8P5c1tBQfS7M44RaKQ"},
     {"key": "millard", "name": "Millard Plastic Surgery", "short": "Millard", "liine": 1354,
      "googleAds": ["409-270-1899", "181-292-1547"], "sheet": ""},
-    {"key": "southern", "name": "Southern Coastal", "short": "Southern Coastal", "liine": 960, "googleAds": ["204-873-3325"],
-     "sheet": ""},
+    {"key": "kamrava", "name": "Kamrava", "short": "Kamrava", "liine": None, "googleAds": ["882-001-3762"], "sheet": ""},
 ]
 BRAND_KEY = re.compile(r"^[a-z0-9_-]{1,32}$")
 
@@ -129,46 +167,67 @@ def _s(v):
     return "" if v is None else str(v)
 
 
-def layout(head):
-    """Where each known column is in a tab's header row: {name: index}. Liine's columns are found by name, so a column Liine
-    adds or moves does not shift the rest. The team's columns are the ones after Session_Guid (the last Liine column)."""
-    head = [_s(h).strip() for h in head]
-    where = {}
-    end = head.index("Session_Guid") if "Session_Guid" in head else len(LIINE_COLS) - 1
-    for i, h in enumerate(head[:end + 1]):
-        where.setdefault(("liine", h.lower()), i)
-    for i, h in enumerate(head[end + 1:], start=end + 1):
-        where.setdefault(("team", h.lower()), i)
-    where[("_", "end")] = end
-    return where
+class SheetHead:
+    """A tab's header row: where Liine's columns are (by name, so a column Liine adds or moves shifts nothing), and the team's
+    columns, which are the ones after Session_Guid (the last Liine column)."""
+
+    def __init__(self, head):
+        head = [_s(h).strip() for h in head]
+        self.end = head.index("Session_Guid") if "Session_Guid" in head else N_LIINE - 1
+        self.liine = {}
+        for i, h in enumerate(head[:self.end + 1]):
+            self.liine.setdefault(h.lower(), i)
+        self.team = head[self.end + 1:]
+        self.text_col = None                                    # a transcript TEXT column in Liine's part (the link does not count)
+        for name, i in self.liine.items():
+            if "transcript" in name and name != "call_transcript":
+                self.text_col = i
+                break
+
+    def has_liine(self):
+        return "call_id" in self.liine
+
+    def team_index(self, name):
+        n = (name or "").lower()
+        for j, h in enumerate(self.team):
+            if h.lower() == n:
+                return j
+        return None
+
+    def split(self, raw):
+        """One sheet row as (the 43 Liine cells in A..AQ order, the team's cells in the sheet's order, Liine's transcript text)."""
+        raw = [_s(v) for v in raw]
+        get = lambda i: raw[i] if i is not None and i < len(raw) else ""  # noqa: E731
+        cells = [get(self.liine.get(c.lower())) for c in LIINE_COLS]
+        team = [get(self.end + 1 + j) for j in range(len(self.team))]
+        return cells, team, get(self.text_col)
+
+    def column(self, raw_rows, name):
+        """Every row's value in a team column, by header."""
+        j = self.team_index(name)
+        if j is None:
+            return []
+        i = self.end + 1 + j
+        return [_s(r[i]).strip() if i < len(r) else "" for r in raw_rows]
 
 
-def liine_transcript_col(where):
-    """A transcript TEXT column in Liine's own part of the sheet (the AO link does not count), or None."""
-    for (part, name), i in where.items():
-        if part == "liine" and "transcript" in name and name != "call_transcript":
-            return i
-    return None
+def team_value(head_team, team, name):
+    """A team cell by its header in the sheet's own team columns."""
+    n = (name or "").lower()
+    for j, h in enumerate(head_team):
+        if h.lower() == n:
+            return (team[j] if j < len(team) else "") or ""
+    return ""
 
 
-def split_row(where, raw):
-    """One sheet row as (the 43 Liine cells in A..AQ order, the team's cells {name: value}, Liine's transcript text or "")."""
-    raw = [_s(v) for v in raw]
-    get = lambda i: raw[i] if i is not None and i < len(raw) else ""  # noqa: E731
-    cells = [get(where.get(("liine", c.lower()))) for c in LIINE_COLS]
-    team = {name: get(i) for (part, name), i in where.items() if part == "team"}
-    tcol = liine_transcript_col(where)
-    return cells, team, get(tcol) if tcol is not None else ""
-
-
-def transcript_of(cells, team, liine_text=""):
+def transcript_of(cells, pasted="", liine_text=""):
     """The call's transcript, or "" when there is none.
 
     1. A transcript text column in Liine's export (once Liine adds it).
-    2. The AO cell itself, if Liine ever puts the text there instead of a link.
-    3. The transcript the team pasted into AW ("No Transcript" means none).
+    2. The Call_Transcript cell itself, if Liine ever puts the text there instead of a link.
+    3. The transcript the team pasted ("No Transcript", in any case, means none).
     """
-    for t in (liine_text, cells[C_LINK] if not re.match(r"^\s*https?://", cells[C_LINK] or "") else "", team.get("transcript", "")):
+    for t in (liine_text, cells[C_LINK] if not re.match(r"^\s*https?://", cells[C_LINK] or "") else "", pasted):
         t = (t or "").strip()
         if t and t.lower() != NO_TRANSCRIPT.lower() and len(t) > 20:
             return t
@@ -209,27 +268,27 @@ def parse_date(s):
 
 
 def week_start(d):
-    """=AR-WEEKDAY(AR,2)+1: the Monday of the week."""
+    """=Date_1-WEEKDAY(Date_1,2)+1: the Monday of the week."""
     return d - dt.timedelta(days=d.weekday()) if d else None
 
 
 def month_label(d):
-    """=TEXT(AR,"MMM-YY"): May-25."""
+    """=TEXT(Date_1,"MMM-YY"): May-25."""
     return d.strftime("%b-%y") if d else ""
 
 
 def sheet_date(d):
-    """A date as the sheet shows it in AR and AS: 5/30/2025."""
+    """A date as the sheet shows it in Date_1 and WeekDay: 5/30/2025."""
     return "%d/%d/%d" % (d.month, d.day, d.year) if d else ""
 
 
 def formula_type(outcome):
-    """=IF(AL="","Unknown",AL)."""
+    """=IF(Outcome="","Unknown",Outcome)."""
     return (outcome or "").strip() or "Unknown"
 
 
 def lookup(table, value):
-    """=VLOOKUP(value, AZ:BA, 2, 0): exact but not case-sensitive, like Sheets; #N/A when it is not in the table."""
+    """=VLOOKUP(value, table, 2, 0): exact but not case-sensitive, like Sheets; #N/A when it is not in the table."""
     v = (value or "").strip().lower()
     for k, cat in table:
         if (k or "").strip().lower() == v:
@@ -237,36 +296,42 @@ def lookup(table, value):
     return NA
 
 
-def derive(tab, cells, team, transcript, lookup_table, emails=frozenset(), ai=None):
-    """The 53 cells A..BA of one row.
+def derive(lay, cells, team, transcript, lookup_table, emails=frozenset(), ai=None):
+    """(the row's cells in the layout's order, {type, category, month, summary}).
 
-    `ai` is {"summary", "type"} once the agent has read the call's transcript; until then (or with no transcript) the Type is
-    what the team's sheet has, or the formula's answer.
+    `team` is the row's team cells in the sheet's order (lay.sheet_team). `ai` is {"summary", "type"} once the agent has read
+    the call's transcript; until then (or with no transcript) the Type is what the team's sheet has, or the formula's answer.
     """
     d = parse_date(cells[C_DATE])
-    out = list(cells) + [""] * 10
-    out[C_AR] = sheet_date(d)
-    out[C_AS] = sheet_date(week_start(d))
-    out[C_AT] = month_label(d)
-    team_type = (team.get("type") or "").strip()
-    if tab == "calls":
-        out[C_AW] = transcript or NO_TRANSCRIPT
+    team_type = team_value(lay.sheet_team, team, "type").strip()
+    summary = None
+    if lay.tab == "calls":
         if transcript and ai and ai.get("summary"):
-            out[C_AX] = ai["summary"]
-            out[C_AU] = ai.get("type") or team_type or formula_type(cells[C_OUTCOME])
+            summary, typ = ai["summary"], ai.get("type") or team_type or formula_type(cells[C_OUTCOME])
         elif transcript:
-            out[C_AX] = ""                                                  # waiting for the agent
-            out[C_AU] = team_type or formula_type(cells[C_OUTCOME])
+            summary, typ = "", team_type or formula_type(cells[C_OUTCOME])            # waiting for the agent
         else:
-            out[C_AX] = NO_TRANSCRIPT_SUMMARY
-            out[C_AU] = team_type or formula_type(cells[C_OUTCOME])
+            summary, typ = NO_TRANSCRIPT_SUMMARY, team_type or formula_type(cells[C_OUTCOME])
     else:
-        email = (cells[C_EMAIL] or "").strip()
-        out[C_AW] = email if email and email.lower() in emails else NA
-        out[C_AX] = team.get("email", "")
-        out[C_AU] = team_type or formula_type(cells[C_OUTCOME])
-    out[C_AV] = lookup(lookup_table, out[C_AU])
-    return out
+        typ = team_type or formula_type(cells[C_OUTCOME])
+    cat = lookup(lookup_table, typ)
+    email = (cells[C_EMAIL] or "").strip()
+    computed = {"date_1": sheet_date(d), "weekday": sheet_date(week_start(d)), "month": month_label(d), "type": typ,
+                "category": cat}
+    if lay.tab == "calls":
+        computed.update({"transcript": transcript or NO_TRANSCRIPT, "summary": summary})
+    else:
+        computed["vlookup"] = email if email and email.lower() in emails else NA
+    out = list(cells)
+    for j, h in enumerate(lay.team):
+        n = h.lower()
+        if n in computed:
+            out.append(computed[n])
+        elif n in LOOKUP_COLS:
+            out.append("")                                       # the table is written once, at the top (see the export)
+        else:
+            out.append(team[j] if j < len(team) and j < len(lay.sheet_team) else "")   # copied as it is
+    return out, {"type": typ, "category": cat, "month": computed["month"], "summary": summary}
 
 
 # ── the model ────────────────────────────────────────────────────────────────────────────────────────────────────────────

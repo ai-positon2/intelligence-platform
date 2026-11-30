@@ -11,14 +11,25 @@ var API = "/p2/paid-marketing/api/liine/calls";
 var $ = function(s,r){return (r||document).querySelector(s);};
 var esc = function(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){
   return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});};
-var SHOWN = 50;                       // A..AX in the table; AY..BA (the lookup table) are in the file and in "How this works"
-var C = {id:0,ctype:2,itype:3,date:7,time:8,name:9,email:10,phone:11,outcome:37,rnb:38,link:40,ar:43,at:45,au:46,av:47,aw:48,ax:49};
+// Liine's columns are always A..AQ in this order. The team's columns after them differ by brand, so they are found by header
+// (team()); the lookup table ("Lead Status look", "Type of the Call") is in the Excel file and in "How this works", not the table.
+var NLIINE = 43;
+var C = {id:0,ctype:2,itype:3,date:7,time:8,name:9,email:10,phone:11,outcome:37,rnb:38,link:40};
+var LOOKUP = {"lead status look":1,"type of the call":1};
 var WIDE = {18:1,19:1,25:1,26:1};      // landing and referrer URLs
 // The columns a person reads first: Date, Time, Name, Phone, Call_Type, Interaction_Type, Duration, channel, campaign, keyword,
 // Outcome, Reason_Not_Booked, the link, then AR..AX. The Excel file always has every column.
-var KEY = [7,8,9,11,2,3,15,16,20,22,37,38,40,43,44,45,46,47,48,49];
+var KEY_LIINE = [7,8,9,11,2,3,15,16,20,22,37,38,40];
+var KEY_TEAM = ["date_1","weekday","month","type","category","transcript","summary","vlookup","email"];
 var S = {st:null, brand:"", tab:"calls", page:1, size:50, data:null, poll:null, qTimer:null, seq:0, cols:"all"};
-function shown(){ if(S.cols==="key") return KEY; var a=[]; for(var i=0;i<SHOWN;i++) a.push(i); return a; }
+function head(){ return ((S.st&&S.st.headers)||{})[S.tab]||[]; }
+function team(name){ var h=head(); for(var i=NLIINE;i<h.length;i++){ if(String(h[i]).toLowerCase()===name) return i; } return -1; }
+function shown(){
+  var h=head(), a=[];
+  if(S.cols==="key"){ a=KEY_LIINE.slice(); KEY_TEAM.forEach(function(n){ var i=team(n); if(i>=0) a.push(i); }); return a; }
+  for(var i=0;i<h.length;i++){ if(!LOOKUP[String(h[i]).toLowerCase()]) a.push(i); }
+  return a;
+}
 
 function n(v){return v==null?"–":Number(v).toLocaleString("en-US");}
 function pct(a,b){return b?Math.round(a/b*100)+"%":"–";}
@@ -189,15 +200,15 @@ function typeCls(t){ return "t-"+String(t||"").toLowerCase().replace(/[^a-z]+/g,
 
 function cell(i,v,r){
   v=v==null?"":String(v);
-  if(i===C.aw&&S.tab==="calls"){
+  if(i===team("transcript")&&S.tab==="calls"){
     if(r.transcriptChars) return '<td class="lc-tx"><button type="button" class="lc-open" data-key="'+esc(r.key)+'">Read ('+n(r.transcriptChars)+' chars)</button></td>';
     return '<td class="lc-dim">'+esc(v)+'</td>';
   }
-  if(i===C.ax&&S.tab==="calls"){
+  if(i===team("summary")&&S.tab==="calls"){
     if(r.waiting) return '<td class="lc-sum lc-dim">'+(r.error?'<span class="lc-err" title="'+esc(r.error)+'">Agent could not read it yet</span>':"Waiting for the agent")+'</td>';
     return '<td class="lc-sum"><div>'+esc(v)+'</div></td>';
   }
-  if(i===C.au) return '<td><span class="lc-type '+typeCls(v)+'">'+esc(v)+'</span>'+(S.tab==="calls"&&r.teamType&&r.teamType.toLowerCase()!==v.toLowerCase()&&!r.waiting?'<span class="lc-was" title="The Type in the sheet">sheet: '+esc(r.teamType)+'</span>':"")+'</td>';
+  if(i===team("type")) return '<td><span class="lc-type '+typeCls(v)+'">'+esc(v)+'</span>'+(S.tab==="calls"&&r.teamType&&r.teamType.toLowerCase()!==v.toLowerCase()&&!r.waiting?'<span class="lc-was" title="The Type in the sheet">sheet: '+esc(r.teamType)+'</span>':"")+'</td>';
   if(i===C.link&&/^https?:\/\//.test(v)) return '<td><a href="'+esc(v)+'" target="_blank" rel="noopener noreferrer" title="Opens the call in Liine (needs a Liine login)">Open in Liine</a></td>';
   return '<td'+(WIDE[i]?' class="lc-wide"':"")+(v.length>28?' title="'+esc(v.slice(0,500))+'"':"")+'>'+esc(v)+'</td>';
 }
@@ -220,19 +231,19 @@ function drawTable(){
 
 function openRow(key){
   getJSON(API+"/row?"+new URLSearchParams({brand:S.brand,tab:S.tab,key:key}).toString()).then(function(r){
-    var c=r.cells, head=(S.st.headers||{})[S.tab]||[];
+    var c=r.cells, hd=head(), at=function(n){ var i=team(n); return i>=0?c[i]:""; };
     $("#drawerTitle").textContent=(c[C.name]||c[C.phone]||c[C.id])+" · "+c[C.date]+" "+c[C.time];
     var meta=[[C.ctype],[C.itype],[C.outcome],[C.rnb],[15],[17],[20],[22],[34]].map(function(x){
-      var i=x[0]; return c[i]?'<div><span>'+esc(head[i])+'</span><b>'+esc(c[i])+'</b></div>':"";
+      var i=x[0]; return c[i]?'<div><span>'+esc(hd[i])+'</span><b>'+esc(c[i])+'</b></div>':"";
     }).join("");
-    var body='<div class="lc-dmeta"><div><span>Type</span><b><span class="lc-type '+typeCls(c[C.au])+'">'+esc(c[C.au])+'</span></b></div><div><span>Category</span><b>'+esc(c[C.av])+'</b></div>'+meta+'</div>';
+    var body='<div class="lc-dmeta"><div><span>Type</span><b><span class="lc-type '+typeCls(at("type"))+'">'+esc(at("type"))+'</span></b></div><div><span>Category</span><b>'+esc(at("category"))+'</b></div>'+meta+'</div>';
     if(S.tab==="calls"){
       body+='<h4>Summary'+(r.aiModel?' <small>by '+esc(r.aiModel)+(r.aiAt?", "+when(r.aiAt):"")+'</small>':"")+'</h4>'+
-        (r.waiting?'<p class="lc-dim">'+(r.error?"The agent could not read this call yet: "+esc(r.error):"Waiting for the agent.")+'</p>':'<p class="lc-sumfull">'+esc(c[C.ax])+'</p>')+
-        (r.teamType&&r.teamType.toLowerCase()!==String(c[C.au]).toLowerCase()&&!r.waiting?'<p class="lc-dim">The sheet has this call as <b>'+esc(r.teamType)+'</b>.</p>':"")+
-        '<h4>Transcript</h4><pre class="lc-pre">'+esc(c[C.aw])+'</pre>';
+        (r.waiting?'<p class="lc-dim">'+(r.error?"The agent could not read this call yet: "+esc(r.error):"Waiting for the agent.")+'</p>:'<p class="lc-sumfull">'+esc(at("summary"))+'</p>')+
+        (r.teamType&&r.teamType.toLowerCase()!==String(at("type")).toLowerCase()&&!r.waiting?'<p class="lc-dim">The sheet has this call as <b>'+esc(r.teamType)+'</b>.</p>':"")+
+        '<h4>Transcript</h4><pre class="lc-pre">'+esc(at("transcript"))+'</pre>';
     } else {
-      body+='<h4>Vlookup</h4><p>'+esc(c[C.aw])+'</p>';
+      if(team("vlookup")>=0) body+='<h4>Vlookup</h4><p>'+esc(at("vlookup"))+'</p>';
     }
     if(/^https?:\/\//.test(c[C.link]||"")) body+='<p><a href="'+esc(c[C.link])+'" target="_blank" rel="noopener noreferrer">Open this call in Liine</a> (needs a Liine login)</p>';
     $("#drawerBody").innerHTML=body;
