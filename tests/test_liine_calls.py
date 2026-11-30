@@ -158,8 +158,10 @@ def test_the_prompt_is_the_teams_with_every_type_and_the_call_carries_liines_out
     sp = lc.system_prompt("Summarise in 3 lines.")
     assert "Summarise in 3 lines." in sp and lc.DEFAULT_PROMPT[:40] not in sp
     assert lc.DEFAULT_PROMPT[:40] in lc.system_prompt("")
-    for t in lc.CALL_TYPES:
-        assert "- %s:" % t in sp
+    order = [re.search(r"(\d+)\. %s:" % re.escape(t), sp) for t in lc.CALL_TYPES]
+    assert all(order), "every type is in the rules"
+    assert [int(m.group(1)) for m in order] == sorted(int(m.group(1)) for m in order)   # the rules are in the order the types are listed
+    assert "what the caller wanted, not by how the call ended" in sp
     up = lc.user_prompt(liine(Outcome="Not Booked", Reason_Not_Booked="Price Objection"), "x" * (lc.MAX_TRANSCRIPT_CHARS + 50))
     assert "Liine outcome: Not Booked" in up and "Price Objection" in up and up.endswith("[transcript cut here]")
     assert lc.SCHEMA["properties"]["type"]["enum"] == lc.CALL_TYPES and "Responded" not in lc.CALL_TYPES
