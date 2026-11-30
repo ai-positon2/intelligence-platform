@@ -4303,17 +4303,21 @@ def _pm_state_change_guard():
     """Every state-changing request a signed-in Position2 user sends under
     Paid Marketing Agents goes through _pm_refuse_cross_site. Two exceptions:
     the engine's seed push carries no session and has its own secret, and the
-    admin-only disconnect runs the check itself AFTER admin_required, so a
-    non-admin is told "forbidden", not "send JSON"."""
+    admin-only disconnect (and the Liine Call Log's two admin routes) run the
+    check themselves AFTER admin_required, so a non-admin is told "forbidden",
+    not "send JSON"."""
     if request.method not in ("POST", "PUT", "DELETE") or not (
             request.path == _PM_PREFIX or request.path.startswith(_PM_PREFIX + "/")):
         return None
-    if request.path.startswith(_PM_PREFIX + "/api/feedback/disconnect/"):
+    if request.path.startswith(_PM_PREFIX + "/api/feedback/disconnect/") or request.path in _PM_ADMIN_CHECKS_ITSELF:
         return None
     user = _get_user() or {}
     if not _is_staff_email(user.get("email")):
         return None
     return _pm_refuse_cross_site()
+
+
+_PM_ADMIN_CHECKS_ITSELF = {_PM_PREFIX + "/api/liine/calls/agent", _PM_PREFIX + "/api/liine/calls/eval"}
 
 
 def _pm_user_email():
@@ -5313,6 +5317,190 @@ def paid_liine_report():
     except Exception as e:  # noqa: BLE001
         app.logger.warning("paid marketing: liine read failed: %s", e)
         return jsonify(error="The Liine data could not be read right now. Try again in a minute."), 502
+
+
+# Liine Call Log: every call, online booking and form fill of a brand's weekly Liine sheet as one table, with the formula
+# columns worked out and each call's transcript summarised and typed by Claude (tracker/liine_calls*.py). The transcripts are
+# patient calls: every route is behind the Position2 login, the model setting and the accuracy check are admin only, and nothing
+# is written to the sheet or to Liine.
+
+LIINE_CALLS_AUTO_SYNC_S = 6 * 3600
+LIINE_CALLS_FILTERS = ("month", "type", "category", "itype", "q", "state", "from", "to")
+
+
+def _liine_calls_args(src):
+    from tracker import liine_calls as lc
+    key = str(src.get("brand") or "").strip().lower()
+    tab = str(src.get("tab") or "calls").strip().lower()
+    b = lc.brand(key) if lc.BRAND_KEY.match(key or "-") else None
+    f = {}
+    for k in LIINE_CALLS_FILTERS:
+        v = str(src.get(k) or "").strip()[:120]
+        if v:
+            f[k] = v
+    for k in ("from", "to"):
+        if k in f and not re.match(r"^\d{4}-\d{2}-\d{2}$", f[k]):
+            f.pop(k)
+    return b, tab if tab in lc.TABS else "calls", f
+
+
+@app.route("/p2/paid-marketing/liine-lead-analysis/calls")
+@position2_required
+def paid_liine_calls_page():
+    return render_template("liine_calls.html", user=_get_user())
+
+
+@app.route("/p2/paid-marketing/api/liine/calls/status")
+@position2_required
+def paid_liine_calls_status():
+    """The brands, and for the chosen one: the last read of its sheet, the job's progress, the row counts, the filter values,
+    how often the agent's Type matches the team's, and (for admins) the model check. Starts a read when the last one is over
+    six hours old."""
+    from tracker import liine_calls as lc, liine_calls_job as job, liine_calls_store as store
+    b, _tab, _f = _liine_calls_args(request.args)
+    email = (_get_user() or {}).get("email", "").lower()
+    out = {"brands": [{"key": x["key"], "name": x["name"], "short": x["short"], "connected": bool(x["sheet"]),
+                       "googleAds": x["googleAds"]} for x in lc.BRANDS],
+           "isAdmin": email in ADMIN_EMAILS, "models": job.MODELS, "headers": {t: lc.header(t) for t in lc.TABS}}
+    if not b:
+        return jsonify(out)
+    out["brand"] = b["key"]
+    if not b["sheet"]:
+        out["notConnected"] = True
+        return jsonify(out)
+    try:
+        st = store.get_sync(b["key"], job.STALE_S)
+
+        def _age(iso):
+            return (datetime.now(timezone.utc) - datetime.fromisoformat(iso)).total_seconds() if iso else None
+
+        # Read again when the last good read is over six hours old, but never more than once every ten minutes (a sheet that
+        # cannot be read must not be retried on every poll of the page).
+        stale = not st or (st["status"] != "running" and (_age(st.get("readAt")) is None or _age(st.get("readAt")) > LIINE_CALLS_AUTO_SYNC_S)
+                           and (_age(st.get("finishedAt")) is None or _age(st.get("finishedAt")) > 600))
+        if stale:
+            job.start(b["key"], email)
+            st = store.get_sync(b["key"], job.STALE_S)
+        ev = dict((st or {}).get("eval") or {})
+        out.update({"sync": {k: v for k, v in (st or {}).items() if k not in ("prompt", "eval")}, "counts": store.counts(b["key"]),
+                    "agreement": store.agreement(b["key"]), "facets": {t: store.facets(b["key"], t) for t in lc.TABS},
+                    "agentModel": ev.get("agentModel", ""), "promptFromSheet": bool((st or {}).get("prompt"))})
+        if out["isAdmin"]:
+            out["eval"] = ev
+    except store.StoreUnavailable as e:
+        return jsonify(error="The database is not reachable right now (%s)." % e), 503
+    return jsonify(out)
+
+
+@app.route("/p2/paid-marketing/api/liine/calls/rows")
+@position2_required
+def paid_liine_calls_rows():
+    from tracker import liine_calls_store as store
+    b, tab, f = _liine_calls_args(request.args)
+    if not b or not b["sheet"]:
+        return jsonify(error="Choose a brand whose sheet is connected."), 400
+    try:
+        page = max(1, int(request.args.get("page") or 1))
+        size = min(200, max(10, int(request.args.get("size") or 50)))
+    except ValueError:
+        page, size = 1, 50
+    sort = request.args.get("sort") or "newest"
+    try:
+        res = store.query(b["key"], tab, f, page, size, sort)
+    except store.StoreUnavailable as e:
+        return jsonify(error="The database is not reachable right now (%s)." % e), 503
+    res.update({"page": page, "size": size, "tab": tab})
+    return jsonify(res)
+
+
+@app.route("/p2/paid-marketing/api/liine/calls/row")
+@position2_required
+def paid_liine_calls_row():
+    from tracker import liine_calls_store as store
+    b, tab, _f = _liine_calls_args(request.args)
+    key = str(request.args.get("key") or "")[:200]
+    if not b or not key:
+        return jsonify(error="Missing brand or row."), 400
+    r = store.row(b["key"], tab, key)
+    if not r:
+        return jsonify(error="That row is no longer in the sheet."), 404
+    return jsonify(r)
+
+
+@app.route("/p2/paid-marketing/api/liine/calls/sync", methods=["POST"])
+@position2_required
+def paid_liine_calls_sync():
+    """Read the brand's sheet again now (and have the agent read any new calls)."""
+    from tracker import liine_calls_job as job
+    b, _tab, _f = _liine_calls_args(request.get_json(silent=True) or {})
+    if not b or not b["sheet"]:
+        return jsonify(error="This brand has no sheet connected yet."), 400
+    started = job.start(b["key"], (_get_user() or {}).get("email", ""))
+    return jsonify(started=started, note=None if started else "A read of this brand's sheet is already running."), 202
+
+
+@app.route("/p2/paid-marketing/api/liine/calls/agent", methods=["POST"])
+@admin_required
+def paid_liine_calls_agent():
+    """Admin: which model reads a brand's calls ("" turns the agent off). Turning it on starts a read."""
+    refused = _pm_refuse_cross_site()
+    if refused:
+        return refused
+    from tracker import liine_calls_job as job
+    body = request.get_json(silent=True) or {}
+    b, _tab, _f = _liine_calls_args(body)
+    model = str(body.get("model") or "")
+    if not b or not b["sheet"] or (model and model not in job.MODELS):
+        return jsonify(error="Choose a connected brand and one of %s." % ", ".join(job.MODELS)), 400
+    job.set_model(b["key"], model)
+    started = job.start(b["key"], (_get_user() or {}).get("email", "")) if model else False
+    return jsonify(agentModel=model, started=started)
+
+
+@app.route("/p2/paid-marketing/api/liine/calls/eval", methods=["POST"])
+@admin_required
+def paid_liine_calls_eval():
+    """Admin: read n calls the team typed with each model and score the Type against the team's (nothing is saved but the score)."""
+    refused = _pm_refuse_cross_site()
+    if refused:
+        return refused
+    from tracker import liine_calls_job as job
+    body = request.get_json(silent=True) or {}
+    b, _tab, _f = _liine_calls_args(body)
+    models = [m for m in (body.get("models") or []) if m in job.MODELS][:3]
+    try:
+        n = min(150, max(10, int(body.get("n") or 60)))
+    except (TypeError, ValueError):
+        n = 60
+    if not b or not b["sheet"] or not models:
+        return jsonify(error="Choose a connected brand and at least one model."), 400
+    job.start_eval(b["key"], models, n)
+    return jsonify(started=True, n=n, models=models), 202
+
+
+@app.route("/p2/paid-marketing/api/liine/calls/export")
+@position2_required
+def paid_liine_calls_export():
+    """The table as .xlsx with the sheet's exact columns: one tab (with the page's filters) or both tabs (everything)."""
+    from tracker import liine_calls as lc, liine_calls_export as xl, liine_calls_store as store
+    b, tab, f = _liine_calls_args(request.args)
+    if not b or not b["sheet"]:
+        return jsonify(error="Choose a brand whose sheet is connected."), 400
+    both = request.args.get("scope") == "both"
+    try:
+        st = store.get_sync(b["key"]) or {}
+        tabs = []
+        for t in (lc.TABS if both else [tab]):
+            table = [tuple(p) for p in (st.get("lookups") or {}).get(t) or lc.DEFAULT_LOOKUP[t]]
+            tabs.append((t, store.export_rows(b["key"], t, {} if both else f), table))
+        data = xl.workbook(b, tabs)
+    except store.StoreUnavailable as e:
+        return jsonify(error="The database is not reachable right now (%s)." % e), 503
+    resp = make_response(data)
+    resp.headers["Content-Type"] = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    resp.headers["Content-Disposition"] = 'attachment; filename="%s"' % xl.file_name(b, None if both else tab)
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
 
 
 @app.route("/p2/paid-marketing/call-transcript-analyzer")

@@ -2,10 +2,14 @@
 {% block title %}Liine Lead Analysis{% endblock %}
 {% block head %}
   <link rel="stylesheet" href="{{ url_for('static', filename='css/performance_summarizer.css') }}?v=10">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/liine.css') }}?v=1">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/liine.css') }}?v=2">
 {% endblock %}
 {% block content %}
 <div class="pm pm-ps pm-ln" id="ln">
+  <nav class="ln-tabs" aria-label="Liine views">
+    <a href="/p2/paid-marketing/liine-lead-analysis" class="on" aria-current="page">Lead analysis</a>
+    <a href="/p2/paid-marketing/liine-lead-analysis/calls">Call log</a>
+  </nav>
   <section class="pm-hero">
     <div class="pm-hero-l">
       <span class="pm-eyebrow"><span class="d"></span>Paid Marketing · Leads</span>
