@@ -12,7 +12,7 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/ds-tokens.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/ds-components.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/gtm.css') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/paid_marketing.css') }}?v=73">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/paid_marketing.css') }}?v=74">
   <script src="/static/js/theme.js"></script>
   <link rel="stylesheet" href="/static/css/aurora-app.css?v=3">
   <script src="/static/js/aurora.js?v=1" defer></script>
@@ -71,6 +71,26 @@
            Segment Analysis, is new on the platform. Geo Performance was added 2026-10-15, Seasonality Analysis and the Call Transcript Analyzer 2026-10-16, Ad Strength Analysis, Audience Segment Analysis, Asset Coverage Audit and Strategy &amp; Campaign Book 2026-10-16, Business Research, Keyword Research, Account Audit and Landing Page &amp; Relevancy Check 2026-10-17, Test &amp; Experiment Tracker, Ad Copy &amp; Creative Generator and Cross-Channel &amp; Attribution Analysis 2026-10-18. The hub card's
            "N dashboards / N live" counts these; tests/test_hub_card_counts.py
            checks the two agree. -->
+
+      <!-- Master Agent: a chat that answers anything about the paid accounts; first card since 2026-11-27 -->
+      <a href="/p2/paid-marketing/master-agent" class="dash-card active c-ma">
+        <div class="card-band"></div>
+        <div class="card-thumb">
+          <div class="card-thumb-icon"><svg class="au-ic" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/><path d="M9 11h6M9 14h4"/></svg></div>
+          <div class="card-thumb-badge tb-live"><span class="tb-dot live"></span> Live</div>
+        </div>
+        <div class="card-body">
+          <div class="card-name">Master Agent</div>
+          <div class="card-desc">
+            A chat for anything about your paid accounts. Ask in plain English and it reads every agent here and queries Google Ads and Meta directly, works the numbers
+            out in code, and answers. Attach CSVs, Excel, PDFs, Word, images or a whole folder, and get back a table, Excel, CSV, Word, PDF or a chart.
+          </div>
+          <div class="card-footer">
+            <div class="card-tags"><span class="tag">Chat</span><span class="tag">Files in and out</span><span class="tag">Google + Meta</span></div>
+            <span class="card-arrow">→</span>
+          </div>
+        </div>
+      </a>
 
       <!-- 0. Performance Summarizer (2026-10-13): live Google Ads, the first agent that reads the API directly -->
       <a href="/p2/paid-marketing/performance-summarizer" class="dash-card active c-perf">
@@ -740,25 +760,6 @@
         </div>
       </a>
 
-      <a href="/p2/paid-marketing/master-agent" class="dash-card active c-ma">
-        <div class="card-band"></div>
-        <div class="card-thumb">
-          <div class="card-thumb-icon"><svg class="au-ic" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/><circle cx="19" cy="17" r="2"/></svg></div>
-          <div class="card-thumb-badge tb-live"><span class="tb-dot live"></span> Live</div>
-        </div>
-        <div class="card-body">
-          <div class="card-name">Master Agent</div>
-          <div class="card-desc">
-            Write each client down once: the accounts it owns, budgets and KPI targets, phone numbers, locations, brand terms, allowed domains and offers. Brand Spend, KPI Monitoring, the Ad Copy Checker,
-            Location Conflicts and Unknown Domains read it, and the page shows where an agent's own setting differs.
-          </div>
-          <div class="card-footer">
-            <div class="card-tags"><span class="tag">Client master</span><span class="tag">Settings</span></div>
-            <span class="card-arrow">→</span>
-          </div>
-        </div>
-      </a>
-
       <a href="/p2/paid-marketing/alert-hub" class="dash-card active c-ah">
         <div class="card-band"></div>
         <div class="card-thumb">
@@ -954,7 +955,7 @@
     {t:'Change History',d:'Google Ads changes made by anyone other than the account managers, to Slack',u:'/p2/paid-marketing/change-history',i:'◈'},
     {t:'Creative & Asset Health',d:'Which ads are wearing out and which sitelinks, callouts and images are missing',u:'/p2/paid-marketing/creative-health',i:'◐'},
     {t:'Creative Analysis',d:'Which creatives to scale, keep or cut, and which hooks, formats and angles make money',u:'/p2/paid-marketing/creative-analysis',i:'◔'},
-    {t:'Master Agent',d:'The client written down once: accounts, budgets, targets, phones, places, brand terms, domains, offers',u:'/p2/paid-marketing/master-agent',i:'◎'},
+    {t:'Master Agent',d:'Ask anything about any client: answers, tables and files from every agent and Google Ads and Meta',u:'/p2/paid-marketing/master-agent',i:'◎'},
     {t:'Alert Hub',d:'One alert layer: P1/P2/P3, held back when another monitor says it, a Slack channel per client',u:'/p2/paid-marketing/alert-hub',i:'⚑'},
     {t:'Competitor Analysis',d:'Competitor ads on Meta and Google against ours, with ideas to test',u:'/p2/paid-marketing/competitor-analysis',i:'⚖'},
     {t:'Tracking & Data Health',d:'Are conversions, tags, pixels and audience lists still working',u:'/p2/paid-marketing/tracking-health',i:'∿'},

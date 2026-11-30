@@ -2,10 +2,14 @@
 {% block title %}Liine Lead Analysis{% endblock %}
 {% block head %}
   <link rel="stylesheet" href="{{ url_for('static', filename='css/performance_summarizer.css') }}?v=10">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/liine.css') }}?v=1">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/liine.css') }}?v=3">
 {% endblock %}
 {% block content %}
 <div class="pm pm-ps pm-ln" id="ln">
+  <nav class="ln-tabs" aria-label="Liine views">
+    <a href="/p2/paid-marketing/liine-lead-analysis" class="on" aria-current="page">Lead analysis</a>
+    <a href="/p2/paid-marketing/liine-lead-analysis/calls">Call log</a>
+  </nav>
   <section class="pm-hero">
     <div class="pm-hero-l">
       <span class="pm-eyebrow"><span class="d"></span>Paid Marketing · Leads</span>
@@ -28,7 +32,7 @@
 
   <div id="dash" hidden>
     <div class="ps-sec-h"><div><h2>Key numbers</h2><span class="ps-hint ps-hint-b" id="kpiHint"></span></div></div>
-    <section class="ps-kpis" id="kpis" style="--cols:4"></section>
+    <section class="ps-kpis" id="kpis" style="--cols:5"></section>
 
     <div class="ps-sec-h"><div><h2>What needs attention</h2><span class="ps-hint ps-hint-b" id="findHint"></span></div></div>
     <div id="findings"></div>

@@ -4303,17 +4303,21 @@ def _pm_state_change_guard():
     """Every state-changing request a signed-in Position2 user sends under
     Paid Marketing Agents goes through _pm_refuse_cross_site. Two exceptions:
     the engine's seed push carries no session and has its own secret, and the
-    admin-only disconnect runs the check itself AFTER admin_required, so a
-    non-admin is told "forbidden", not "send JSON"."""
+    admin-only disconnect (and the Liine Call Log's two admin routes) run the
+    check themselves AFTER admin_required, so a non-admin is told "forbidden",
+    not "send JSON"."""
     if request.method not in ("POST", "PUT", "DELETE") or not (
             request.path == _PM_PREFIX or request.path.startswith(_PM_PREFIX + "/")):
         return None
-    if request.path.startswith(_PM_PREFIX + "/api/feedback/disconnect/"):
+    if request.path.startswith(_PM_PREFIX + "/api/feedback/disconnect/") or request.path in _PM_ADMIN_CHECKS_ITSELF:
         return None
     user = _get_user() or {}
     if not _is_staff_email(user.get("email")):
         return None
     return _pm_refuse_cross_site()
+
+
+_PM_ADMIN_CHECKS_ITSELF = {_PM_PREFIX + "/api/liine/calls/agent", _PM_PREFIX + "/api/liine/calls/eval"}
 
 
 def _pm_user_email():
@@ -5395,6 +5399,200 @@ def paid_liine_report():
         return jsonify(error="The Liine data could not be read right now. Try again in a minute."), 502
 
 
+# Liine Call Log: every call, online booking and form fill of a brand's weekly Liine sheet as one table, with the formula
+# columns worked out and each call's transcript summarised and typed by Claude (tracker/liine_calls*.py). The transcripts are
+# patient calls: every route is behind the Position2 login, the model setting and the accuracy check are admin only, and nothing
+# is written to the sheet or to Liine.
+
+LIINE_CALLS_AUTO_SYNC_S = 6 * 3600
+LIINE_CALLS_FILTERS = ("month", "type", "category", "itype", "q", "state", "from", "to")
+
+
+def _liine_calls_args(src):
+    from tracker import liine_calls as lc
+    key = str(src.get("brand") or "").strip().lower()
+    tab = str(src.get("tab") or "calls").strip().lower()
+    b = lc.brand(key) if lc.BRAND_KEY.match(key or "-") else None
+    f = {}
+    for k in LIINE_CALLS_FILTERS:
+        v = str(src.get(k) or "").strip()[:120]
+        if v:
+            f[k] = v
+    for k in ("from", "to"):
+        if k in f and not re.match(r"^\d{4}-\d{2}-\d{2}$", f[k]):
+            f.pop(k)
+    return b, tab if tab in lc.TABS else "calls", f
+
+
+@app.route("/p2/paid-marketing/liine-lead-analysis/calls")
+@position2_required
+def paid_liine_calls_page():
+    return render_template("liine_calls.html", user=_get_user())
+
+
+@app.route("/p2/paid-marketing/api/liine/calls/status")
+@position2_required
+def paid_liine_calls_status():
+    """The brands, and for the chosen one: the last read of its sheet, the job's progress, the row counts, the filter values,
+    how often the agent's Type matches the team's, and (for admins) the model check. Starts a read when the last one is over
+    six hours old."""
+    from tracker import liine_calls as lc, liine_calls_job as job, liine_calls_store as store
+    b, _tab, _f = _liine_calls_args(request.args)
+    email = (_get_user() or {}).get("email", "").lower()
+    out = {"brands": [{"key": x["key"], "name": x["name"], "short": x["short"], "connected": bool(x["sheet"]),
+                       "googleAds": x["googleAds"]} for x in lc.BRANDS],
+           "isAdmin": email in ADMIN_EMAILS, "models": job.MODELS, "headers": {t: lc.header(t) for t in lc.TABS}}
+    if not b:
+        return jsonify(out)
+    out["brand"] = b["key"]
+    if not b["sheet"]:
+        out["notConnected"] = True
+        return jsonify(out)
+    try:
+        st = store.get_sync(b["key"], job.STALE_S)
+
+        def _age(iso):
+            return (datetime.now(timezone.utc) - datetime.fromisoformat(iso)).total_seconds() if iso else None
+
+        # Read again when the last good read is over six hours old, but never more than once every ten minutes (a sheet that
+        # cannot be read must not be retried on every poll of the page).
+        stale = not st or (st["status"] != "running" and (_age(st.get("readAt")) is None or _age(st.get("readAt")) > LIINE_CALLS_AUTO_SYNC_S)
+                           and (_age(st.get("finishedAt")) is None or _age(st.get("finishedAt")) > 600))
+        # A job a deploy or a restart stopped (no heartbeat for three minutes) is picked up at once: it goes on from the first
+        # call not yet read.
+        # A brand last read before the layout was kept (no headers yet) is read again too.
+        if stale or (st and st["status"] == "stalled") or (st and st["status"] != "running" and not st.get("headers")
+                                                             and (_age(st.get("finishedAt")) or 1e9) > 600):
+            job.start(b["key"], email)
+            st = store.get_sync(b["key"], job.STALE_S)
+        ev = dict((st or {}).get("eval") or {})
+        heads = (st or {}).get("headers") or {}
+        out["headers"] = {t: lc.Layout(t, heads.get(t)).header for t in lc.TABS}
+        out.update({"sync": {k: v for k, v in (st or {}).items() if k not in ("prompt", "eval", "headers")}, "counts": store.counts(b["key"]),
+                    "agreement": store.agreement(b["key"]), "facets": {t: store.facets(b["key"], t) for t in lc.TABS},
+                    "agentModel": ev.get("agentModel", ""), "promptFromSheet": bool((st or {}).get("prompt"))})
+        if ev.get("status") == "running" and not job.eval_running(b["key"]):
+            ev["status"] = "stalled"                       # the check stopped (a deploy): it can be started again
+        if out["isAdmin"]:
+            out["eval"] = ev
+    except store.StoreUnavailable as e:
+        return jsonify(error="The database is not reachable right now (%s)." % e), 503
+    return jsonify(out)
+
+
+@app.route("/p2/paid-marketing/api/liine/calls/rows")
+@position2_required
+def paid_liine_calls_rows():
+    from tracker import liine_calls_store as store
+    b, tab, f = _liine_calls_args(request.args)
+    if not b or not b["sheet"]:
+        return jsonify(error="Choose a brand whose sheet is connected."), 400
+    try:
+        page = max(1, int(request.args.get("page") or 1))
+        size = min(200, max(10, int(request.args.get("size") or 50)))
+    except ValueError:
+        page, size = 1, 50
+    sort = request.args.get("sort") or "newest"
+    try:
+        res = store.query(b["key"], tab, f, page, size, sort)
+    except store.StoreUnavailable as e:
+        return jsonify(error="The database is not reachable right now (%s)." % e), 503
+    res.update({"page": page, "size": size, "tab": tab})
+    return jsonify(res)
+
+
+@app.route("/p2/paid-marketing/api/liine/calls/row")
+@position2_required
+def paid_liine_calls_row():
+    from tracker import liine_calls_store as store
+    b, tab, _f = _liine_calls_args(request.args)
+    key = str(request.args.get("key") or "")[:200]
+    if not b or not key:
+        return jsonify(error="Missing brand or row."), 400
+    r = store.row(b["key"], tab, key)
+    if not r:
+        return jsonify(error="That row is no longer in the sheet."), 404
+    return jsonify(r)
+
+
+@app.route("/p2/paid-marketing/api/liine/calls/sync", methods=["POST"])
+@position2_required
+def paid_liine_calls_sync():
+    """Read the brand's sheet again now (and have the agent read any new calls)."""
+    from tracker import liine_calls_job as job
+    b, _tab, _f = _liine_calls_args(request.get_json(silent=True) or {})
+    if not b or not b["sheet"]:
+        return jsonify(error="This brand has no sheet connected yet."), 400
+    started = job.start(b["key"], (_get_user() or {}).get("email", ""))
+    return jsonify(started=started, note=None if started else "A read of this brand's sheet is already running."), 202
+
+
+@app.route("/p2/paid-marketing/api/liine/calls/agent", methods=["POST"])
+@admin_required
+def paid_liine_calls_agent():
+    """Admin: which model reads a brand's calls ("" turns the agent off). Turning it on starts a read."""
+    refused = _pm_refuse_cross_site()
+    if refused:
+        return refused
+    from tracker import liine_calls_job as job
+    body = request.get_json(silent=True) or {}
+    b, _tab, _f = _liine_calls_args(body)
+    model = str(body.get("model") or "")
+    if not b or not b["sheet"] or (model and model not in job.MODELS):
+        return jsonify(error="Choose a connected brand and one of %s." % ", ".join(job.MODELS)), 400
+    job.set_model(b["key"], model)
+    started = job.start(b["key"], (_get_user() or {}).get("email", "")) if model else False
+    return jsonify(agentModel=model, started=started)
+
+
+@app.route("/p2/paid-marketing/api/liine/calls/eval", methods=["POST"])
+@admin_required
+def paid_liine_calls_eval():
+    """Admin: read n calls the team typed with each model and score the Type against the team's (nothing is saved but the score)."""
+    refused = _pm_refuse_cross_site()
+    if refused:
+        return refused
+    from tracker import liine_calls_job as job
+    body = request.get_json(silent=True) or {}
+    b, _tab, _f = _liine_calls_args(body)
+    models = [m for m in (body.get("models") or []) if m in job.MODELS][:3]
+    try:
+        n = min(150, max(10, int(body.get("n") or 60)))
+    except (TypeError, ValueError):
+        n = 60
+    if not b or not b["sheet"] or not models:
+        return jsonify(error="Choose a connected brand and at least one model."), 400
+    if not job.start_eval(b["key"], models, n):
+        return jsonify(error="A check is already running for this brand."), 409
+    return jsonify(started=True, n=n, models=models), 202
+
+
+@app.route("/p2/paid-marketing/api/liine/calls/export")
+@position2_required
+def paid_liine_calls_export():
+    """The table as .xlsx with the sheet's exact columns: one tab (with the page's filters) or both tabs (everything)."""
+    from tracker import liine_calls as lc, liine_calls_export as xl, liine_calls_store as store
+    b, tab, f = _liine_calls_args(request.args)
+    if not b or not b["sheet"]:
+        return jsonify(error="Choose a brand whose sheet is connected."), 400
+    both = request.args.get("scope") == "both"
+    try:
+        st = store.get_sync(b["key"]) or {}
+        tabs = []
+        for t in (lc.TABS if both else [tab]):
+            table = [tuple(p) for p in (st.get("lookups") or {}).get(t) or lc.DEFAULT_LOOKUP[t]]
+            head = lc.Layout(t, (st.get("headers") or {}).get(t)).header
+            tabs.append((t, head, store.export_rows(b["key"], t, {} if both else f), table))
+        data = xl.workbook(b, tabs)
+    except store.StoreUnavailable as e:
+        return jsonify(error="The database is not reachable right now (%s)." % e), 503
+    resp = make_response(data)
+    resp.headers["Content-Type"] = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    resp.headers["Content-Disposition"] = 'attachment; filename="%s"' % xl.file_name(b, None if both else tab)
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
 @app.route("/p2/paid-marketing/call-transcript-analyzer")
 @position2_required
 def paid_call_analyzer():
@@ -6433,7 +6631,16 @@ def paid_kpi_settings_unmute():
 @app.route("/p2/paid-marketing/master-agent")
 @position2_required
 def paid_master_agent():
+    """The Master Agent: a chat that answers anything about the paid accounts (tracker/master_chat.py), and nothing else."""
     return render_template("master_agent.html", user=_get_user())
+
+
+@app.route("/p2/paid-marketing/master-agent/clients")
+@position2_required
+def paid_master_clients():
+    """The Clients page was taken off on 2026-11-27 (the Master Agent only answers questions now). Old links land on the chat. The clients already saved are kept
+    and the other agents still read them (the /api/master routes below stay for that)."""
+    return redirect("/p2/paid-marketing/master-agent")
 
 
 @app.route("/p2/paid-marketing/api/master/state")
@@ -6473,6 +6680,340 @@ def paid_master_client():
 @position2_required
 def paid_master_client_delete():
     return _ma_save(lambda pm, store, body: {"removed": pm.delete_client(store, body.get("id"), _pm_user_email())})
+
+
+# ── Master Agent chat (2026-11-27) ───────────────────────────────────────────────────────────────────────────────────────
+# Ask anything about the paid accounts in plain English, with files, and get an answer, a table or a file back (tracker/master_chat.py). A question is a turn in
+# a conversation and runs in a background thread; the page polls the turn. Conversations, turns and files live in Postgres (tracker/master_store.py) and are
+# readable only by the person who owns them (or an admin). Files come as base64 in JSON, like every other state change under Paid Marketing.
+
+MASTER_DAILY_CAP = 150
+MASTER_PARALLEL_MAX = 5                       # questions one person can have running at once (one per chat)
+
+
+def _master_stale_s():
+    from tracker import master_chat
+    return master_chat.JOB_STALE_S
+MASTER_ID = re.compile(r"^[0-9a-f]{32}$")
+
+
+def _master_owner_ok(row):
+    return bool(row) and (row.get("createdBy") == _pm_user_email() or _pm_is_admin())
+
+
+def _master_convo_or_404(cid):
+    from tracker import master_store
+    if not MASTER_ID.match(cid or ""):
+        abort(404)
+    convo = master_store.get_convo(cid)
+    if not _master_owner_ok(convo) or convo.get("archived"):
+        abort(404)
+    return convo
+
+
+def _master_turn_view(t):
+    from tracker import master_chat
+    t = master_chat.read_turn(t)
+    keep = ("id", "convoId", "createdAt", "finishedAt", "status", "question", "filesIn", "answer", "filesOut", "sources", "error", "draft", "rating", "ratingNote")
+    out = {k: t.get(k) for k in keep}
+    out["cost"] = (t.get("usage") or {}).get("cost_usd")
+    if _pm_is_admin():                                   # the working steps (queries, code, output) are for admins checking a turn; the page never shows them
+        out["usage"] = t.get("usage") or {}
+        out["steps"] = t.get("steps") or []
+    return out
+
+
+class _MasterAds:
+    """The direct Google Ads and Meta reads the chat's code makes: the platform's own clients, counted and rate limited like every agent's reads."""
+
+    def gaql(self, customer_id, query):
+        from tracker import paid_gads, paid_store
+        return paid_gads.search(customer_id, query, paid_store)
+
+    def meta(self, path, params, paged):
+        from tracker import paid_meta, paid_store
+        if paged:
+            return paid_meta._pages(path, params, paid_store, cap=60000)
+        return paid_meta._get(path, params, paid_store)
+
+
+class _MasterNotes:
+    """What the team asked the agent to remember (tracker/master_store.py), as the tools use it."""
+    def __init__(self, email):
+        from tracker import master_store
+        self.s, self.email, self.max = master_store, email, master_store.MAX_NOTES
+
+    def list(self):
+        return self.s.list_notes()
+
+    def add(self, note, client):
+        return self.s.add_note(self.email, note, client)
+
+    def archive(self, nid):
+        return self.s.archive_note(nid)
+
+
+def _master_tools_factory(email, user=None):
+    """(make, hidden, admin, user). `user` is who the reads are made as: the person asking, or, when a turn is started again after a deploy, its owner."""
+    from tracker import master_tools
+    hidden = set(PAID_HIDDEN_SLUGS)
+    admin = email in ADMIN_EMAILS
+    user = dict(user if user is not None else (_get_user() or {}))
+    knowledge = _vimi_knowledge()
+
+    def make():
+        call = _vimi_route_caller(user)
+        return master_tools.Tools(route=call, accounts=lambda: _vimi_accounts(call), web=_vimi_web, local=_vimi_locals(email), is_admin=admin,
+                                  hidden=hidden, knowledge=knowledge, ads=_MasterAds(), scope=email, notes=_MasterNotes(email))
+    return make, hidden, admin, user
+
+
+def _master_resume(turn):
+    """A turn whose worker is gone (a deploy or restart: no beat for a while) is started again, once, as its owner. Any worker may try: only one wins."""
+    from tracker import master_chat, master_store, vimi_catalog
+    if not turn or turn.get("status") != "running":
+        return False
+    row = master_store.claim_dead(turn["id"], master_chat.RESUME_AFTER_S)
+    if not row:
+        return False
+    email = row["createdBy"]
+    make, hidden, admin, user = _master_tools_factory(email, {"email": email, "name": ""})
+    master_chat.resume(store=master_store, turn=row, tools_factory=make, roster=vimi_catalog.roster(hidden), is_admin=admin, email=email, name="")
+    return True
+
+
+_MASTER_SCANNED = {"done": False}
+
+
+def _master_scan_once():
+    """After a restart, the first visit to the Master Agent starts again every turn the restart cut off (their askers need not be on the page)."""
+    if _MASTER_SCANNED["done"]:
+        return
+    _MASTER_SCANNED["done"] = True
+
+    def scan():
+        from tracker import master_chat, master_store
+        try:
+            for tid in master_store.dead_turn_ids(master_chat.RESUME_AFTER_S):
+                _master_resume(master_store.get_turn(tid))
+        except Exception:                                                    # noqa: BLE001 (the poll of each turn tries again)
+            app.logger.exception("master: the restart scan failed")
+    threading.Thread(target=scan, name="master-scan", daemon=True).start()
+
+
+@app.route("/p2/paid-marketing/api/master/chat/convos")
+@position2_required
+def master_chat_convos():
+    from tracker import master_store
+    _master_scan_once()
+    try:
+        return jsonify(convos=master_store.list_convos(_pm_user_email(), stale_s=_master_stale_s()))
+    except master_store.StoreUnavailable as e:
+        return _pm_store_error(e)
+
+
+@app.route("/p2/paid-marketing/api/master/chat/convos", methods=["POST"])
+@position2_required
+def master_chat_new():
+    from tracker import master_store
+    body = request.get_json(silent=True) or {}
+    try:
+        cid = master_store.create_convo(_pm_user_email(), str(body.get("title") or "")[:140])
+        return jsonify(convo=master_store.get_convo(cid)), 201
+    except master_store.StoreUnavailable as e:
+        return _pm_store_error(e)
+
+
+@app.route("/p2/paid-marketing/api/master/chat/convos/<cid>")
+@position2_required
+def master_chat_convo(cid):
+    from tracker import master_store
+    try:
+        convo = _master_convo_or_404(cid)
+        turns = [_master_turn_view(t) for t in master_store.list_turns(cid, steps=_pm_is_admin())]
+    except master_store.StoreUnavailable as e:
+        return _pm_store_error(e)
+    return jsonify(convo={k: convo.get(k) for k in ("id", "title", "createdAt", "updatedAt")}, turns=turns)
+
+
+@app.route("/p2/paid-marketing/api/master/chat/convos/<cid>/rename", methods=["POST"])
+@position2_required
+def master_chat_rename(cid):
+    from tracker import master_store
+    title = re.sub(r"\s+", " ", str((request.get_json(silent=True) or {}).get("title") or "")).strip()[:140]
+    if not title:
+        return jsonify(error="Give the conversation a name."), 400
+    try:
+        _master_convo_or_404(cid)
+        master_store.rename_convo(cid, title)
+    except master_store.StoreUnavailable as e:
+        return _pm_store_error(e)
+    return jsonify(ok=True, title=title)
+
+
+@app.route("/p2/paid-marketing/api/master/chat/convos/<cid>/delete", methods=["POST"])
+@position2_required
+def master_chat_delete(cid):
+    from tracker import master_store
+    try:
+        _master_convo_or_404(cid)
+        master_store.archive_convo(cid)
+    except master_store.StoreUnavailable as e:
+        return _pm_store_error(e)
+    return jsonify(ok=True)
+
+
+@app.route("/p2/paid-marketing/api/master/chat/convos/<cid>/ask", methods=["POST"])
+@position2_required
+def master_chat_ask(cid):
+    """Ask a question in a conversation, with files as [{name, mime, base64}]. 202 {turn} to poll."""
+    import base64 as _b64
+    from tracker import master_chat, master_files, master_store, vimi_catalog
+    body = request.get_json(silent=True) or {}
+    question = str(body.get("question") or "").strip()
+    raw_files = body.get("files") if isinstance(body.get("files"), list) else []
+    if len(question) > master_chat.MAX_QUESTION_CHARS:
+        return jsonify(error="That message is over %d characters. Attach long text as a file." % master_chat.MAX_QUESTION_CHARS), 400
+    if not question and not raw_files:
+        return jsonify(error="Ask a question or attach a file."), 400
+    if not os.environ.get("ANTHROPIC_API_KEY"):
+        return jsonify(error="The Master Agent is not configured on this server (no ANTHROPIC_API_KEY)."), 503
+    uploads = []
+    for f in raw_files[:master_files.MAX_FILES]:
+        if not isinstance(f, dict):
+            continue
+        try:
+            data = _b64.b64decode(str(f.get("base64") or ""), validate=True)
+        except (ValueError, TypeError):
+            return jsonify(error="The file %s could not be read. Attach it again." % str(f.get("name") or "")[:80]), 400
+        uploads.append((str(f.get("name") or "file"), data, str(f.get("mime") or "")))
+    if len(raw_files) > master_files.MAX_FILES:
+        return jsonify(error="That is %d files; the most at once is %d." % (len(raw_files), master_files.MAX_FILES)), 400
+    try:
+        parts = master_files.prepare(uploads)
+    except master_files.FileProblem as e:
+        return jsonify(error=str(e)), 400
+    email = _pm_user_email()
+    try:
+        convo = _master_convo_or_404(cid)
+        _, today = master_store.turn_counts(email, master_chat.JOB_STALE_S)
+        running, here = master_store.running_counts(email, cid, master_chat.JOB_STALE_S)
+        if here:                                                       # one question at a time in a chat (the next one builds on the last answer); other chats run alongside
+            return jsonify(error="This chat is still answering. Wait for it, press Stop, or ask in a new chat to run both at once."), 429
+        if running >= MASTER_PARALLEL_MAX:
+            return jsonify(error="You already have %d questions running. Wait for one to finish, or stop one." % running), 429
+        if today >= MASTER_DAILY_CAP:
+            return jsonify(error="That is %d questions in a day, the most this allows." % today), 429
+        for p in parts:
+            p["storeId"] = master_store.save_file(cid, email, "in", p["name"], p["mime"], p["data"])
+        files_in = [dict(master_files.describe(p), id=p["storeId"]) for p in parts]
+        tid = master_store.create_turn(cid, email, question, files_in)
+        if not convo.get("title"):
+            master_store.rename_convo(cid, master_chat.title_for(question, parts))
+    except master_store.StoreUnavailable as e:
+        return _pm_store_error(e)
+    make, hidden, admin, user = _master_tools_factory(email)
+    tune = None
+    if admin and isinstance(body.get("tune"), dict):            # admins can time a setting on a real question (effort, fast mode) without a deploy
+        eff, spd = str(body["tune"].get("effort") or ""), str(body["tune"].get("speed") or "")
+        tune = {"effort": eff if eff in master_chat.EFFORTS else None, "speed": spd if spd in ("fast", "standard") else None}
+    master_chat.start(store=master_store, convo=convo, turn_id=tid, question=question, parts=parts, by=email, tools_factory=make,
+                      roster=vimi_catalog.roster(hidden), is_admin=admin, email=email, name=str(user.get("name") or ""), tune=tune)
+    return jsonify(turn=_master_turn_view(master_store.get_turn(tid))), 202
+
+
+@app.route("/p2/paid-marketing/api/master/chat/admin/recent")
+@position2_required
+def master_chat_admin_recent():
+    """Admins: the latest questions of everyone with how each ended, to see what is failing for the team."""
+    from tracker import master_store
+    if not _pm_is_admin():
+        abort(404)
+    try:
+        return jsonify(turns=master_store.recent_turns())
+    except master_store.StoreUnavailable as e:
+        return _pm_store_error(e)
+
+
+@app.route("/p2/paid-marketing/api/master/chat/turns/<tid>")
+@position2_required
+def master_chat_turn(tid):
+    from tracker import master_store
+    if not MASTER_ID.match(tid or ""):
+        abort(404)
+    try:
+        t = master_store.get_turn(tid, steps=_pm_is_admin())
+    except master_store.StoreUnavailable as e:
+        return _pm_store_error(e)
+    if not _master_owner_ok(t):
+        abort(404)
+    if t.get("status") == "running":
+        try:
+            if _master_resume(t):
+                t = master_store.get_turn(tid, steps=_pm_is_admin()) or t
+        except Exception:                                                    # noqa: BLE001 (a failed restart is shown as the turn's own failure after a while)
+            app.logger.exception("master: could not start turn %s again", tid)
+    return jsonify(turn=_master_turn_view(t))
+
+
+@app.route("/p2/paid-marketing/api/master/chat/turns/<tid>/rating", methods=["POST"])
+@position2_required
+def master_chat_rating(tid):
+    """A thumb up or down on an answer, and for a thumb down what was wrong. Admins read them on the recent-questions list."""
+    from tracker import master_store
+    if not MASTER_ID.match(tid or ""):
+        abort(404)
+    body = request.get_json(silent=True) or {}
+    try:
+        t = master_store.get_turn(tid)
+        if not _master_owner_ok(t) or t.get("status") != "done":
+            abort(404)
+        value = str(body.get("value") or "")
+        if value not in ("up", "down", ""):
+            return jsonify(error="value is up or down."), 400
+        note = body.get("note")
+        master_store.set_rating(tid, value or None, str(note)[:600] if isinstance(note, str) else None)
+    except master_store.StoreUnavailable as e:
+        return _pm_store_error(e)
+    return jsonify(ok=True)
+
+
+@app.route("/p2/paid-marketing/api/master/chat/turns/<tid>/cancel", methods=["POST"])
+@position2_required
+def master_chat_cancel(tid):
+    from tracker import master_store
+    if not MASTER_ID.match(tid or ""):
+        abort(404)
+    try:
+        t = master_store.get_turn(tid)
+        if not _master_owner_ok(t):
+            abort(404)
+        stopped = master_store.cancel_turn(tid)
+    except master_store.StoreUnavailable as e:
+        return _pm_store_error(e)
+    return jsonify(ok=True, stopped=stopped)
+
+
+@app.route("/p2/paid-marketing/api/master/chat/files/<fid>")
+@position2_required
+def master_chat_file(fid):
+    from tracker import master_files, master_store
+    if not MASTER_ID.match(fid or ""):
+        abort(404)
+    try:
+        f = master_store.get_file(fid)
+    except master_store.StoreUnavailable as e:
+        return _pm_store_error(e)
+    if not _master_owner_ok(f):
+        abort(404)
+    name = master_files.download_name(f["name"])
+    inline = request.args.get("inline") == "1" and master_files.is_image_name(name)
+    resp = make_response(f["data"])
+    resp.headers["Content-Type"] = master_files.mime_of(name, f.get("mime") or "") if inline else (f.get("mime") or "application/octet-stream")
+    resp.headers["Content-Disposition"] = "%s; filename=\"%s\"" % ("inline" if inline else "attachment", name)
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["Cache-Control"] = "private, max-age=300"
+    return resp
 
 
 # ── Alert Hub (sheet item #38, 2026-10-27) ────────────────────────────────────────────────────────────────────────────────
@@ -22959,7 +23500,7 @@ Location Conflicts (/p2/paid-marketing/location-conflicts): do the campaigns sho
 
 KPI Monitoring (/p2/paid-marketing/kpi-monitoring): are the campaigns hitting their targets. Pick a Google Ads account, an MCC to check every account in one go, or a Meta ad account, and it reads, read only, each live campaign's last two weeks (cost, clicks, impressions, conversions and their value by day), its delivery status, its bid strategy status and the strategy's own target, and holds the last 7 whole days against the campaign's target and against the 7 days before. A target is the one the team saved for the campaign, then the one saved for the account (cost per conversion or lead, return on ad spend, lowest conversion rate and click-through rate, with a tolerance of 20 percent unless saved), then, for cost and return on Google, the campaign's own bid strategy target. It flags a cost or return off target (high at twice the target, or half again two weeks running), a campaign that stopped converting or spent twice its target cost with no conversion, a campaign that is not delivering (not eligible, misconfigured, ended or no impressions), a misconfigured or CPC-limited bid strategy, a campaign stuck in learning (14 days, counted from the day the daily check first saw it) or limited by data, a campaign limited by budget (medium when it is on target, so there is room to grow) and a conversion or click-through rate under the lowest wanted. A figure with too little behind it (under 5 conversions, 100 clicks or 1,000 impressions in the week) is never judged and the page says so. The team can leave a campaign out with a reason. A monitor reads every account daily and alerts by email and Slack to the recipients saved on the page's Alerts and history panel (the first run sets a baseline and sends nothing; only medium and high are alerted). It changes nothing in any ad account.
 
-Master Agent (/p2/paid-marketing/master-agent): the one place a client is written down. The team creates a client, picks the Google Ads and Meta accounts it owns (an account is in one client only) and saves, per account, the monthly budget and the weekly floor and ceiling, the KPI targets (cost per conversion, return on ad spend, lowest conversion rate and click-through rate) and the tolerance; and for the whole client the phone numbers, the places it serves, regions people say, the brand terms, the way the name is written, words that are right, the domains its ads may send people to, and offers with the day each ends. The other agents read it: Brand Spend Alert takes the budget and brand terms, KPI Monitoring the targets and tolerance, the Ad Copy Checker the phone numbers, places, written name and allowed words, Location Conflicts the regions, and Unknown Domains counts the allowed domains as known for the client's accounts. The master only fills what an agent has not saved for itself: a figure saved on an agent's own page still wins, and the page lists every place that differs so the team can settle it. Offers and notes are kept but no agent reads them yet. Each change says who made it and when. It reads and changes nothing in an ad account.
+Master Agent (/p2/paid-marketing/master-agent): a chat that answers anything about the paid accounts in plain English. It reads every Paid Marketing agent as the person asking, runs read-only Google Ads (GAQL) and Meta (Graph API) queries for anything no agent shows, reads files people attach (CSV, Excel, JSON, XML, text, PDF, Word, PowerPoint, images, or a zip or folder of them), does every sum in Python in a code sandbox, and answers with the evidence and sources, or hands back Excel, CSV, Word, PDF, PowerPoint or charts. Conversations are kept per person; the sandbox keeps files and variables for the whole conversation. It only reads: it changes nothing in an ad account. It only answers questions: the Clients page it used to have was taken off on 2026-11-27. The clients the team saved there earlier (each client's accounts, budgets, KPI targets, phone numbers, places, brand terms and domains) are still kept, and Brand Spend Alert, KPI Monitoring, the Ad Copy Checker, Location Conflicts and Unknown Domains still read them where they have nothing saved of their own, but they can no longer be changed from a page. It reads and changes nothing in an ad account.
 
 Google Search Console Agent (/p2/paid-marketing/gsc-agent): a chat over live Google Search Console data (clicks, impressions, click-through rate and average position of a website in Google organic search, by date, query, page, country and device, and any two date ranges compared). It reads with one shared read-only Google account set on the server, answers with the exact dates and property it used, and shows each read as it happens. Search Console runs 1 to 3 days behind, keeps about 16 months, counts web search unless asked for images, video or news, and leaves anonymized queries out of query tables. It has no revenue or conversions and cannot say why a ranking moved. Vimi does not read it: send the person to this page for organic search questions.
 Alert Hub (/p2/paid-marketing/alert-hub): the one layer every monitor's alert goes through. Each issue a monitor raises is P1 (high), P2 (medium) or P3 (low). P1 and P2 are alerted; P3 stays on its page and in the Monday summary. A scheduled run sends one message per destination for all the monitors together, not one per monitor, and Mondays one summary of every monitor. The default destination is the email list and Slack channel every monitor page shows; a client written down in the Master Agent can have a Slack channel, emails and a floor (P1 only, or P1 and P2) of its own, and its accounts' alerts go there. An issue is held back, not sent and not marked as alerted, while another monitor's issue of the same or a higher level on the same account already says it: when an account itself is not serving (Account Watch), what follows from it (KPI Monitoring, Keyword Visibility, Creative and Asset Health, a spend drop, conversions that stopped or dropped, an ad group that cannot show) is held back, and two monitors saying the same thing (a stopped ad group, a campaign not delivering and a spend drop; or conversions that stopped in Tracking and in KPI Monitoring) are said once by the one that names the cause. When the issue that covers it is fixed, the held one is alerted at the next run. The page lists the destinations, every open issue of every monitor with its level, client and what covers it (filters and CSV), the last sends and the rules. It does not snooze, throttle an issue that keeps coming back or page a person. It reads and changes nothing in an ad account.
@@ -23489,7 +24030,7 @@ def _vimi_accounts(call):
 def _vimi_web(question):
     from tracker import claude_websearch as cw
     res = cw.ask("You answer one research question from the public web. Be exact and brief, give dates, say plainly when sources disagree or nothing was found, and never use an em dash.",
-                 question, max_uses=4, max_tokens=2500, timeout=90.0)
+                 question, max_uses=3, max_tokens=2000, timeout=75.0, deadline=100.0, tool_versions=("web_search_20250305", "web_search_20260209", "web_search_20260318"))      # the call's own wall-clock bound is 40 minutes: a chat answer must not wait that long; narrow questions finish well inside this
     if res.get("error") and not res.get("text"):
         raise RuntimeError((res["error"] or {}).get("detail") or "the web search failed")
     return res.get("text") or ""

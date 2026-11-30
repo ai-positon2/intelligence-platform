@@ -1,0 +1,83 @@
+{% extends "_paid_base.html" %}
+{% block title %}Liine Call Log{% endblock %}
+{% block head %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/performance_summarizer.css') }}?v=10">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/liine.css') }}?v=3">
+{% endblock %}
+{% block content %}
+<div class="pm pm-ps pm-ln pm-lc" id="lc">
+  <nav class="ln-tabs" aria-label="Liine views">
+    <a href="/p2/paid-marketing/liine-lead-analysis">Lead analysis</a>
+    <a href="/p2/paid-marketing/liine-lead-analysis/calls" class="on" aria-current="page">Call log</a>
+  </nav>
+  <section class="pm-hero">
+    <div class="pm-hero-l">
+      <span class="pm-eyebrow"><span class="d"></span>Paid Marketing · Leads</span>
+      <h1 class="pm-title">Every Liine call, <span class="pm-grad">read and typed.</span></h1>
+      <p class="pm-sub">Each brand's Liine Calls and Liine Forms tabs as one table, with the sheet's own columns. Claude reads each call's
+        transcript, writes the summary and sets the Type, the way the team did by hand. Download it as Excel with the same columns.</p>
+    </div>
+    <div class="ps-live" id="live" aria-live="polite"><span class="ps-live-dot"></span><span id="liveText">Loading…</span></div>
+  </section>
+
+  <section class="pm-panel ln-cmd lc-cmd">
+    <label class="ln-fld"><span class="pd-dd-k">Brand</span>
+      <select class="ps-sel" id="brandSel" aria-label="Brand"></select></label>
+    <div class="lc-seg" role="tablist" aria-label="Tab">
+      <button type="button" role="tab" data-tab="calls" class="on" aria-selected="true">Calls and bookings</button>
+      <button type="button" role="tab" data-tab="forms" aria-selected="false">Form fills</button>
+    </div>
+    <div class="lc-acts">
+      <button type="button" class="pm-btn-ghost" id="syncBtn" title="Read the brand's sheet again and have the agent read any new calls.">
+        <svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5"/></svg><span>Read the sheet again</span></button>
+      <div class="lc-dl">
+        <button type="button" class="pm-btn" id="exportBtn" aria-haspopup="menu" aria-expanded="false">
+          <svg viewBox="0 0 24 24"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg><span>Export to Excel</span></button>
+        <div class="lc-menu" id="exportMenu" role="menu" hidden>
+          <a role="menuitem" id="exportView" href="#">This tab, as filtered</a>
+          <a role="menuitem" id="exportAll" href="#">Both tabs, every row</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div id="notice"></div>
+
+  <div id="dash" hidden>
+    <section class="ps-kpis" id="kpis" style="--cols:5"></section>
+
+    <section class="pm-panel lc-admin" id="admin" hidden></section>
+
+    <section class="pm-panel lc-filters" id="filters">
+      <label><span>Month</span><select class="ps-sel" id="fMonth"><option value="">All months</option></select></label>
+      <label><span>Type</span><select class="ps-sel" id="fType"><option value="">All types</option></select></label>
+      <label><span>Category</span><select class="ps-sel" id="fCat"><option value="">All categories</option></select></label>
+      <label id="fItypeWrap"><span>Interaction</span><select class="ps-sel" id="fItype"><option value="">Calls and bookings</option></select></label>
+      <label id="fStateWrap"><span>Agent</span><select class="ps-sel" id="fState">
+        <option value="">All</option><option value="summarised">Read by the agent</option><option value="waiting">Waiting for the agent</option><option value="failed">The agent could not read</option>
+        <option value="differs">Type differs from the team's</option></select></label>
+      <label class="lc-q"><span>Search</span><input class="ps-sel" id="fQ" type="search" placeholder="Name, phone, email, campaign, summary" autocomplete="off"></label>
+      <label><span>Columns</span><select class="ps-sel" id="fCols"><option value="all">All columns (A to AX)</option><option value="key">Key columns</option></select></label>
+      <label><span>Order</span><select class="ps-sel" id="fSort"><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="sheet">Sheet order</option></select></label>
+    </section>
+
+    <section class="pm-panel ps-card lc-tablecard">
+      <div class="lc-thead"><span id="rowsNote"></span><span class="lc-pager"><button type="button" class="pm-btn-ghost" id="prevBtn" aria-label="Previous page">‹</button><span id="pageNote"></span><button type="button" class="pm-btn-ghost" id="nextBtn" aria-label="Next page">›</button></span></div>
+      <div class="lc-scroll" id="tableWrap"></div>
+    </section>
+
+    <section class="pm-panel ps-card ln-how" id="how"></section>
+  </div>
+
+  <div class="lc-drawer" id="drawer" hidden role="dialog" aria-modal="true" aria-labelledby="drawerTitle">
+    <div class="lc-drawer-bg" data-close="1"></div>
+    <div class="lc-drawer-p">
+      <header><h2 id="drawerTitle"></h2><button type="button" class="pm-btn-ghost" data-close="1" aria-label="Close">✕</button></header>
+      <div id="drawerBody"></div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/liine_calls.js') }}?v=5"></script>
+{% endblock %}

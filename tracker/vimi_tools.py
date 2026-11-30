@@ -144,6 +144,13 @@ class Tools:
     # ── reading ───────────────────────────────────────────────────────────────
 
     def read_agent(self, inp):
+        got = self.fetch(inp)
+        if isinstance(got, str):
+            return got
+        return self._answer(*got)
+
+    def fetch(self, inp):
+        """Check and run one catalog read. Returns the refusal text, or (title, agent, view, account label, HTTP status, data)."""
         a = cat.find(inp.get("agent"))
         if a is None or a["id"] in self.hidden:
             return "No agent '%s'. Call agent_info (no argument) for the roster." % (inp.get("agent") or "")
@@ -196,7 +203,7 @@ class Tools:
         except Exception as e:                                       # noqa: BLE001 (the model is told the read failed and why, so it can say so)
             self.sources.append({"agent": a["title"], "view": view, "account": label, "failed": True})
             return "%s could not be read: %s: %s" % (title, type(e).__name__, str(e)[:300])
-        return self._answer(title, a, view, label, status, data)
+        return (title, a, view, label, status, data)
 
     def _answer(self, title, a, view, label, status, data):
         src = {"agent": a["title"], "agentId": a["id"], "view": view, "account": label}
@@ -297,7 +304,9 @@ TOOL_SPECS = [
              "field": {"type": "string"}, "fn": {"type": "string", "enum": list(vd.FUNCS)}, "as": {"type": "string"}}, "required": ["fn"]}}},
          "required": ["id"]}},
     {"name": "web_research",
-     "description": "Search the public web for something the platform does not hold (a company's news, an industry benchmark, how an ad platform feature works). One focused question per call. Never use it for the team's own accounts or data.",
+     "description": ("Search the public web for something the platform does not hold (a company's news, an industry benchmark, how an ad platform feature works). Never use it for the team's own accounts or data. "
+                     "Ask ONE NARROW question per call (one platform, one topic, e.g. 'Meta Reels video specs: aspect ratio, resolution, length, file size'): a broad question needs many searches and is slow and may be cut short. "
+                     "For several topics, make several calls in the same step: they run together. Say what the answer must contain (the numbers, the dates)."),
      "input_schema": {"type": "object", "properties": {"question": {"type": "string"}}, "required": ["question"]}},
 ]
 TOOL_NAMES = tuple(t["name"] for t in TOOL_SPECS)
