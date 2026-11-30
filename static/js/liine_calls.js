@@ -100,7 +100,7 @@ function drawStatus(){
   var st=S.st, s=st.sync||{}, c=st.counts||{}, calls=c.calls||{}, forms=c.forms||{}, ag=st.agreement||{};
   var running=s.status==="running", sc=s.counts||{}, agent=(sc.agent||{});
   if(running){
-    var ph=s.phase==="summarising"?"Agent reading calls: "+n(sc.read)+" of "+n(sc.toRead):(s.phase?s.phase.replace(/^reading /,"Reading the sheet: "):"Reading the sheet");
+    var ph=s.phase==="summarising"?"Agent reading calls: "+n(sc.read)+" of "+n(sc.toRead):(/^reading ./.test(s.phase||"")?s.phase.replace(/^reading /,"Reading the sheet: "):"Reading the sheet");
     live(ph+"…",true);
   } else if(s.status==="failed"){ live("Last read failed "+when(s.finishedAt)); }
   else live("Sheet read "+when(s.readAt));
