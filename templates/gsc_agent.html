@@ -1,0 +1,46 @@
+{% extends "_paid_base.html" %}
+{% block title %}Google Search Console Agent{% endblock %}
+{% block content %}
+<div class="pm pm-cfa" id="gsc">
+  <section class="pm-hero">
+    <div class="pm-hero-l">
+      <span class="pm-eyebrow"><span class="d"></span>Paid Marketing · Organic search, live</span>
+      <h1 class="pm-title">How is the site doing <span class="pm-grad">in Google search?</span></h1>
+      <p class="pm-sub">Ask in plain words. The agent reads <b>live Google Search Console data</b>: clicks, impressions, CTR and
+        average position by date, query, page, country and device, and compares any two date ranges. It shows every read as it happens.</p>
+    </div>
+  </section>
+
+  <section class="pm-panel pd-cmd cf-cmd" id="cmd">
+    <div class="cf-cmd-grid">
+      <div class="cf-srcs-wrap">
+        <span class="pd-dd-k">Reads from</span>
+        <div class="cf-srcs" id="sources"><span class="cf-src-chip"><span class="b"></span>Checking…</span></div>
+        <div class="cf-src-pop" id="srcPop" hidden></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="pm-panel cf-chat">
+    <div class="cf-stream" id="stream">
+      <div class="cf-welcome" id="welcome">
+        <div class="cf-hello"><span class="cf-orb" id="helloOrb"></span>
+          <div><h2>Ask about clicks, queries, pages or a drop.</h2>
+          <p>Say which dates you mean, or just ask: "last 28 days" ends on the newest day Search Console has. Each answer takes a few reads.</p></div>
+        </div>
+        <div class="cf-starters" id="starters"></div>
+      </div>
+    </div>
+    <div class="cf-composer">
+      <div class="cf-input">
+        <textarea id="input" rows="1" placeholder="Ask about clicks, queries, pages, devices or a change over time…" aria-label="Your question"></textarea>
+      </div>
+      <button class="pm-btn cf-send" id="sendBtn" aria-label="Send"><svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+    </div>
+    <p class="cf-foot">Enter to send · Shift+Enter for a new line · Search Console runs 1 to 3 days behind, so the newest days can be missing or incomplete.</p>
+  </section>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/gsc_agent.js') }}?v=1"></script>
+{% endblock %}

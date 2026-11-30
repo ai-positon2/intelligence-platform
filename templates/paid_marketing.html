@@ -12,7 +12,7 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/ds-tokens.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/ds-components.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/gtm.css') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/paid_marketing.css') }}?v=73">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/paid_marketing.css') }}?v=74">
   <script src="/static/js/theme.js"></script>
   <link rel="stylesheet" href="/static/css/aurora-app.css?v=3">
   <script src="/static/js/aurora.js?v=1" defer></script>
@@ -192,6 +192,27 @@
           <div class="pm pl-live" data-live="feedback"></div>
           <div class="card-footer">
             <div class="card-tags"><span class="tag">Chat</span><span class="tag">Slack · Gmail</span></div>
+            <span class="card-arrow">→</span>
+          </div>
+        </div>
+      </a>
+
+      <!-- 3b. Google Search Console Agent -->
+      <a href="/p2/paid-marketing/gsc-agent" class="dash-card active c-gsc">
+        <div class="card-band"></div>
+        <div class="card-thumb">
+          <div class="card-thumb-icon"><svg class="au-ic" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m20 20-4.9-4.9"/><path d="M7.5 12.5 9.5 10l2 1.5 2.5-3"/></svg></div>
+          <div class="card-thumb-badge tb-live"><span class="tb-dot live"></span> Live</div>
+        </div>
+        <div class="card-body">
+          <div class="card-name">Google Search Console Agent</div>
+          <div class="card-desc">
+            Ask how a website performs in Google organic search. It reads live Search Console data
+            (clicks, impressions, CTR and position by date, query, page and device), compares any two
+            date ranges, and writes the answer with every read shown.
+          </div>
+          <div class="card-footer">
+            <div class="card-tags"><span class="tag">Chat</span><span class="tag">Search Console</span></div>
             <span class="card-arrow">→</span>
           </div>
         </div>
@@ -905,6 +926,7 @@
     {t:'Pacing Desk',d:'Where to move budget today',u:'/p2/paid-marketing/pacing-desk',i:'▥'},
     {t:'Search Query Analysis',d:'Classify an account\'s search terms',u:'/p2/paid-marketing/search-query-analysis',i:'⌕'},
     {t:'Client Feedback Agent',d:'Ask Slack, Gmail & meeting notes',u:'/p2/paid-marketing/client-feedback-agent',i:'✦'},
+    {t:'Google Search Console Agent',d:'Ask about organic clicks, queries and pages',u:'/p2/paid-marketing/gsc-agent',i:'⌕'},
     {t:'Segment Analysis',d:'Day, hour, age, gender, city, device & network',u:'/p2/paid-marketing/segment-analysis',i:'◔'},
     {t:'Geo Performance',d:'Performance by location, with geo bid adjustments',u:'/p2/paid-marketing/geo-performance',i:'◍'},
     {t:'Seasonality Analysis',d:'The shape of the year, and the next three months',u:'/p2/paid-marketing/seasonality-analysis',i:'∿'},

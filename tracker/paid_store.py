@@ -26,6 +26,8 @@ pm_ prefix so they never collide with that service's own tables.
                         developer token's daily allowance
   pm_feedback_jobs      one Client Feedback Agent question: its live tool
                         steps while it runs, then its answer
+  pm_gsc_reports        a file the Google Search Console Agent built for someone
+                        (Excel or CSV), kept 30 days so the download link works
   pm_vimi_jobs          one question put to Vimi, the assistant on every
                         internal page: its live steps, then its answer and
                         the agents it read
@@ -113,6 +115,14 @@ CREATE TABLE IF NOT EXISTS pm_feedback_jobs (
     tools        JSONB NOT NULL DEFAULT '[]'::jsonb,
     error        TEXT,
     finished_at  TIMESTAMPTZ
+);
+CREATE TABLE IF NOT EXISTS pm_gsc_reports (
+    id           TEXT PRIMARY KEY,
+    created_by   TEXT,
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    filename     TEXT NOT NULL,
+    mime         TEXT NOT NULL,
+    data         BYTEA NOT NULL
 );
 CREATE TABLE IF NOT EXISTS pm_vimi_jobs (
     id           TEXT PRIMARY KEY,
@@ -564,6 +574,33 @@ def get_job(job_id):
             "status": r[3], "question": r[4], "steps": r[5] or [], "answer": r[6],
             "tools": r[7] or [], "error": r[8],
             "finishedAt": r[9].isoformat() if r[9] else None}
+
+
+# ── Google Search Console Agent reports ─────────────────────────────────────
+
+REPORT_KEEP_DAYS = 30
+
+
+def save_report(by, filename, mime, data):
+    """Keep a file the agent built and return its id. Files older than REPORT_KEEP_DAYS go at the same time."""
+    rid = uuid.uuid4().hex
+    with _tx() as cur:
+        cur.execute("DELETE FROM pm_gsc_reports WHERE created_at < now() - %s * interval '1 day'", (REPORT_KEEP_DAYS,))
+        cur.execute("INSERT INTO pm_gsc_reports (id, created_by, filename, mime, data) VALUES (%s, %s, %s, %s, %s)",
+                    (rid, by, filename, mime, psycopg2_binary(data)))
+    return rid
+
+
+def psycopg2_binary(data):
+    import psycopg2
+    return psycopg2.Binary(data)
+
+
+def get_report(rid):
+    with _tx() as cur:
+        cur.execute("SELECT created_by, filename, mime, data FROM pm_gsc_reports WHERE id = %s", (rid,))
+        r = cur.fetchone()
+    return {"createdBy": r[0], "filename": r[1], "mime": r[2], "data": bytes(r[3])} if r else None
 
 
 # ── Vimi ────────────────────────────────────────────────────────────────────
