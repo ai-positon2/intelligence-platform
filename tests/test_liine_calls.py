@@ -258,6 +258,19 @@ def test_read_tab_keeps_rows_at_their_own_numbers_when_a_block_ends_in_empty_row
     assert job.read_tab(FakeSheets({"Liine Calls": rows}), "sid", "Other") is None
 
 
+def test_a_sheet_not_shared_says_who_to_share_it_with():
+    class Refused(Exception):
+        resp = NS(status=403)
+        content = json.dumps({"error": {"message": "The caller does not have permission"}}).encode()
+
+    class Sheets(FakeSheets):
+        def get(self, spreadsheetId=None, fields=None, range=None):
+            raise Refused()
+    with pytest.raises(job.SheetError) as e:
+        job.read_tab(Sheets({}), "sid", "Liine Calls")
+    assert job.SERVICE_ACCOUNT in str(e.value) and "Read the sheet again" in str(e.value) and "403" in str(e.value)
+
+
 def test_build_rows_keeps_an_earlier_summary_only_while_the_input_is_the_same():
     head = lc.header("calls")
     raw = [sheet_row("calls", liine(Call_Id="a", Date="11/27/2026", Time="10:00:00", Outcome="Not Booked", Name="Pat"), "General", TRANSCRIPT),

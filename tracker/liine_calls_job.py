@@ -39,6 +39,9 @@ MAX_TOKENS = 1200
 GIVE_UP_AFTER = 25                                    # failures in a row before the job stops (the API is down or out of credit)
 
 
+SERVICE_ACCOUNT = "signal-tracker@signal-tracker-496308.iam.gserviceaccount.com"
+
+
 class SheetError(Exception):
     """Something the page can show as it is."""
 
@@ -62,7 +65,11 @@ def read_tab(sheets, sid, title):
     try:
         meta = sheets.spreadsheets().get(spreadsheetId=sid, fields="sheets.properties(title,gridProperties)").execute()
     except Exception as e:  # noqa: BLE001
-        raise SheetError("Could not open the brand's sheet. Is it shared with the platform's service account? (%s)" % _why(e))
+        status = getattr(getattr(e, "resp", None), "status", None)
+        if status in (403, 404):
+            raise SheetError("The platform cannot open this brand's sheet yet. Share it as Viewer with %s (the owner, or anyone who "
+                             "can share it, can do this), then press Read the sheet again. (%s)" % (SERVICE_ACCOUNT, _why(e)))
+        raise SheetError("Could not open the brand's sheet (%s)." % _why(e))
     props = None
     for s in meta.get("sheets", []):
         p = s.get("properties", {})

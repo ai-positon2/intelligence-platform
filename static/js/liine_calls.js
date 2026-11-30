@@ -239,7 +239,7 @@ function openRow(key){
     var body='<div class="lc-dmeta"><div><span>Type</span><b><span class="lc-type '+typeCls(at("type"))+'">'+esc(at("type"))+'</span></b></div><div><span>Category</span><b>'+esc(at("category"))+'</b></div>'+meta+'</div>';
     if(S.tab==="calls"){
       body+='<h4>Summary'+(r.aiModel?' <small>by '+esc(r.aiModel)+(r.aiAt?", "+when(r.aiAt):"")+'</small>':"")+'</h4>'+
-        (r.waiting?'<p class="lc-dim">'+(r.error?"The agent could not read this call yet: "+esc(r.error):"Waiting for the agent.")+'</p>:'<p class="lc-sumfull">'+esc(at("summary"))+'</p>')+
+        (r.waiting?'<p class="lc-dim">'+(r.error?"The agent could not read this call yet: "+esc(r.error):"Waiting for the agent.")+'</p>':'<p class="lc-sumfull">'+esc(at("summary"))+'</p>')+
         (r.teamType&&r.teamType.toLowerCase()!==String(at("type")).toLowerCase()&&!r.waiting?'<p class="lc-dim">The sheet has this call as <b>'+esc(r.teamType)+'</b>.</p>':"")+
         '<h4>Transcript</h4><pre class="lc-pre">'+esc(at("transcript"))+'</pre>';
     } else {
