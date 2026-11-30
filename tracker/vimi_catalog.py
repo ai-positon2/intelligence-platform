@@ -70,8 +70,6 @@ PAID_AGENTS = [
                 _rng(), account=True)]),
     agent("client-feedback-agent", "Client Feedback Agent", "paid", PAID + "/client-feedback-agent",
           "A chat over Slack, Gmail, meeting transcripts and the Pacing Desk allocations. Admins ask anything; other users get answers about the client accounts only, never about the team's people (who is leaving, someone's performance, HR). Vimi does not read Slack or email: send the person to this page for client conversations.", []),
-    agent("gsc-agent", "Google Search Console Agent", "paid", PAID + "/gsc-agent",
-          "A chat over live Google Search Console data: clicks, impressions, CTR and average position of a website in Google organic search, by date, query, page, country and device, and two date ranges compared. Vimi does not read Search Console: send the person to this page for organic search questions.", []),
     agent("conversion-goal-alert", "Conversion Goal Alert", "paid", PAID + "/conversion-goal-alert",
           "Daily monitor: each Google Ads conversion goal's last 7 days against the 7 before; alerts a Slack channel when a goal stopped recording, went silent or lost half its conversions while spend carried on. Vimi cannot read its open alerts: send the person to this page or the Alert Hub.", []),
     agent("segment-analysis", "Segment Analysis", "paid", PAID + "/segment-analysis",
@@ -294,6 +292,7 @@ IGNORED = {
     "/p2/strategic-agents/linkedin-scraper": "listed under LinkedIn Intelligence",
     "/p2/strategic-agents": "the section's index page",
     "/p2/paid-marketing": "the section's index page",
+    "/p2/paid-marketing/gsc-agent": "moved to /p2/seo-aeo/gsc-agent in the SEO + AEO hub; this address redirects there",
     "/p2/paid-marketing/capacity-demo": "an anonymized, frozen demo copy of the 42 North Dental Slot Checker; its numbers are that agent's",
 }
 
