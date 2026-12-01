@@ -349,6 +349,120 @@ def derive(lay, cells, team, transcript, lookup_table, emails=frozenset(), ai=No
     return out, {"type": typ, "category": cat, "month": computed["month"], "summary": summary}
 
 
+# ── writing the agent's work back into the sheet ─────────────────────────────────────────────────────────────────────────
+#
+# Once the team has pasted a call's transcript, everything after it is the agent's: it writes the call's Summary and Type into
+# the brand's own sheet (the Category column is the sheet's VLOOKUP and follows the Type) and fills down the sheet's own formulas
+# (Date_1, WeekDay, Month, Category) on a row that has none yet. What the team typed is never overwritten:
+#
+#   Type      written when the cell is empty, still the sheet's formula, or holds what the agent wrote there before
+#   Summary   written on such a row when the cell is empty, a formula (the =ai() one), an error, or the agent's own earlier text;
+#             a summary the team pasted in is kept
+#   formulas  copied from the nearest row above that has one, into an EMPTY cell only
+#
+# Only calls on or after the brand's "write from" day are written (the weeks before it are the team's finished work).
+
+FILL_DOWN = ("date_1", "weekday", "month", "category")
+_REF = re.compile(r'"[^"]*"|\'[^\']*\'!|(?<![A-Za-z0-9_.$])(\$?)([A-Z]{1,3})(\$?)(\d+)(?![\d(A-Za-z_])')
+
+
+def shift_formula(f, delta):
+    """A formula moved `delta` rows down, as Sheets does when it is filled down: every relative row number in a cell reference
+    moves (Prompt!B1 too); absolute ones ($2), text in double quotes and a quoted sheet name ('Sheet 2'!) do not."""
+    def one(m):
+        if m.group(4) is None:                                          # a quoted text or sheet name
+            return m.group(0)
+        if m.group(3):
+            return m.group(0)
+        return "%s%s%s" % (m.group(1), m.group(2), int(m.group(4)) + delta)
+    return _REF.sub(one, f)
+
+
+def text_hash(s):
+    return hashlib.sha1((s or "").strip().encode("utf-8")).hexdigest()[:16]
+
+
+def _agent_may_fill(raw, ours, is_summary=False):
+    v = (raw or "").strip()
+    if not v or v.startswith("="):
+        return True
+    if is_summary and (v.startswith("#") or v.lower().startswith("loading")):
+        return True                                                    # an error or a formula still working: no one wrote it
+    return bool(ours) and (text_hash(v) == ours if is_summary else v == ours)
+
+
+def plan_sheet_writes(head_row, cols, items):
+    """What to write into one calls tab.
+
+    `cols` holds the tab's data rows (row 2 down) as read just now, one list per column: "call_id" and "lead_id" (values) and
+    "type", "summary" and the FILL_DOWN columns (as formulas, so a formula reads "=..."). `items` are the calls the agent has
+    read: {"key", "type", "summary", "sheetType", "sheetSum"} (sheetType / sheetSum: what the agent wrote before, or None).
+
+    Returns {"text": [(row, col, value)], "formulas": [(row, col, formula)], "marks": [(key, type or None, summary hash or None)],
+    "rowKey": {row: key} for the rows with text to write,
+    "typed": calls left alone because the team typed their Type, "missing": calls no longer in the sheet}. Rows are sheet row
+    numbers (1 = the header), columns 0-based.
+    """
+    head = SheetHead(head_row)
+
+    def col_of(name):
+        j = head.team_index(name)
+        return None if j is None else head.end + 1 + j
+
+    c_type, c_sum = col_of("type"), col_of("summary")
+    out = {"text": [], "formulas": [], "marks": [], "rowKey": {}, "typed": 0, "missing": 0}
+    if c_type is None:
+        return out
+    ids, leads = cols.get("call_id") or [], cols.get("lead_id") or []
+    n = max(len(ids), len(leads))
+    synth = []
+    for i in range(n):
+        cells = [""] * N_LIINE
+        cells[C_ID] = ids[i] if i < len(ids) else ""
+        cells[C_LEAD] = leads[i] if i < len(leads) else ""
+        synth.append(cells)
+    where = {}
+    for i, k in enumerate(row_keys(synth)):
+        if not k.startswith("row:") and (synth[i][C_ID].strip() or synth[i][C_LEAD].strip()):
+            where[k] = i
+
+    def cell(name, i):
+        v = cols.get(name) or []
+        return str(v[i]) if i < len(v) and v[i] is not None else ""
+
+    for it in items:
+        i = where.get(it["key"])
+        if i is None:
+            out["missing"] += 1
+            continue
+        row = i + 2
+        typ, summary = (it.get("type") or "").strip(), (it.get("summary") or "").strip()
+        if not typ or not _agent_may_fill(cell("type", i), it.get("sheetType")):
+            out["typed"] += 1
+            continue
+        mark_t = mark_s = None
+        if cell("type", i).strip() != typ:
+            out["text"].append((row, c_type, typ))
+            out["rowKey"][row] = it["key"]
+        mark_t = typ
+        if c_sum is not None and summary and _agent_may_fill(cell("summary", i), it.get("sheetSum"), True):
+            if cell("summary", i).strip() != summary:
+                out["text"].append((row, c_sum, summary))
+                out["rowKey"][row] = it["key"]
+            mark_s = text_hash(summary)
+        out["marks"].append((it["key"], mark_t, mark_s))
+        for name in FILL_DOWN:
+            c = col_of(name)
+            if c is None or cell(name, i).strip():
+                continue
+            for up in range(i - 1, -1, -1):                            # the nearest formula above, moved down to this row
+                f = cell(name, up).strip()
+                if f.startswith("="):
+                    out["formulas"].append((row, c, shift_formula(f, i - up)))
+                    break
+    return out
+
+
 # ── the model ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 # The team's prompt from the sheet's "Prompt" tab (B1), as it was on 2026-11-30. The prompt in the sheet is read on every sync

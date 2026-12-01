@@ -46,6 +46,13 @@ def liine(**kw):
     return cells
 
 
+def col_index(letters):
+    n = 0
+    for ch in letters:
+        n = n * 26 + ord(ch) - 64
+    return n - 1
+
+
 def sheet_row(tab, cells, type_="", aw="", ax="", az="", ba=""):
     """A row of a tab in PSCHR's layout (an empty spacer column before the lookup table)."""
     return list(cells) + ["", "", "", type_, "", aw, ax, "", az, ba]
@@ -223,6 +230,25 @@ class FakeSheets:
 
     def __init__(self, tabs, prompt="", grid_extra=10):
         self.tabs, self.prompt, self.grid_extra, self.ranges, self.formulas = tabs, prompt, grid_extra, [], {}
+        self.cells, self.writes = {}, []        # cells: {"'Tab'!AU4": "=formula"} (read as formulas); writes: every batchUpdate body
+
+    def batchUpdate(self, spreadsheetId=None, body=None):
+        """Like Google: RAW keeps text as it is; USER_ENTERED makes "=..." a formula."""
+        self.writes.append(body)
+        for d in body["data"]:
+            m = re.match(r"^'((?:[^']|'')+)'!([A-Z]+)(\d+)$", d["range"])
+            title, ci, row, v = m.group(1).replace("''", "'"), col_index(m.group(2)), int(m.group(3)), d["values"][0][0]
+            rows = self.tabs[title]
+            while len(rows) < row:
+                rows.append([])
+            rows[row - 1] = list(rows[row - 1]) + [""] * max(0, ci + 1 - len(rows[row - 1]))
+            if body["valueInputOption"] == "USER_ENTERED" and str(v).startswith("="):
+                self.cells[d["range"]] = v
+                rows[row - 1][ci] = "(calculated)"
+            else:
+                self.cells.pop(d["range"], None)
+                rows[row - 1][ci] = v
+        return NS(execute=lambda: {})
 
     def spreadsheets(self):
         return self
@@ -239,10 +265,20 @@ class FakeSheets:
 
     def _values(self, rng, render=None):
         self.ranges.append(rng)
-        if render == "FORMULA":
-            return NS(execute=lambda: {"values": [[v] for v in self.formulas.get(rng, [])]})
         m = re.match(r"^'((?:[^']|'')+)'!([A-Z]+)(\d+)(?::[A-Z]+(\d+))?$", rng)
         title = m.group(1).replace("''", "'")
+        if render == "FORMULA":
+            if rng in self.formulas:
+                return NS(execute=lambda: {"values": [[v] for v in self.formulas.get(rng, [])]})
+            ci, rows = col_index(m.group(2)), self.tabs[title]
+            out = []
+            for r in range(int(m.group(3)), int(m.group(4) or m.group(3)) + 1):
+                f = self.cells.get("%s!%s%d" % (rng.split("!")[0], m.group(2), r))
+                v = rows[r - 1][ci] if r - 1 < len(rows) and ci < len(rows[r - 1]) else ""
+                out.append([f if f is not None else v])
+            while out and not str(out[-1][0]).strip():
+                out.pop()
+            return NS(execute=lambda: {"values": out})
         if title == "Prompt":
             return NS(execute=lambda: {"values": [[self.prompt]]} if self.prompt else {})
         rows = self.tabs[title]
@@ -554,9 +590,13 @@ def test_a_full_sync_against_postgres(monkeypatch):
             return NS(content=[NS(type="text", text=json.dumps({"summary": "Asked about a facelift.", "type": "Opportunity"}))], stop_reason="end_turn",
                       model=kw["model"], usage=NS(model_dump=lambda: {"input_tokens": 1000, "output_tokens": 50}))
     client = NS(messages=Msgs(), beta=NS(messages=Msgs()))
-    assert job.sync(brand, "t", True, sheets, client) and Msgs.n == 0            # the agent is off until an admin picks a model
+    assert job.model_for(brand) == job.DEFAULT_MODEL                             # on by default: no admin has to pick a model
+    job.set_model(brand, "")                                                      # an admin switched it off
+    assert job.sync(brand, "t", True, sheets, client, writer=sheets) and Msgs.n == 0
     job.set_model(brand, "claude-haiku-5-5")
-    assert job.sync(brand, "t", True, sheets, client) and Msgs.n == 1
+    assert job.sync(brand, "t", True, sheets, client, writer=sheets) and Msgs.n == 1
+    # "a" (27 Nov) was typed by hand by the team: the agent writes nothing into its row
+    assert store.get_sync(brand)["counts"]["sheet"]["typed"] == 1 and sheets.writes == []
     st = store.get_sync(brand)
     assert st["status"] == "done" and st["prompt"] == "Write 3 lines." and st["lookups"]["calls"][0] == ["Not Booked", "General"]
     c = store.counts(brand)
@@ -568,8 +608,38 @@ def test_a_full_sync_against_postgres(monkeypatch):
     assert store.row(brand, "calls", "a")["cells"][AT["transcript"]] == TRANSCRIPT
     assert store.get_sync(brand)["headers"]["calls"] == lc.TEAM_COLS["calls"]
     assert store.agreement(brand) == {"n": 1, "same": 0, "byTeam": {"General": {"Opportunity": 1}}}
-    assert job.sync(brand, "t", True, sheets, client) and Msgs.n == 1             # nothing new: nothing read again
+    assert job.sync(brand, "t", True, sheets, client, writer=sheets) and Msgs.n == 1    # nothing new: nothing read again
     assert store.export_rows(brand, "forms", {})[0][FAT["vlookup"]] == "x@example.com"
+
+    # The team pastes a transcript for a new call ("c", row 4): its Type and Summary are still the sheet's formulas and its
+    # Date_1 has no formula yet. The agent reads it, writes the Type and Summary as text and fills Date_1 down from row 3.
+    calls.append(sheet_row("calls", liine(Call_Id="c", Date="11/28/2026", Outcome="Not Booked"), "", TRANSCRIPT + " Second call.", az="Wrong", ba="Wrong"))
+    sheets.formulas.clear()
+    sheets.cells.update({"'Liine Calls'!AU2": "", "'Liine Calls'!AU3": '=IF(AL3="", "Unknown",AL3)', "'Liine Calls'!AU4": '=IF(AL4="", "Unknown",AL4)',
+                         "'Liine Calls'!AX4": "=ai(Prompt!$B$1,AW4)", "'Liine Calls'!AR2": "=int(H2)", "'Liine Calls'!AR3": "=int(H3)"})
+    del sheets.cells["'Liine Calls'!AU2"]
+    calls[1][AT["type"]] = "General"                                              # a: the team's own value
+    job.set_sheet_write(brand, True, "2026-11-01")
+    assert job.sync(brand, "t", True, sheets, client, writer=sheets) and Msgs.n == 2
+    sent = [(w["valueInputOption"], d["range"], d["values"][0][0]) for w in sheets.writes for d in w["data"]]
+    assert sent == [("RAW", "'Liine Calls'!AU4", "Opportunity"), ("RAW", "'Liine Calls'!AX4", "Asked about a facelift."),
+                    ("USER_ENTERED", "'Liine Calls'!AR4", "=int(H4)")], sent
+    assert calls[1][AT["type"]] == "General"                                      # the team's Type is never touched
+    sh = store.get_sync(brand)["counts"]["sheet"]
+    assert (sh["written"], sh["cells"], sh["formulas"], sh["typed"], sh["from"]) == (1, 2, 1, 1, "2026-11-01")
+    assert store.counts(brand)["calls"]["inSheet"] == 1
+    # The agent's own Type is not the team's: it does not count towards the agreement score
+    assert job.sync(brand, "t", True, sheets, client, writer=sheets) and Msgs.n == 2 and len(sheets.writes) == 2
+    assert store.agreement(brand)["n"] == 1
+    assert [r for r in store.export_rows(brand, "calls", {}) if r[0] == "c"]
+    # The team corrects the Type the agent wrote: from then on the call is theirs and the agent leaves it alone
+    calls[3][AT["type"]] = "Wrong"
+    calls[3][AT["transcript"]] = TRANSCRIPT + " Second call, edited."             # even when the transcript changes and it is read again
+    assert job.sync(brand, "t", True, sheets, client, writer=sheets) and Msgs.n == 3 and len(sheets.writes) == 2
+    assert calls[3][AT["type"]] == "Wrong" and store.get_sync(brand)["counts"]["sheet"]["typed"] == 2
+    # Switched off: nothing is written
+    job.set_sheet_write(brand, False)
+    assert job.settings(brand)["sheetWrite"] is False
     run = store.claim(brand, "t", 180)
     assert run and store.finish(brand, run, "done")
 
@@ -808,3 +878,124 @@ def test_the_lsa_route_waits_for_a_read_it_started_and_never_says_busy_in_a_cach
     monkeypatch.setattr(appmod2, "LIINE_LSA_WAIT_S", 0)
     busy = c.get("/p2/paid-marketing/api/liine/lsa?brand=marietta")
     assert busy.status_code == 409 and "still running" in busy.get_json()["error"]              # an error is never cached by the agent
+
+
+# ── writing the agent's work into the sheet (2026-12-01) ────────────────────────────────────────────────────────────
+
+def plan(rows, items):
+    """lc.plan_sheet_writes over rows given as {"id", "type", "summary", "date_1"} (formulas as the sheet would read them)."""
+    cols = {"call_id": [r.get("id", "") for r in rows], "lead_id": [r.get("lead", "") for r in rows]}
+    for name in ("type", "summary") + lc.FILL_DOWN:
+        cols[name] = [r.get(name, "") for r in rows]
+    return lc.plan_sheet_writes(lc.header("calls"), cols, items)
+
+
+def it(key, typ="Booked", summary="Booked a consult.", sheet_type=None, sheet_sum=None):
+    return {"key": key, "type": typ, "summary": summary, "sheetType": sheet_type, "sheetSum": sheet_sum}
+
+
+def test_the_agent_writes_only_where_the_team_has_not():
+    rows = [{"id": "a", "type": "Opportunity", "summary": "Team's pasted summary."},              # typed by hand: left alone
+            {"id": "b", "type": '=IF(AL3="", "Unknown",AL3)', "summary": "Team's pasted summary."},  # formula Type, team's summary
+            {"id": "c", "type": "", "summary": "#ERROR!"},                                       # empty Type, a summary error
+            {"id": "d", "type": "Booked", "summary": "Booked a consult."},                      # the agent's own, unchanged
+            {"id": "e", "type": "Booked", "summary": "Old agent text."}]                        # the agent's own, read again
+    p = plan(rows, [it("a"), it("b"), it("c"), it("d", sheet_type="Booked", sheet_sum=lc.text_hash("Booked a consult.")),
+                    it("e", "Call Back", "New text.", sheet_type="Booked", sheet_sum=lc.text_hash("Old agent text.")), it("gone")])
+    AU, AX = AT["type"], AT["summary"]
+    assert p["text"] == [(3, AU, "Booked"), (4, AU, "Booked"), (4, AX, "Booked a consult."), (6, AU, "Call Back"), (6, AX, "New text.")]
+    assert p["typed"] == 1 and p["missing"] == 1
+    assert {k: (t, h is not None) for k, t, h in p["marks"]} == {"b": ("Booked", False), "c": ("Booked", True), "d": ("Booked", True),
+                                                                   "e": ("Call Back", True)}
+    assert p["rowKey"] == {3: "b", 4: "c", 6: "e"}
+
+
+def test_rows_are_found_by_their_call_id_so_a_sorted_or_moved_sheet_is_written_in_the_right_place():
+    rows = [{"id": "z"}, {}, {"id": "a"}, {"id": "a"}, {"lead": "L9"}]                            # a repeated Call_Id, a lead-only row
+    p = plan(rows, [it("a#2"), it("lead:L9"), it("a")])
+    assert [(r, v) for r, c, v in p["text"] if c == AT["type"]] == [(5, "Booked"), (6, "Booked"), (4, "Booked")]
+
+
+def test_missing_formulas_are_filled_down_from_the_nearest_row_above_and_never_over_a_value():
+    rows = [{"id": "x", "date_1": "=int(H2)", "category": "=VLOOKUP(AU2,AZ:BA,2,0)", "month": '=TEXT(AR2,"MMM-YY")'},
+            {"id": "y"},
+            {"id": "z", "month": "Nov-26"}]
+    p = plan(rows, [it("z")])
+    assert sorted(p["formulas"]) == sorted([(4, AT["date_1"], "=int(H4)"), (4, AT["category"], "=VLOOKUP(AU4,AZ:BA,2,0)")])
+
+
+def test_filling_down_moves_relative_rows_only():
+    assert lc.shift_formula('=IF(AL7238="", "Unknown",AL7238)', 4) == '=IF(AL7242="", "Unknown",AL7242)'
+    assert lc.shift_formula("=ai(Prompt!$B$1,AW10)+$C2+D$3+'Tab 2'!E5", 1) == "=ai(Prompt!$B$1,AW11)+$C3+D$3+'Tab 2'!E6"
+    assert lc.shift_formula('=TEXT(AR2,"AB12")+LOG10(A1)', 2) == '=TEXT(AR4,"AB12")+LOG10(A3)'
+
+
+def test_a_sheet_not_shared_as_editor_says_so_and_nothing_is_remembered_as_written(monkeypatch):
+    head = lc.header("calls")
+    sheets = FakeSheets({"Liine Calls": [head, sheet_row("calls", liine(Call_Id="a"))]})
+
+    class Refused(FakeSheets):
+        def batchUpdate(self, spreadsheetId=None, body=None):
+            raise type("HttpError", (Exception,), {"resp": NS(status=403)})("The caller does not have permission")
+    marked = []
+    monkeypatch.setattr(store, "to_write", lambda brand, since: [it("a")])
+    monkeypatch.setattr(store, "mark_written", lambda brand, marks: marked.extend(marks))
+    monkeypatch.setattr(job, "settings", lambda b: {"writeFrom": "2026-11-01", "sheetWrite": True})
+    with pytest.raises(job.SheetError) as e:
+        job.write_back("pschr", "sid", "Liine Calls", sheets, Refused({}))
+    assert "Editor" in str(e.value) and job.SERVICE_ACCOUNT in str(e.value) and marked == []
+
+
+def test_a_brand_is_read_by_the_hourly_run_when_its_sheet_changed_or_it_is_due():
+    now = dt.datetime(2026, 12, 1, 12, tzinfo=dt.timezone.utc)
+    fresh = (now - dt.timedelta(hours=1)).isoformat()
+    st = {"status": "done", "readAt": fresh, "eval": {"sheetSeen": "2026-12-01T10:00:00Z"}, "counts": {}}
+    assert job.due(None, None, now) == "not read yet"
+    assert job.due(st, "2026-12-01T10:00:00Z", now) is None
+    assert job.due(st, "2026-12-01T11:30:00Z", now) == "the sheet changed"
+    assert job.due(dict(st, status="running"), "2026-12-01T11:30:00Z", now) is None
+    assert job.due(dict(st, status="stalled"), None, now) == "the last read stopped"
+    assert job.due(dict(st, readAt=(now - dt.timedelta(hours=7)).isoformat()), None, now) == "six hours since the last read"
+    waiting = dict(st, counts={"agent": {"toRead": 50, "read": 20, "failed": 0}})
+    assert job.due(waiting, None, now) == "calls still waiting for the agent"
+    assert job.due(dict(waiting, eval={"agentModel": ""}), None, now) is None                  # switched off: nothing to wait for
+
+
+def test_the_hourly_run_reads_due_brands_one_after_another_and_one_failure_stops_nothing(monkeypatch):
+    ran = []
+    monkeypatch.setattr(store, "get_sync", lambda brand, s=180: None if brand in ("pschr", "epstein") else {"status": "done", "readAt": dt.datetime.now(dt.timezone.utc).isoformat(), "eval": {}, "counts": {}})
+
+    def sync(brand, by="", **kw):
+        ran.append(brand)
+        if brand == "pschr":
+            raise RuntimeError("boom")
+    monkeypatch.setattr(job, "sync", sync)
+    out = job.scheduled(drive=NS(files=lambda: (_ for _ in ()).throw(RuntimeError("no drive"))))
+    assert ran == ["pschr", "epstein"] and out["pschr"].startswith("failed") and out["epstein"] == "not read yet" and out["garramone"] is None
+    assert "millard" not in out                                                                   # no sheet
+
+
+def test_sheet_writing_is_admin_only_and_the_hourly_run_needs_the_secret(monkeypatch):
+    monkeypatch.setattr(job, "start", lambda *a, **k: True)
+    calls = []
+    monkeypatch.setattr(job, "set_sheet_write", lambda *a: calls.append(a))
+    monkeypatch.setattr(job, "start_scheduled", lambda *a: calls.append("scheduled"))
+    path = "/p2/paid-marketing/api/liine/calls/sheet-write"
+    assert client_as(STAFF).post(path, json={"brand": "pschr", "on": True}).status_code == 403
+    assert client_as(ADMIN).post(path, json={"brand": "pschr", "on": "yes"}).status_code == 400
+    assert client_as(ADMIN).post(path, json={"brand": "pschr", "on": True, "from": "1 Nov"}).status_code == 400
+    assert client_as(ADMIN).post(path, data="brand=pschr").status_code == 415
+    assert client_as(ADMIN).post(path, json={"brand": "pschr", "on": True, "from": "2026-11-23"}).status_code == 200
+    assert calls == [("pschr", True, "2026-11-23")]
+    sched = "/p2/paid-marketing/api/liine/calls/scheduled"
+    monkeypatch.delenv("MONITOR_ALERT_SECRET", raising=False)
+    assert appmod.app.test_client().post(sched, headers={"X-Monitor-Secret": ""}).status_code == 403
+    monkeypatch.setenv("MONITOR_ALERT_SECRET", "s3cret")
+    assert appmod.app.test_client().post(sched, headers={"X-Monitor-Secret": "wrong"}).status_code == 403
+    assert appmod.app.test_client().post(sched, headers={"X-Monitor-Secret": "s3cret"}, json={}).status_code == 202
+    assert calls[-1] == "scheduled"
+
+
+def test_last_weeks_monday_is_where_writing_starts_by_default():
+    assert job.default_write_from(dt.date(2026, 12, 1)) == "2026-11-23"
+    assert job.default_write_from(dt.date(2026, 11, 30)) == "2026-11-23"

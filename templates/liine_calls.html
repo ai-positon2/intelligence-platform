@@ -14,8 +14,8 @@
     <div class="pm-hero-l">
       <span class="pm-eyebrow"><span class="d"></span>Paid Marketing · Leads</span>
       <h1 class="pm-title">Every Liine call, <span class="pm-grad">read and typed.</span></h1>
-      <p class="pm-sub">Each brand's Liine Calls and Liine Forms tabs as one table, with the sheet's own columns. Claude reads each call's
-        transcript, writes the summary and sets the Type, the way the team did by hand. Download it as Excel with the same columns.</p>
+      <p class="pm-sub">Each brand's Liine Calls and Liine Forms tabs as one table, with the sheet's own columns. Once the team pastes a call's
+        transcript, Claude reads it, writes the summary and sets the Type, and writes both back into the sheet. Download it as Excel with the same columns.</p>
     </div>
     <div class="ps-live" id="live" aria-live="polite"><span class="ps-live-dot"></span><span id="liveText">Loading…</span></div>
   </section>
@@ -44,7 +44,7 @@
   <div id="notice"></div>
 
   <div id="dash" hidden>
-    <section class="ps-kpis" id="kpis" style="--cols:5"></section>
+    <section class="ps-kpis" id="kpis" style="--cols:6"></section>
 
     <section class="pm-panel lc-admin" id="admin" hidden></section>
 
@@ -79,5 +79,5 @@
 </div>
 {% endblock %}
 {% block scripts %}
-<script src="{{ url_for('static', filename='js/liine_calls.js') }}?v=6"></script>
+<script src="{{ url_for('static', filename='js/liine_calls.js') }}?v=7"></script>
 {% endblock %}

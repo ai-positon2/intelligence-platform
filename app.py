@@ -4303,7 +4303,7 @@ def _pm_state_change_guard():
     """Every state-changing request a signed-in Position2 user sends under
     Paid Marketing Agents goes through _pm_refuse_cross_site. Two exceptions:
     the engine's seed push carries no session and has its own secret, and the
-    admin-only disconnect (and the Liine Call Log's two admin routes) run the
+    admin-only disconnect (and the Liine Call Log's three admin routes) run the
     check themselves AFTER admin_required, so a non-admin is told "forbidden",
     not "send JSON"."""
     if request.method not in ("POST", "PUT", "DELETE") or not (
@@ -4317,7 +4317,8 @@ def _pm_state_change_guard():
     return _pm_refuse_cross_site()
 
 
-_PM_ADMIN_CHECKS_ITSELF = {_PM_PREFIX + "/api/liine/calls/agent", _PM_PREFIX + "/api/liine/calls/eval"}
+_PM_ADMIN_CHECKS_ITSELF = {_PM_PREFIX + "/api/liine/calls/agent", _PM_PREFIX + "/api/liine/calls/eval",
+                           _PM_PREFIX + "/api/liine/calls/sheet-write"}
 
 
 def _pm_user_email():
@@ -5409,8 +5410,10 @@ def paid_liine_report():
 
 # Liine Call Log: every call, online booking and form fill of a brand's weekly Liine sheet as one table, with the formula
 # columns worked out and each call's transcript summarised and typed by Claude (tracker/liine_calls*.py). The transcripts are
-# patient calls: every route is behind the Position2 login, the model setting and the accuracy check are admin only, and nothing
-# is written to the sheet or to Liine.
+# patient calls: every route is behind the Position2 login, the model setting, the sheet-writing switch and the accuracy check are
+# admin only. Once the team pastes a transcript the rest is the agent's: it writes each call's Summary and Type back into the
+# brand's sheet (never over a cell the team typed), and an hourly run (.github/workflows/liine-call-log.yml) does it all with no
+# one on the page. Nothing is written to Liine.
 
 LIINE_CALLS_AUTO_SYNC_S = 6 * 3600
 LIINE_LSA_WAIT_S = 25
@@ -5484,7 +5487,9 @@ def paid_liine_calls_status():
         out["headers"] = {t: lc.Layout(t, heads.get(t)).header for t in lc.TABS}
         out.update({"sync": {k: v for k, v in (st or {}).items() if k not in ("prompt", "eval", "headers")}, "counts": store.counts(b["key"]),
                     "agreement": store.agreement(b["key"]), "facets": {t: store.facets(b["key"], t) for t in lc.TABS},
-                    "agentModel": ev.get("agentModel", ""), "promptFromSheet": bool((st or {}).get("prompt"))})
+                    "agentModel": job.model_for(b["key"], ev), "promptFromSheet": bool((st or {}).get("prompt")),
+                    "sheetWrite": {"on": ev.get("sheetWrite", True) is not False, "from": ev.get("writeFrom") or job.default_write_from(),
+                                   "last": ((st or {}).get("counts") or {}).get("sheet"), "serviceAccount": job.SERVICE_ACCOUNT}})
         if ev.get("status") == "running" and not job.eval_running(b["key"]):
             ev["status"] = "stalled"                       # the check stopped (a deploy): it can be started again
         if out["isAdmin"]:
@@ -5605,6 +5610,38 @@ def paid_liine_calls_agent():
     job.set_model(b["key"], model)
     started = job.start(b["key"], (_get_user() or {}).get("email", "")) if model else False
     return jsonify(agentModel=model, started=started)
+
+
+@app.route("/p2/paid-marketing/api/liine/calls/sheet-write", methods=["POST"])
+@admin_required
+def paid_liine_calls_sheet_write():
+    """Admin: whether the agent writes its Summary and Type into the brand's sheet, and from which call date. Starts a read."""
+    refused = _pm_refuse_cross_site()
+    if refused:
+        return refused
+    from tracker import liine_calls_job as job
+    body = request.get_json(silent=True) or {}
+    b, _tab, _f = _liine_calls_args(body)
+    since = str(body.get("from") or "").strip()
+    if not b or not b["sheet"] or not isinstance(body.get("on"), bool) or (since and not re.match(r"^\d{4}-\d{2}-\d{2}$", since)):
+        return jsonify(error="Choose a connected brand, on (true or false) and a from date as YYYY-MM-DD."), 400
+    job.set_sheet_write(b["key"], body["on"], since or None)
+    started = job.start(b["key"], (_get_user() or {}).get("email", "")) if body["on"] else False
+    return jsonify(on=body["on"], **{"from": since or None}, started=started)
+
+
+@app.route("/p2/paid-marketing/api/liine/calls/scheduled", methods=["POST"])
+def paid_liine_calls_scheduled():
+    """The hourly run: every connected brand whose sheet changed (or is due) is read, its new calls read by the agent and its
+    work written into the sheet. No session: the shared secret in X-Monitor-Secret (MONITOR_ALERT_SECRET); unset refuses all."""
+    import hmac
+    secret = os.environ.get("MONITOR_ALERT_SECRET", "")
+    given = request.headers.get("X-Monitor-Secret", "")
+    if not secret or not hmac.compare_digest(given.encode("utf-8"), secret.encode("utf-8")):
+        return jsonify(error="Forbidden."), 403
+    from tracker import liine_calls_job as job
+    job.start_scheduled()
+    return jsonify(started=True), 202
 
 
 @app.route("/p2/paid-marketing/api/liine/calls/eval", methods=["POST"])

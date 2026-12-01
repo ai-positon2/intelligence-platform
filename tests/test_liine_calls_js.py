@@ -59,7 +59,8 @@ const tick = () => new Promise(r => setImmediate(r));
 (async () => {
   for (let i = 0; i < 20; i++) await tick();
   const out = {live: el('#liveText').textContent, notice: el('#notice').innerHTML, table: el('#tableWrap').innerHTML,
-               dashHidden: el('#dash').hidden, brands: el('#brandSel').options.length, seen};
+               dashHidden: el('#dash').hidden, brands: el('#brandSel').options.length, seen,
+               kpis: el('#kpis').innerHTML, admin: el('#admin').innerHTML, adminHidden: el('#admin').hidden, how: el('#how').innerHTML};
   if (DATA.action === 'cols') { el('#fCols').value = 'key'; el('#fCols').dispatchEvent(new Event('change')); for (let i=0;i<5;i++) await tick(); out.keyTable = el('#tableWrap').innerHTML; }
   if (DATA.action === 'open') {
     const btn = {closest: s => s === '.lc-open' ? {getAttribute: () => DATA.openKey} : null};
@@ -178,3 +179,23 @@ def test_a_waiting_call_shows_the_sheets_summary_and_says_it_is_waiting():
     data["rows"][1]["cells"][lay.pos("summary")] = "Summary from the sheet."
     out = run({"search": "?brand=pschr", "routes": {"/calls/status": status({"calls": lay.header, "forms": lc.header("forms")}), "/calls/rows": data}})
     assert "Summary from the sheet." in out["table"] and "The sheet's summary." in out["table"] and "Waiting for the agent" in out["table"]
+
+
+def test_the_page_says_what_was_written_into_the_sheet_and_why_it_could_not_be():
+    lay = lc.Layout("calls")
+    st = status({"calls": lay.header, "forms": lc.header("forms")})
+    st["counts"]["calls"].update(inSheet=12, sheetAt="2026-12-01T09:00:00+00:00")
+    st.update(isAdmin=True, models=["claude-haiku-5-5"],
+              sheetWrite={"on": True, "from": "2026-11-23", "serviceAccount": "signal-tracker@x.iam.gserviceaccount.com",
+                          "last": {"error": "The agent cannot write into this sheet yet. Share it as Editor with signal-tracker@x."}})
+    out = run({"search": "?brand=pschr", "routes": {"/calls/status": st, "/calls/rows": rows_for(lay)}})
+    assert "Written to the sheet" in out["kpis"] and ">12<" in out["kpis"] and "Calls from 2026-11-23" in out["kpis"]
+    assert "could not write into the sheet" in out["notice"] and "Editor" in out["notice"]
+    assert out["adminHidden"] is False and 'id="swFrom" value="2026-11-23"' in out["admin"] and "signal-tracker@x" in out["admin"]
+    assert "never written over" in out["how"] and "Nothing is ever written to the sheet" not in out["how"]
+    st["sheetWrite"] = {"on": True, "from": "2026-11-23", "last": {"calls": 5, "written": 4, "formulas": 2, "typed": 1}}
+    out = run({"search": "?brand=pschr", "routes": {"/calls/status": st, "/calls/rows": rows_for(lay)}})
+    assert "could not write" not in out["notice"] and "4 calls written, 2 formulas filled, 1 left to the team" in out["admin"]
+    st["sheetWrite"] = {"on": False, "from": "2026-11-23", "last": {"error": "old"}}
+    out = run({"search": "?brand=pschr", "routes": {"/calls/status": st, "/calls/rows": rows_for(lay)}})
+    assert "switched off" in out["kpis"] and "could not write" not in out["notice"]

@@ -1,0 +1,38 @@
+name: Liine Call Log
+
+# Every hour, starts the Liine Call Log's scheduled run on the platform: each connected brand whose weekly sheet changed since the
+# last read (or that is due) is read again, the calls with a newly pasted transcript are read by the agent (summary and Type), and
+# the agent writes its Summary and Type back into the sheet. The run happens on the platform; this only calls its secret-guarded
+# address, which answers at once and runs in the background. A brand whose sheet has not changed is not read.
+#
+# Uses the same secret as the Paid Marketing monitors: MONITOR_ALERT_SECRET (GitHub Actions secret, equal to the Railway variable).
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 * * * *'   # every hour at :17 (GitHub may start it a few minutes late)
+
+permissions:
+  contents: read
+
+concurrency:
+  group: liine-call-log
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Start the Liine Call Log run
+        env:
+          BASE_URL: ${{ vars.PLATFORM_BASE_URL || 'https://intelligence.position2.com' }}
+          SECRET: ${{ secrets.MONITOR_ALERT_SECRET }}
+        run: |
+          if [ -z "$SECRET" ]; then
+            echo "::error::The MONITOR_ALERT_SECRET secret is not set on this repository."
+            exit 1
+          fi
+          curl --fail-with-body --silent --show-error --max-time 60 --retry 3 --retry-delay 20 --retry-all-errors \
+            -X POST "${BASE_URL%/}/p2/paid-marketing/api/liine/calls/scheduled" \
+            -H "X-Monitor-Secret: $SECRET" -H "Content-Type: application/json" -d '{}'
+          echo

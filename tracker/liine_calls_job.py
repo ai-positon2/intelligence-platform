@@ -7,6 +7,12 @@
                    transcript and outcome have not changed
                 3. if the agent is on for the brand, read every call with a transcript it has not read yet, newest first: a 3 to
                    4 line summary and the Type, several calls at a time
+                4. write its work into the brand's sheet (write_back): the Summary and Type of each call it read on or after the
+                   brand's "write from" day, and the sheet's own formulas on a row that has none yet; never a cell the team typed
+
+  scheduled()   what runs every hour with no one on the page (.github/workflows/liine-call-log.yml): each connected brand is
+                read again when its sheet changed since the last read (Drive's modifiedTime), when a read stopped or calls are
+                still waiting, or every six hours; brands one after another
 
 One job per brand at a time, across workers. The job owns the brand by a run id (liine_calls_store.claim) and beats every 20
 seconds; a job whose heartbeat goes quiet for STALE_S is taken over by the next one, and the old one stops at its next beat
@@ -19,7 +25,8 @@ three times is left alone; a job stops at MAX_USD_PER_RUN; switching the agent O
   evaluate(brand, models, n)   reads n calls the team typed by hand with each model, saves nothing but the score: how often
                                the model's Type matches the team's, what it cost, and where they differ
 
-Nothing is written to the sheet or to Liine.
+The sheet is written only in step 4, with a Sheets scope of its own (the reads stay read only), and only once the sheet is
+shared with the service account as Editor; until then step 4 says so and the rest runs as before. Nothing is written to Liine.
 """
 from __future__ import annotations
 
@@ -46,6 +53,9 @@ MAX_TOKENS = 1200
 GIVE_UP_AFTER = 25                                    # failures in a row before the job stops (the API is down or out of credit)
 EVAL_STALE_S = 20 * 60
 SERVICE_ACCOUNT = "signal-tracker@signal-tracker-496308.iam.gserviceaccount.com"
+DEFAULT_MODEL = "claude-haiku-5-5"                    # a brand no admin has set reads its calls with this (an admin can pick Off)
+WRITES_PER_REQUEST = 200                              # cells per batchUpdate
+AUTO_SYNC_S = 6 * 3600
 
 
 class SheetError(Exception):
@@ -227,13 +237,16 @@ def build_rows(brand, tab, head_row, raw_rows, lookup_table, prompt, ai_map, typ
             "transcript": transcript, "in_hash": ih, "cells": stored, "tpos": tpos, "d": d,
             "ts": "%s %s" % (d.isoformat() if d else "", lc.sort_time(cells[lc.C_TIME])), "month": info["month"],
             "type": info["type"], "category": info["category"], "itype": cells[lc.C_ITYPE],
-            "team_type": lc.team_value(lay.sheet_team, team, "type").strip(), "team_typed": bool(hand),
+            "team_type": lc.team_value(lay.sheet_team, team, "type").strip(),
+            # a Type the agent wrote itself is not the team's (it would count as agreeing with itself)
+            "team_typed": bool(hand) and not (prev.get("sheetType") and lc.team_value(lay.sheet_team, team, "type").strip() == prev["sheetType"]),
             "search": search_text(cells, info["summary"]),
             "ai_hash": prev.get("hash") if ai else None, "summary": prev.get("summary") if ai else None,
             "ai_type": prev.get("type") if ai else None, "ai_model": prev.get("model") if ai else None,
             "ai_at": prev.get("at") if ai else None,
             "fail_hash": ih if failed else None, "ai_attempts": prev.get("attempts", 0) if failed else 0,
             "ai_error": prev.get("error") if failed else None,
+            "sheet_type": prev.get("sheetType"), "sheet_sum": prev.get("sheetSum"), "sheet_at": prev.get("sheetAt"),
         })
     return out, lay
 
@@ -345,9 +358,152 @@ def summarise(brand, prompt, lookups, model, usage, client=None, lay=None, run=N
     return state["done"], state["failed"], total, state["stop"]
 
 
+# ── writing into the sheet ─────────────────────────────────────────────────────────────────────────────────────────────
+
+def _writer():
+    """A Sheets client that may write (the reads keep their read-only one)."""
+    import json as _json
+    from google.oauth2 import service_account
+    from googleapiclient.discovery import build
+    raw = os.environ.get("GOOGLE_SA_JSON", "")
+    if not raw:
+        raise SheetError("GOOGLE_SA_JSON is not set on this server.")
+    creds = service_account.Credentials.from_service_account_info(_json.loads(raw), scopes=["https://www.googleapis.com/auth/spreadsheets"])
+    return build("sheets", "v4", credentials=creds, cache_discovery=False, static_discovery=True)
+
+
+def _drive():
+    from . import paid_liine
+    try:
+        return paid_liine._services()[0]
+    except paid_liine.LiineError:
+        return None
+
+
+def sheet_modified(drive, sid):
+    """When the sheet last changed (Drive's modifiedTime, an ISO string), or None when it cannot be told."""
+    if drive is None:
+        return None
+    try:
+        return drive.files().get(fileId=sid, fields="modifiedTime", supportsAllDrives=True).execute().get("modifiedTime")
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def settings(brand_key):
+    """The brand's agent settings: {"agentModel", "sheetWrite", "writeFrom", "sheetSeen"} (kept with the model check's result)."""
+    ev = (store.get_sync(brand_key) or {}).get("eval") or {}
+    return {"agentModel": model_for(brand_key, ev), "sheetWrite": ev.get("sheetWrite", True) is not False,
+            "writeFrom": ev.get("writeFrom") or "", "sheetSeen": ev.get("sheetSeen") or ""}
+
+
+def set_sheet_write(brand_key, on, write_from=None):
+    fields = {"sheetWrite": bool(on)}
+    if write_from:
+        fields["writeFrom"] = write_from
+    store.update_eval(brand_key, **fields)
+
+
+def default_write_from(today=None):
+    """The Monday of last week: the calls whose transcripts the team is pasting now. Earlier weeks are the team's finished work."""
+    import datetime as dt
+    today = today or dt.datetime.utcnow().date()
+    return (lc.week_start(today) - dt.timedelta(days=7)).isoformat()
+
+
+def read_col(sheets, sid, title, col, n, formulas=False):
+    """One column of a tab's data rows (row 2 to n + 1) as strings, as formulas when asked."""
+    if col is None or n <= 0:
+        return []
+    c = lc.letter(col)
+    kw = {"valueRenderOption": "FORMULA"} if formulas else {}
+    try:
+        got = sheets.spreadsheets().values().get(spreadsheetId=sid, range="%s!%s2:%s%d" % (_q(title), c, c, n + 1), **kw).execute()
+    except Exception as e:  # noqa: BLE001
+        raise SheetError("Could not read column %s of %s: %s" % (c, title, _why(e)))
+    vals = got.get("values", [])
+    return [str(vals[i][0]) if i < len(vals) and vals[i] else "" for i in range(n)]
+
+
+def write_back(brand_key, sid, title="Liine Calls", sheets=None, writer=None, alive=None):
+    """Write the agent's Summary and Type (and any missing formulas) into the brand's calls tab. Reads the columns it needs just
+    before writing, so a row that moved or a cell the team typed meanwhile is respected. Returns what it did."""
+    import datetime as dt
+    sheets = sheets or _sheets()
+    st = settings(brand_key)
+    since = st["writeFrom"]
+    if not since:
+        since = default_write_from()
+        store.update_eval(brand_key, writeFrom=since)
+    props = sheet_tabs(sheets, sid).get(title)
+    if props is None:
+        return {"from": since, "written": 0, "note": "The sheet has no %s tab." % title}
+    n = max(0, int(props.get("gridProperties", {}).get("rowCount", 0)) - 1)
+    last = lc.letter(max(int(props.get("gridProperties", {}).get("columnCount", 0)), 60) - 1)
+    try:
+        head_row = (sheets.spreadsheets().values().get(spreadsheetId=sid, range="%s!A1:%s1" % (_q(title), last)).execute()
+                    .get("values") or [[]])[0]
+    except Exception as e:  # noqa: BLE001
+        raise SheetError("Could not read the header row of %s: %s" % (title, _why(e)))
+    head = lc.SheetHead(head_row)
+
+    def team_col(name):
+        j = head.team_index(name)
+        return None if j is None else head.end + 1 + j
+
+    if team_col("type") is None:
+        return {"from": since, "written": 0, "note": "%s has no Type column to write into." % title}
+    cols = {"call_id": read_col(sheets, sid, title, head.liine.get("call_id"), n),
+            "lead_id": read_col(sheets, sid, title, head.liine.get("lead_id"), n)}
+    for name in ("type", "summary") + lc.FILL_DOWN:
+        cols[name] = read_col(sheets, sid, title, team_col(name), n, formulas=True)
+        if alive:
+            alive("writing to the sheet")
+    items = store.to_write(brand_key, dt.date.fromisoformat(since))
+    plan = lc.plan_sheet_writes(head_row, cols, items)
+    writer = writer or _writer()
+    before = {it["key"]: (it.get("sheetType"), it.get("sheetSum")) for it in items}
+    marks = {k: (t, h) for k, t, h in plan["marks"]}
+    key_of_row = plan["rowKey"]
+    done = {"text": 0, "formulas": 0}
+
+    def send(cells, option):
+        for i in range(0, len(cells), WRITES_PER_REQUEST):
+            chunk = cells[i:i + WRITES_PER_REQUEST]
+            data = [{"range": "%s!%s%d" % (_q(title), lc.letter(c), row), "values": [[v]]} for row, c, v in chunk]
+            try:
+                writer.spreadsheets().values().batchUpdate(spreadsheetId=sid, body={"valueInputOption": option, "data": data}).execute()
+            except Exception as e:  # noqa: BLE001
+                status = getattr(getattr(e, "resp", None), "status", None)
+                if status == 403:
+                    raise SheetError("The agent cannot write into this sheet yet. Share it as Editor with %s (the owner, or anyone "
+                                     "who can share it, can do this). The summaries and Types are on this page meanwhile. (%s)"
+                                     % (SERVICE_ACCOUNT, _why(e)))
+                raise SheetError("Could not write into %s: %s" % (title, _why(e)))
+            if alive:
+                alive("writing to the sheet")
+            yield chunk
+
+    # Text first (RAW: a summary is never read as a formula). After every request the calls it touched are remembered as the
+    # agent's, so a write that stops half way never leaves an agent's Type looking like one the team typed. (A call's Type is
+    # sent before its Summary, so a remembered summary that did not get there is still a formula and is written next time.)
+    unchanged = [(k, t, h) for k, (t, h) in marks.items() if before.get(k) != (t, h) and k not in set(key_of_row.values())]
+    store.mark_written(brand_key, unchanged)
+    in_sheet = 0
+    for chunk in send(plan["text"], "RAW"):
+        done["text"] += len(chunk)
+        keys = {key_of_row[row] for row, _c, _v in chunk}
+        store.mark_written(brand_key, [(k,) + marks[k] for k in keys])
+        in_sheet += len(keys)
+    for chunk in send(plan["formulas"], "USER_ENTERED"):
+        done["formulas"] += len(chunk)
+    return {"from": since, "calls": len(items), "written": in_sheet, "cells": done["text"], "formulas": done["formulas"],
+            "typed": plan["typed"], "missing": plan["missing"]}
+
+
 # ── the job ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-def sync(brand_key, by="", summarise_calls=True, sheets=None, client=None, run=None):
+def sync(brand_key, by="", summarise_calls=True, sheets=None, client=None, run=None, writer=None, drive=None):
     """Run one job now (in the calling thread), as `run` when the caller already claimed the brand. False when a job for the
     brand is already running."""
     b = lc.brand(brand_key)
@@ -364,6 +520,8 @@ def sync(brand_key, by="", summarise_calls=True, sheets=None, client=None, run=N
 
     try:
         sheets = sheets or _sheets()
+        drive = _drive() if drive is None else drive
+        seen = sheet_modified(drive, b["sheet"])         # before the read: a change made while it reads is caught next time
         before = store.get_sync(brand_key) or {}
         tabs = sheet_tabs(sheets, b["sheet"])
         prompt = read_prompt(sheets, b["sheet"]) if "Prompt" in tabs else ""
@@ -405,6 +563,16 @@ def sync(brand_key, by="", summarise_calls=True, sheets=None, client=None, run=N
         if summarise_calls and model and lay_calls is not None:
             done, failed, total, stop = summarise(brand_key, prompt, look_calls, model, usage, client, lay_calls, run)
             counts["agent"] = {"toRead": total, "read": done, "failed": failed, "model": model}
+        if summarise_calls and lay_calls is not None and settings(brand_key)["sheetWrite"]:
+            alive("writing to the sheet")
+            try:
+                counts["sheet"] = write_back(brand_key, b["sheet"], lc.TABS["calls"], sheets, writer, alive)
+                if counts["sheet"].get("cells") or counts["sheet"].get("formulas"):
+                    seen = sheet_modified(drive, b["sheet"]) or seen    # its own writes are not a change to read again for
+            except SheetError as e:
+                counts["sheet"] = {"error": str(e)}
+        if seen:
+            store.update_eval(brand_key, sheetSeen=seen)
         quiet = stop and stop.startswith("The agent's model was changed")    # someone switched it: not a failure
         store.finish(brand_key, run, "failed" if stop and not quiet else "done", stop, counts, usage.snapshot())
         return True
@@ -431,14 +599,73 @@ def start(brand_key, by="", summarise_calls=True):
     return True
 
 
-def model_for(brand_key):
-    """The model the agent reads a brand's calls with, or "" when the agent is off for it (rows are still read and shown)."""
-    st = store.get_sync(brand_key) or {}
-    return ((st.get("eval") or {}).get("agentModel") or "").strip()
+def model_for(brand_key, ev=None):
+    """The model the agent reads a brand's calls with, or "" when an admin switched it off for the brand (rows are still read and
+    shown). A brand no admin has set uses DEFAULT_MODEL: once the team pastes a transcript, the rest is the agent's."""
+    if ev is None:
+        ev = (store.get_sync(brand_key) or {}).get("eval") or {}
+    if "agentModel" not in ev:
+        return DEFAULT_MODEL
+    return (ev.get("agentModel") or "").strip()
 
 
 def set_model(brand_key, model):
     store.update_eval(brand_key, agentModel=model if model in MODELS else "")
+
+
+# ── the hourly run ────────────────────────────────────────────────────────────────────────────────────────────────────
+
+_SCHEDULED = threading.Lock()
+
+
+def due(st, modified, now=None):
+    """Why a brand's sheet should be read now, or None. `st` is its saved state (store.get_sync), `modified` the sheet's Drive
+    modifiedTime (None when it cannot be told)."""
+    import datetime as dt
+    if not st or not st.get("readAt"):
+        return "not read yet"
+    if st.get("status") == "running":
+        return None
+    if st.get("status") == "stalled":
+        return "the last read stopped"
+    ev = st.get("eval") or {}
+    if modified and modified != ev.get("sheetSeen"):
+        return "the sheet changed"
+    now = now or dt.datetime.now(dt.timezone.utc)
+    if (now - dt.datetime.fromisoformat(st["readAt"])).total_seconds() > AUTO_SYNC_S:
+        return "six hours since the last read"
+    agent = (st.get("counts") or {}).get("agent") or {}
+    if model_for("", ev) and agent and agent.get("toRead", 0) > agent.get("read", 0) + agent.get("failed", 0):
+        return "calls still waiting for the agent"
+    return None
+
+
+def scheduled(by="schedule", drive=None):
+    """Read every connected brand whose sheet is due, one after another (in the calling thread). Returns {brand: why or None}.
+    Two never run at once in one worker; the per-brand claim keeps two workers apart."""
+    if not _SCHEDULED.acquire(blocking=False):
+        return {"skipped": "a scheduled run is already going"}
+    out = {}
+    try:
+        drive = _drive() if drive is None else drive
+        for b in lc.BRANDS:
+            if not b.get("sheet"):
+                continue
+            try:
+                why = due(store.get_sync(b["key"], STALE_S), sheet_modified(drive, b["sheet"]))
+                out[b["key"]] = why
+                if why:
+                    sync(b["key"], by, drive=drive)
+            except Exception as e:  # noqa: BLE001  (one brand failing never stops the others)
+                log.exception("liine calls: scheduled read of %s failed", b["key"])
+                out[b["key"]] = "failed: %s" % str(e)[:160]
+    finally:
+        _SCHEDULED.release()
+    return out
+
+
+def start_scheduled(by="schedule"):
+    threading.Thread(target=scheduled, args=(by,), name="liine-calls-scheduled", daemon=True).start()
 
 
 # ── checking a model against the team ──────────────────────────────────────────────────────────────────────────────────

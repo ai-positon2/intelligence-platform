@@ -49,6 +49,9 @@ ALTER TABLE pm_liine_calls ADD COLUMN IF NOT EXISTS tpos INTEGER NOT NULL DEFAUL
 ALTER TABLE pm_liine_calls ADD COLUMN IF NOT EXISTS ai_attempts INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE pm_liine_calls ADD COLUMN IF NOT EXISTS fail_hash TEXT;
 ALTER TABLE pm_liine_calls ADD COLUMN IF NOT EXISTS team_typed BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE pm_liine_calls ADD COLUMN IF NOT EXISTS sheet_type TEXT;
+ALTER TABLE pm_liine_calls ADD COLUMN IF NOT EXISTS sheet_sum TEXT;
+ALTER TABLE pm_liine_calls ADD COLUMN IF NOT EXISTS sheet_at TIMESTAMPTZ;
 CREATE INDEX IF NOT EXISTS pm_liine_calls_list ON pm_liine_calls (brand, tab, d DESC, ts DESC);
 CREATE INDEX IF NOT EXISTS pm_liine_calls_pos ON pm_liine_calls (brand, tab, pos);
 CREATE TABLE IF NOT EXISTS pm_liine_call_sync (
@@ -202,17 +205,19 @@ MAX_ATTEMPTS = 3            # a call the model failed on this many times is left
 
 
 def ai_of(brand, tab):
-    """{row_key: {"hash", "summary", "type", "model", "at", "failHash", "attempts"}} for every row the agent has read or tried."""
+    """{row_key: {"hash", "summary", "type", "model", "at", "failHash", "attempts", "sheetType", "sheetSum", "sheetAt"}} for every
+    row the agent has read, tried, or written into the sheet (sheetType / sheetSum: the Type and the summary's hash it wrote)."""
     with _tx() as cur:
-        cur.execute("SELECT row_key, ai_hash, summary, ai_type, ai_model, ai_at, fail_hash, ai_attempts, ai_error FROM pm_liine_calls"
-                    " WHERE brand=%s AND tab=%s AND (ai_hash IS NOT NULL OR ai_attempts > 0)", (brand, tab))
+        cur.execute("SELECT row_key, ai_hash, summary, ai_type, ai_model, ai_at, fail_hash, ai_attempts, ai_error, sheet_type, sheet_sum,"
+                    " sheet_at FROM pm_liine_calls WHERE brand=%s AND tab=%s AND (ai_hash IS NOT NULL OR ai_attempts > 0"
+                    " OR sheet_type IS NOT NULL OR sheet_sum IS NOT NULL)", (brand, tab))
         return {r[0]: {"hash": r[1], "summary": r[2], "type": r[3], "model": r[4], "at": r[5], "failHash": r[6], "attempts": r[7],
-                       "error": r[8]} for r in cur.fetchall()}
+                       "error": r[8], "sheetType": r[9], "sheetSum": r[10], "sheetAt": r[11]} for r in cur.fetchall()}
 
 
 ROW_COLS = ("brand", "tab", "row_key", "pos", "src", "transcript", "in_hash", "cells", "tpos", "d", "ts", "month", "type",
             "category", "itype", "team_type", "team_typed", "search", "ai_hash", "summary", "ai_type", "ai_model", "ai_at",
-            "fail_hash", "ai_attempts", "ai_error")
+            "fail_hash", "ai_attempts", "ai_error", "sheet_type", "sheet_sum", "sheet_at")
 
 
 def replace_rows(brand, tab, rows, run, team_head=None, lookup=None):
@@ -280,6 +285,25 @@ def save_ai_error(brand, row_key, error, in_hash=None):
                     (str(error)[:400], in_hash, in_hash, brand, row_key))
 
 
+def to_write(brand, since):
+    """The calls on or after `since` (a date) whose current transcript the agent has read: what it may write into the sheet."""
+    with _tx() as cur:
+        cur.execute("SELECT row_key, ai_type, summary, sheet_type, sheet_sum FROM pm_liine_calls WHERE brand=%s AND tab='calls'"
+                    " AND transcript<>'' AND ai_hash=in_hash AND summary IS NOT NULL AND d >= %s ORDER BY pos", (brand, since))
+        return [{"key": r[0], "type": r[1], "summary": r[2], "sheetType": r[3], "sheetSum": r[4]} for r in cur.fetchall()]
+
+
+def mark_written(brand, marks):
+    """Remember what the agent now has in the sheet for each call: [(row_key, Type or None, summary hash or None)]."""
+    if not marks:
+        return
+    from psycopg2.extras import execute_values
+    with _tx() as cur:
+        execute_values(cur, "UPDATE pm_liine_calls c SET sheet_type=COALESCE(v.t, c.sheet_type), sheet_sum=COALESCE(v.s, c.sheet_sum),"
+                            " sheet_at=now() FROM (VALUES %s) AS v(b, k, t, s) WHERE c.brand=v.b AND c.tab='calls' AND c.row_key=v.k",
+                       [(brand, k, t, h) for k, t, h in marks], template="(%s, %s, %s::text, %s::text)", page_size=500)
+
+
 def counts(brand):
     """Per tab: rows, calls with a transcript, read by the agent, waiting, given up on, the newest date."""
     with _tx() as cur:
@@ -288,11 +312,12 @@ def counts(brand):
             " count(*) FILTER (WHERE transcript<>'' AND ai_hash=in_hash),"
             " count(*) FILTER (WHERE " + PENDING + " AND ai_attempts < %s),"
             " count(*) FILTER (WHERE " + GAVE_UP + "),"
-            " max(d) FROM pm_liine_calls WHERE brand=%s GROUP BY tab", (MAX_ATTEMPTS, brand))
+            " max(d), count(*) FILTER (WHERE sheet_type IS NOT NULL), max(sheet_at)"
+            " FROM pm_liine_calls WHERE brand=%s GROUP BY tab", (MAX_ATTEMPTS, brand))
         out = {}
         for r in cur.fetchall():
             out[r[0]] = {"rows": r[1], "withTranscript": r[2], "summarised": r[3], "waiting": r[4], "failed": r[5],
-                         "newest": r[6].isoformat() if r[6] else None}
+                         "newest": r[6].isoformat() if r[6] else None, "inSheet": r[7], "sheetAt": _iso(r[8])}
         return out
 
 

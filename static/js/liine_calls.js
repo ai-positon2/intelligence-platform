@@ -100,11 +100,13 @@ function drawStatus(){
   var st=S.st, s=st.sync||{}, c=st.counts||{}, calls=c.calls||{}, forms=c.forms||{}, ag=st.agreement||{};
   var running=s.status==="running", sc=s.counts||{}, agent=(sc.agent||{});
   if(running){
-    var ph=s.phase==="summarising"?"Agent reading calls: "+n(sc.read)+" of "+n(sc.toRead):(/^reading ./.test(s.phase||"")?s.phase.replace(/^reading /,"Reading the sheet: "):"Reading the sheet");
+    var ph=s.phase==="summarising"?"Agent reading calls: "+n(sc.read)+" of "+n(sc.toRead):(s.phase==="writing to the sheet"?"Writing into the sheet":(/^reading ./.test(s.phase||"")?s.phase.replace(/^reading /,"Reading the sheet: "):"Reading the sheet"));
     live(ph+"…",true);
   } else if(s.status==="failed"){ live("Last read failed "+when(s.finishedAt)); }
   else live("Sheet read "+when(s.readAt));
   var err=s.status==="failed"&&s.error?'<b>The last read did not finish.</b> '+esc(s.error):"";
+  var sw=st.sheetWrite||{}, last=sw.last||{};
+  if(!running&&sw.on&&last.error) err+=(err?"<br>":"")+"<b>The agent could not write into the sheet.</b> "+esc(last.error);
   if(!st.agentModel&&calls.withTranscript) err+=(err?"<br>":"")+"The agent is not switched on for this brand yet, so calls show the sheet's own Type and no new summary."+(st.isAdmin?" Choose a model below to switch it on.":" An admin can switch it on.");
   notice(err, s.status==="failed"?"bad":"");
   $("#syncBtn").disabled=running;
@@ -114,7 +116,8 @@ function drawStatus(){
     kp("Form fills",n(forms.rows),"Newest "+esc(forms.newest||"–"),"#38bdf8")+
     kp("Calls with a transcript",n(calls.withTranscript),pct(calls.withTranscript,calls.rows)+" of calls and bookings","#a78bfa")+
     kp("Read by the agent",n(calls.summarised),(calls.waiting?n(calls.waiting)+" waiting":"None waiting")+(calls.failed?", "+n(calls.failed)+" it could not read":""),"#34d399")+
-    kp("Type agrees with the team",ag.n?pct(ag.same,ag.n):"–",ag.n?n(ag.same)+" of "+n(ag.n)+" calls the team typed by hand":"Shown once the agent has read calls the team typed by hand","#f59e0b");
+    kp("Type agrees with the team",ag.n?pct(ag.same,ag.n):"–",ag.n?n(ag.same)+" of "+n(ag.n)+" calls the team typed by hand":"Shown once the agent has read calls the team typed by hand","#f59e0b")+
+    kp("Written to the sheet",n(calls.inSheet||0),sw.on===false?"Writing to the sheet is switched off":"Calls from "+esc(sw.from||"–")+(calls.sheetAt?", last "+esc(when(calls.sheetAt)):""),"#f472b6");
   void agent;
 }
 
@@ -139,7 +142,7 @@ function drawAdmin(){
   var st=S.st, box=$("#admin");
   if(!st.isAdmin){ box.hidden=true; return; }
   box.hidden=false;
-  var ev=st.eval||{}, res=ev.results||{};
+  var ev=st.eval||{}, res=ev.results||{}, sw=st.sheetWrite||{}, last=sw.last||{};
   var models=st.models||[];
   var rows=Object.keys(res).map(function(m){
     var r=res[m], u=r.usage||{};
@@ -154,12 +157,22 @@ function drawAdmin(){
     models.map(function(m){return '<option value="'+esc(m)+'">'+esc(m)+'</option>';}).join("")+'</select></label>'+
     '<label><span>Calls</span><select class="ps-sel" id="evalN"><option>30</option><option selected>60</option><option>100</option></select></label>'+
     '<button type="button" class="pm-btn-ghost" id="evalBtn"'+(ev.status==="running"?" disabled":"")+'>'+(ev.status==="running"?"Checking…":"Check against the team's Type")+'</button></div>'+
+    '<div class="lc-admin-row"><label><span>Write into the sheet</span><select class="ps-sel" id="swOn"><option value="1"'+(sw.on!==false?" selected":"")+'>On</option><option value="0"'+(sw.on===false?" selected":"")+'>Off</option></select></label>'+
+    '<label><span>For calls from</span><input type="date" class="ps-sel" id="swFrom" value="'+esc(sw.from||"")+'"></label><button type="button" class="pm-btn-ghost" id="swSave">Save</button></div>'+
+    '<p class="ps-hint">The agent writes each call\'s Summary and Type into the sheet (Category follows by the sheet\'s own VLOOKUP) and fills down the sheet\'s formulas on a new row. '+
+    'It never writes over a Type or a summary the team typed: a call the team typed is theirs. Needs the sheet shared as <b>Editor</b> with '+esc(sw.serviceAccount||"the platform\'s service account")+'.'+
+    (last.error?'':(last.calls!=null?' Last write: '+n(last.written)+' calls written, '+n(last.formulas)+' formulas filled, '+n(last.typed)+' left to the team.':''))+'</p>'+
     (ev.status==="failed"||ev.status==="stalled"?'<p class="ps-hint lc-err">The last check did not finish'+(ev.error?": "+esc(ev.error):"")+'.</p>':"")+
     (rows?'<div class="ps-tscroll"><table class="ps-table sa-table lc-evt"><thead><tr><th>Model</th><th class="num">Same Type as the team</th><th class="num">Calls</th><th class="num">Per call</th><th class="num">This check</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
       '<p class="ps-hint">'+(ev.status==="running"?"Running…":"Checked "+when(ev.finishedAt))+'. The same random calls for every model, compared with the Type the team set in the sheet. Nothing is saved but this score.</p>':"");
   $("#agentSave").onclick=function(){
     var m=$("#agentSel").value, btn=this; btn.disabled=true;
     getJSON(API+"/agent",{method:"POST",body:JSON.stringify({brand:S.brand,model:m})}).then(function(){ loadStatus(false); })
+      .catch(function(e){ notice(esc(e.message),"bad"); }).then(function(){btn.disabled=false;});
+  };
+  $("#swSave").onclick=function(){
+    var btn=this; btn.disabled=true;
+    getJSON(API+"/sheet-write",{method:"POST",body:JSON.stringify({brand:S.brand,on:$("#swOn").value==="1",from:$("#swFrom").value})}).then(function(){ loadStatus(false); })
       .catch(function(e){ notice(esc(e.message),"bad"); }).then(function(){btn.disabled=false;});
   };
   $("#evalBtn").onclick=function(){
@@ -182,7 +195,9 @@ function drawHow(){
       'A call with no transcript keeps the sheet\'s Type (or Liine\'s outcome, Unknown when there is none). A call is read again only when its transcript or outcome changes.</p>':
       '<p>Form fills have no transcript. <b>Type</b> is Liine\'s outcome (Unknown when there is none) unless the team typed another one in the sheet; '+
       '<b>Vlookup</b> is the lead\'s email when it is in the sheet\'s Email list, #N/A otherwise.</p>')+
-    '<p>The sheet is read again every six hours when someone opens this page, or now with <b>Read the sheet again</b>. Nothing is ever written to the sheet or to Liine. '+
+    '<p>Once the team pastes a transcript, the rest is the agent\'s: every hour it reads each brand\'s sheet again if it changed, reads the new calls and '+
+    'writes their <b>Summary</b> and <b>Type</b> back into the sheet (Category follows from the sheet\'s own formula, and a new row gets the sheet\'s formulas filled down). '+
+    'A Type or summary the team typed is never written over, and a call the team re-types becomes theirs. <b>Read the sheet again</b> does it now. Nothing is written to Liine. '+
     'The Excel file has every column A to BA with the sheet\'s headers, the lookup table in AZ:BA, and the full transcript.</p>'+
     (lk.length?'<div class="lc-lk">'+lk.map(function(p){return '<span><b>'+esc(p[0])+'</b> → '+esc(p[1])+'</span>';}).join("")+'</div>':"");
 }
