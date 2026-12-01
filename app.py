@@ -5413,6 +5413,7 @@ def paid_liine_report():
 # is written to the sheet or to Liine.
 
 LIINE_CALLS_AUTO_SYNC_S = 6 * 3600
+LIINE_LSA_WAIT_S = 25
 LIINE_CALLS_FILTERS = ("month", "type", "category", "itype", "q", "state", "from", "to")
 
 
@@ -5517,11 +5518,19 @@ def paid_liine_lsa():
         out["note"] = "This brand's weekly sheet is not connected yet, so its Local Services leads cannot be read."
         return jsonify(out)
     try:
+        from tracker import liine_calls_job as job
         st = _liine_calls_autosync(b, (_get_user() or {}).get("email", "").lower()) or {}
+        # A read just started (or is running): the leads are read in its first seconds, and a sheet that cannot be opened fails
+        # at once, so wait for one or the other rather than answer "not yet" (the Master Agent keeps a read's answer for minutes).
+        waited = time.monotonic()
+        while st.get("status") == "running" and not st.get("lsaReadAt") and time.monotonic() - waited < LIINE_LSA_WAIT_S:
+            time.sleep(1.5)
+            st = store.get_sync(b["key"], job.STALE_S) or {}
         out.update({"readAt": st.get("lsaReadAt"), "sync": {"status": st.get("status"), "error": st.get("error")}})
         if not st.get("lsaReadAt"):
-            out["note"] = ("The Local Services leads have not been read from the sheet yet" + (": " + st["error"] if st.get("error") else
-                           " (a read is running; ask again in a minute).") )
+            if st.get("status") == "running":
+                return jsonify(error="A read of this practice's sheet is still running. Try again in a minute."), 409
+            out["note"] = "The Local Services leads could not be read from the practice's sheet" + (": " + st["error"] if st.get("error") else ".")
             return jsonify(out)
         out.update(store.lsa_summary(b["key"], rng["start"], rng["end"]))
     except store.StoreUnavailable as e:

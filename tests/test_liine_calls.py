@@ -792,3 +792,19 @@ def test_lsa_leads_are_read_with_the_sheet_and_summarised_against_postgres(monke
     del sheets.tabs["LSA"]                                                     # the tab goes: so do its leads
     assert job.sync(brand, "t", False, sheets) and store.lsa_summary(brand)["leads"] == 0 and store.get_sync(brand)["lsaReadAt"] is None
     assert store.replace_lsa(brand, [], "not-the-owner") is False
+
+
+def test_the_lsa_route_waits_for_a_read_it_started_and_never_says_busy_in_a_cached_answer(monkeypatch):
+    import app as appmod2
+    states = [{"status": "running"}, {"status": "running"}, {"status": "failed", "error": "The platform cannot open this brand's sheet yet."}]
+    monkeypatch.setattr(appmod2, "_liine_calls_autosync", lambda b, email: states[0])
+    monkeypatch.setattr(store, "get_sync", lambda *a, **k: states.pop(1) if len(states) > 1 else states[-1])
+    monkeypatch.setattr(appmod2.time, "sleep", lambda s: None)
+    c = client_as(STAFF)
+    d = c.get("/p2/paid-marketing/api/liine/lsa?brand=marietta")
+    assert d.status_code == 200 and "cannot open this brand's sheet" in d.get_json()["note"]   # the failure, not "running"
+    monkeypatch.setattr(appmod2, "_liine_calls_autosync", lambda b, email: {"status": "running"})
+    monkeypatch.setattr(store, "get_sync", lambda *a, **k: {"status": "running"})
+    monkeypatch.setattr(appmod2, "LIINE_LSA_WAIT_S", 0)
+    busy = c.get("/p2/paid-marketing/api/liine/lsa?brand=marietta")
+    assert busy.status_code == 409 and "still running" in busy.get_json()["error"]              # an error is never cached by the agent
