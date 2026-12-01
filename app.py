@@ -12982,11 +12982,13 @@ def _agent_usage_page(path: str):
     return None
 
 
-def _agent_usage_from_rows(page_rows, run_rows, run_titles, names=None, people=None) -> dict:
+def _agent_usage_from_rows(page_rows, run_rows, run_titles, names=None, people=None, asked=None) -> dict:
     """The Agent Usage dashboard from raw rows: Page Views (latest snapshot per
     page view, header included), Agent Runs (header included) and
     _list_agent_run_titles(). `names` maps slug -> display name, `people`
-    email -> person's name (from the sign-in logs; Page Views has no name)."""
+    email -> person's name (from the sign-in logs; Page Views has no name).
+    `asked` is the Master Agent's questions (_master_usage_questions, newest
+    first): each one is a run of the Master Agent and its question is what was run."""
     from collections import Counter
     names = dict(names or {})
     people = people or {}
@@ -13054,6 +13056,22 @@ def _agent_usage_from_rows(page_rows, run_rows, run_titles, names=None, people=N
         if a is not None:
             a["ran"] = [{"title": h["title"], "at": h.get("at", "")} for h in reversed(hs)][:50]   # newest first
 
+    # The Master Agent keeps every question itself (no Agent Runs row): each question is one run, newest first.
+    asked_by = {}
+    for q in asked or []:
+        email = (q.get("email") or "").strip().lower()
+        if not email:
+            continue
+        u = user(email)
+        a, t = use(u, MASTER_USAGE_SLUG)
+        for o in (u, a, t):
+            o["runs"] += 1
+        seen(u, a, t, ts=q.get("at") or "")
+        asked_by.setdefault(email, []).append({"title": q.get("question") or "", "at": q.get("at") or "", "result": q.get("result") or ""})
+    for email, qs in asked_by.items():
+        a = users[email]["agents"][MASTER_USAGE_SLUG]
+        a["ran"] = (qs + a["ran"])[:100]
+
     def name(slug):
         if slug in names:
             return names[slug]
@@ -13076,6 +13094,33 @@ def _agent_usage_from_rows(page_rows, run_rows, run_titles, names=None, people=N
                           "where": sorted(t["where"]), "last": t["last"]} for t in agents.values()),
                         key=lambda t: (-t["secs"], -t["runs"]))
     return {"users": users_out, "agents": agents_out}
+
+
+MASTER_USAGE_SLUG = "master-agent"
+MASTER_USAGE_STALE_S = 30 * 60      # a question still "running" this long after it was asked never finished
+
+
+def _master_usage_questions(rows, now=None) -> list:
+    """master_store.usage_questions() rows as the Agent Usage dashboard shows them: IST times, how each ended in words
+    (Answered, Failed, Stopped, Running, Did not finish) and how long it took."""
+    now = now or datetime.now(timezone.utc)
+    out = []
+    for r in rows or []:
+        at, fin, st = r.get("at"), r.get("finishedAt"), r.get("status") or ""
+        if st == "done":
+            result = "Answered"
+        elif st == "failed":
+            result = "Stopped" if (r.get("error") or "").strip() == "Stopped." else "Failed"
+        elif at and (now - at).total_seconds() > MASTER_USAGE_STALE_S:
+            result = "Did not finish"
+        else:
+            result = "Running"
+        out.append({"email": (r.get("email") or "").strip().lower(),
+                    "at": at.astimezone(IST).strftime("%Y-%m-%d %H:%M:%S") if at else "",
+                    "question": (r.get("question") or "").strip(), "result": result,
+                    "seconds": round((fin - at).total_seconds()) if fin and at else None,
+                    "rating": r.get("rating") or ""})
+    return out
 
 
 _AGENT_USAGE_CACHE = {"data": None, "ts": 0.0}
@@ -13106,7 +13151,15 @@ def _fetch_agent_usage(force: bool = False) -> dict:
                 people[r[ei].strip().lower()] = r[ni]
     names = {a["slug"]: a["name"] for a in APP_AGENTS}
     names.update({t.get("slug"): t.get("name") for t in _SEO_TOOLS_FALLBACK if t.get("slug") and t.get("name")})
-    data = _agent_usage_from_rows(page_rows, _agent_run_rows(force=force), _list_agent_run_titles(), names, people)
+    try:
+        from tracker import master_store
+        asked, asked_ok = _master_usage_questions(master_store.usage_questions()), True
+    except Exception as e:                                                       # noqa: BLE001 (the rest of the dashboard still shows)
+        log.warning("agent usage: Master Agent questions not read: %s", e)
+        asked, asked_ok = [], False
+    data = _agent_usage_from_rows(page_rows, _agent_run_rows(force=force), _list_agent_run_titles(), names, people, asked=asked)
+    data["questions"] = [dict(q, name=people.get(q["email"]) or q["email"], staff=_is_staff_email(q["email"])) for q in asked[:500]]
+    data["questionsRead"] = asked_ok
     data.update(configured=bool(svc), built=datetime.now(IST).strftime("%Y-%m-%d %H:%M"))
     _AGENT_USAGE_CACHE.update(data=data, ts=now)
     return data

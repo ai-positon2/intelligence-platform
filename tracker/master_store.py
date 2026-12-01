@@ -250,6 +250,16 @@ def recent_turns(limit=60):
                  "flagged": ((r[7] or {}).get("verify") or {}).get("flagged"), "rating": r[8], "ratingNote": r[9]} for r in cur.fetchall()]
 
 
+def usage_questions(limit=1000):
+    """Everyone's questions, newest first, for the admin Agent Usage dashboard: who asked, when, how it ended and how it was
+    rated. The question is cut at 500 characters and no answer, step or file is read."""
+    with _tx() as cur:
+        cur.execute("SELECT created_by, created_at, finished_at, status, left(question, 500), error, rating FROM pm_master_turns "
+                    "ORDER BY created_at DESC LIMIT %s", (int(limit),))
+        return [{"email": r[0], "at": r[1], "finishedAt": r[2], "status": r[3], "question": r[4], "error": r[5], "rating": r[6]}
+                for r in cur.fetchall()]
+
+
 def finish_turn(tid, *, answer=None, files_out=None, sources=None, usage=None, error=None):
     """Close a running turn. A turn the person stopped is already closed and is left as it is."""
     with _tx() as cur:
