@@ -79,6 +79,9 @@ def flatten(obj, prefix="", out=None):
     return out
 
 
+COST_FIELD = re.compile(r"\bmetrics\.cost\b(?![_\w])", re.I)
+
+
 def check_gaql(query):
     q = str(query or "").strip()
     if not q:
@@ -89,6 +92,18 @@ def check_gaql(query):
         return None, "Only a GAQL SELECT ... FROM ... query can be run (reads only)."
     if ";" in q:
         return None, "One query at a time: remove the semicolon."
+    # The model often writes metrics.cost (the name the rows come back with) where GAQL only knows metrics.cost_micros, and Google
+    # refuses the whole query: ask for cost_micros instead (the rows still carry metrics.cost in currency). Only in what is selected
+    # and in the ordering: in a WHERE filter the number would change meaning (50 dollars is not 50 micros), so that is left to Google.
+    m = re.search(r"\sFROM\s", q, re.I)
+    head, rest = q[:m.start()], q[m.start():]
+    o = re.search(r"\sORDER\s+BY\s", rest, re.I)
+    if o:
+        body, order = rest[:o.start()], rest[o.start():]
+        p = re.search(r"\s(LIMIT|PARAMETERS)\s", order, re.I)
+        order = COST_FIELD.sub("metrics.cost_micros", order[:p.start()] if p else order) + (order[p.start():] if p else "")
+        rest = body + order
+    q = COST_FIELD.sub("metrics.cost_micros", head) + rest
     return q, None
 
 
@@ -105,6 +120,29 @@ def _jsonable(payload):
     return json.dumps({"error": "The result is too large to hand back (%d characters). Ask for less." % len(text)})
 
 
+
+LSA_WARNING = ("These rows include Local Services Ads (campaign type LOCAL_SERVICES): a separate pay-per-lead product. Its clicks and "
+               "interactions are views, calls and messages on the Local Services listing, not search ad clicks. Keep them out of paid "
+               "search figures and totals; report LSA on its own line only if the person asked about LSA or all Google Ads.")
+TOTALS_WARNING = ("Account-level totals (FROM customer) add up every campaign type: Search, Performance Max, Local Services Ads, Display, "
+                  "Video and the rest. For a question about one channel (paid search is SEARCH campaigns), query FROM campaign with "
+                  "campaign.advertising_channel_type and filter or group by it.")
+
+
+def channel_warning(query, rows):
+    """A warning to put beside a Google Ads result that mixes campaign types: rows with Local Services Ads in them, or account-level
+    totals (which include every type). The model reads it with the rows, so it cannot miss that LSA is not paid search."""
+    q = re.sub(r"\s+", " ", str(query or "")).upper()
+    for r in rows or []:
+        ch = str(r.get("campaign.advertisingChannelType") or "").upper()
+        name = str(r.get("campaign.name") or "")
+        if ch == "LOCAL_SERVICES" or name.startswith("LocalServicesCampaign"):
+            return LSA_WARNING
+    if re.search(r"\bFROM CUSTOMER\b", q) and "METRICS." in q and rows:
+        return TOTALS_WARNING
+    return None
+
+
 class Tools(vt.Tools):
     """Vimi's tools plus the three data tools. `ads` is an object with gaql(customer_id, query) -> rows and meta(path, params, paged) -> rows or dict."""
 
@@ -113,6 +151,7 @@ class Tools(vt.Tools):
         self._ads = ads
         self._scope = str(scope or "")             # whose reads these are (an agent read is cached per person)
         self._notes = notes                        # what the team asked the agent to remember: .list(), .add(note, client), .archive(id)
+        self.warnings = set()                      # campaign-type warnings this question's Google Ads reads raised (the answer is checked against them)
 
     def fetch(self, inp):
         got = None
@@ -236,6 +275,10 @@ class Tools(vt.Tools):
         if len(raw) > MAX_ROWS_OUT:
             out["truncated"] = True
             out["note"] = "Only the first %d of %d rows are here. Narrow the query." % (MAX_ROWS_OUT, len(raw))
+        warn = channel_warning(q, rows)
+        if warn:
+            out["warning"] = warn
+            self.warnings.add(warn)
         return _jsonable(out)
 
     def meta_graph(self, inp):

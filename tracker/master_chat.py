@@ -56,11 +56,19 @@ FAST_PAUSE_S = 600                # after fast mode is refused or rate limited, 
 
 GAQL_GUIDE = """GOOGLE ADS QUERIES (google_ads_query, Google Ads API v24, read-only GAQL)
 - Every metric query needs a date condition: segments.date DURING LAST_7_DAYS | LAST_14_DAYS | LAST_30_DAYS | LAST_MONTH | THIS_MONTH | YESTERDAY, or segments.date BETWEEN 'YYYY-MM-DD' AND 'YYYY-MM-DD' (both ends inclusive). Dates are in the account's own time zone (customer.time_zone).
-- Resources you will use most: customer (currency_code, time_zone, descriptive_name), campaign (id, name, status, advertising_channel_type, bidding_strategy_type, target_cpa.target_cpa_micros, maximize_conversions.target_cpa_micros, target_roas.target_roas), campaign_budget (amount_micros), ad_group, ad_group_ad (ad.id, ad.type, ad.final_urls, ad.responsive_search_ad.headlines, policy_summary.approval_status, ad_strength), keyword_view with ad_group_criterion (keyword.text, keyword.match_type, quality_info.quality_score), search_term_view (search_term_view.search_term, status), asset_group (Performance Max), asset_group_asset, campaign_criterion and ad_group_criterion (targeting and negatives), geographic_view and user_location_view (location criteria ids: resolve names with geo_target_constant), gender_view, age_range_view, landing_page_view (unexpanded_final_url), conversion_action (name, status, category, primary_for_goal, include_in_conversions_metric), change_event (last 30 days only, LIMIT required, at most 10000), campaign_search_term_insight, shopping_performance_view.
+- Resources you will use most: customer (currency_code, time_zone, descriptive_name), campaign (id, name, status, advertising_channel_type, bidding_strategy_type, target_cpa.target_cpa_micros, maximize_conversions.target_cpa_micros, target_roas.target_roas), campaign_budget (amount_micros), ad_group, ad_group_ad (ad.id, ad.type, ad.final_urls, ad.responsive_search_ad.headlines, policy_summary.approval_status, ad_strength), keyword_view with ad_group_criterion (keyword.text, keyword.match_type, quality_info.quality_score), search_term_view (search_term_view.search_term, status), asset_group (Performance Max), asset_group_asset, campaign_criterion and ad_group_criterion (targeting and negatives), geographic_view and user_location_view (location criteria ids: resolve names with geo_target_constant), gender_view, age_range_view, landing_page_view (unexpanded_final_url), conversion_action (name, status, category, primary_for_goal, include_in_conversions_metric), local_services_lead (lead_type, lead_status, lead_charged, creation_date_time; filter on local_services_lead.creation_date_time), change_event (last 30 days only, LIMIT required, at most 10000), campaign_search_term_insight, shopping_performance_view.
+- Write metrics.cost_micros in the query (metrics.cost is NOT a GAQL field and is refused); the rows then carry both metrics.costMicros and metrics.cost (in currency).
 - Metrics: metrics.cost_micros, impressions, clicks, ctr, average_cpc, conversions, conversions_value, all_conversions, cost_per_conversion, conversions_from_interactions_rate, search_impression_share, search_top_impression_share, search_absolute_top_impression_share, search_budget_lost_impression_share, search_rank_lost_impression_share, view_through_conversions, interactions. Segments: segments.date, segments.week, segments.month, segments.day_of_week, segments.hour, segments.device, segments.ad_network_type, segments.conversion_action_name (not combinable with most metrics other than conversions).
 - Filter out removed things (campaign.status != 'REMOVED') unless asked. Status values: ENABLED, PAUSED, REMOVED. Rows come back camelCase and flattened (campaign.name, metrics.costMicros, metrics.cost).
 - If Google refuses a query, its message says which field or combination is wrong: fix it and run again rather than giving up. Impression share fields are only for Search and Shopping; Performance Max does not report keywords or search terms through keyword_view.
 - An MCC (manager) id holds no metrics itself: query each client account.
+
+CAMPAIGN TYPES ARE DIFFERENT PRODUCTS: NEVER MIX THEM (campaign.advertising_channel_type)
+- "Paid search", "search", "PPC", "search ads", "search clicks" mean SEARCH campaigns only: query FROM campaign WHERE campaign.advertising_channel_type = 'SEARCH'. Lead with that figure and say "Search campaigns" in the first sentence.
+- PERFORMANCE_MAX is its own campaign type. It is not paid search; if it helps, show its Search-network part (segments.ad_network_type = SEARCH) on its own clearly labelled line, never folded into the Search total unless the person asks for it.
+- LOCAL_SERVICES (Local Services Ads, LSA, campaigns named "LocalServicesCampaign:SystemGenerated:...") is a separate pay-per-lead product run by Google. Its "clicks" and "interactions" are profile views, calls and messages on the Local Services listing, NOT search ad clicks, and its cost is per lead. NEVER add LSA to paid search clicks, CTR, CPC, spend or conversions, and never include it in a "paid search" ladder or total. Report LSA only when the person asks about LSA, about Local Services, or about all Google Ads spend, and then on its own line, in its own terms: cost, and leads from local_services_lead (lead_type, lead_charged) if Google returns them (say so when it returns none).
+- SHOPPING, DISPLAY, VIDEO (YouTube), DEMAND_GEN, SMART and MULTI_CHANNEL (App) are separate types too: report them by type, not as "search".
+- Account totals (FROM customer, or a campaign query without a channel filter) include every type, LSA too. For any question about one channel, select campaign.advertising_channel_type and filter or group by it; for "all Google Ads", show each type on its own line and keep LSA out of the click and CTR totals (say that you did).
 
 META QUERIES (meta_graph, Graph API, read-only)
 - Insights: path 'insights' on the account (or an object id + '/insights'), params fields='campaign_name,adset_name,ad_name,spend,impressions,reach,frequency,clicks,inline_link_clicks,ctr,cpc,cpm,actions,action_values,cost_per_action_type,purchase_roas', level='campaign'|'adset'|'ad'|'account', time_range={'since':'YYYY-MM-DD','until':'YYYY-MM-DD'}, time_increment=1 (daily) or 'monthly', breakdowns='age,gender' | 'publisher_platform,platform_position' | 'device_platform' | 'region' | 'country'.
@@ -72,7 +80,8 @@ SANDBOX_GUIDE = """THE CODE SANDBOX (code_execution)
 - The data tools agent_data, google_ads_query and meta_graph are async Python functions inside the sandbox. Call them from code: `import json; r = json.loads(await google_ads_query({"account": "1234567890", "query": "SELECT ..."}))`. Several reads can run together with asyncio.gather. Check r.get("error") before using r. Big data stays in Python: load it into pandas, compute there, and print only what you need.
 - A starting point that avoids a discovery run:
   `import json, asyncio, pandas as pd`
-  `async def gq(acct, q):  r = json.loads(await google_ads_query({"account": acct, "query": q}));  print("ERROR", acct, str(r["error"])[:300]) if r.get("error") else None;  return pd.DataFrame(r.get("rows") or [])`
+  `async def gq(acct, q):  r = json.loads(await google_ads_query({"account": acct, "query": q}));  print("ERROR", acct, str(r["error"])[:300]) if r.get("error") else None;  print("WARNING", acct, r["warning"]) if r.get("warning") else None;  return pd.DataFrame(r.get("rows") or [])`
+  A result can carry a "warning" (for example that its rows include Local Services Ads): always print it and follow it.
   Rows are flat with camelCase keys like campaign.name, metrics.cost (currency units), metrics.clicks, segments.date. Fetch every account and period together with `await asyncio.gather(...)`, then compute and print once.
 - Files the person attached that are tables, text or images are copied into the sandbox's working directory (list them with ls if unsure of the path).
 - Do every sum, average, ratio, ranking, growth rate and date calculation in code, never in your head. Print the figures you will quote.
@@ -397,6 +406,11 @@ def _add_usage(total, msg):
     return total
 
 
+CHANNEL_NOTE = ("(Platform check, not from the person.) The Google Ads data you read for this question came with this warning:\n- %s\n"
+               "Check your answer against it: Local Services Ads are not paid search and must not be added to paid search clicks, spend, CTR, CPC, "
+               "conversions or totals; Performance Max is its own type. If your answer already keeps them apart, give it again unchanged. If not, "
+               "correct it (re-run the read filtered by campaign.advertising_channel_type if you need to) and give only the corrected answer, "
+               "without mentioning this check.")
 REPAIR_NOTE = (mv.REPAIR_MARK + " These figures in your answer match nothing in the data you read, the code output you printed, the person's "
                "message or the earlier answers: %s. For each one, work it out again in the code sandbox from the data and print it, or find it in the data, then give the "
                "full corrected answer. A figure you cannot support must come out, and the sentence around it must still be true. Do not mention this check in the answer "
@@ -414,6 +428,7 @@ def run_turn(messages, *, client, tools, system, files_sink, container=None, on_
     told_to_finish = False
     checking = not mv.has_unreadable(messages)                               # a PDF or image the model read itself has figures no text here can vouch for
     verify = {"flagged": 0, "repaired": False, "left": 0}
+    channel_checked = False
     live = {"blocks": 0, "draft": "", "sent": 0.0, "types": {}, "drafts": 0}
 
     def save_file(fid):
@@ -506,6 +521,14 @@ def run_turn(messages, *, client, tools, system, files_sink, container=None, on_
             answer += "\n\n(The answer was cut off here. Ask for the rest, or a narrower slice.)"
         elif reason == "refusal":
             answer = (answer + "\n\n" if answer else "") + "I can't help with that request as asked."
+        elif answer and not channel_checked and getattr(tools, "warnings", None) and not told_to_finish and now() - started < wall_s * 0.8:
+            # A Google Ads read in this question mixed campaign types (Local Services Ads rows, or account totals that hold every type),
+            # and the code may not have printed the tool's warning: have the answer checked against it once before it goes out.
+            channel_checked = True
+            on_step({"kind": "warn", "label": "Checking the answer keeps campaign types apart"})
+            messages.append({"role": "user", "content": CHANNEL_NOTE % "\n- ".join(sorted(tools.warnings))})
+            answer = None
+            continue
         elif checking and answer:
             try:
                 bad = mv.unverified(answer, mv.evidence_from_messages(messages))

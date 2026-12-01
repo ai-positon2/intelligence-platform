@@ -1259,3 +1259,59 @@ def test_the_light_turn_read_leaves_out_only_the_steps():
     assert MS._cols(True) == MS.TURN_COLS
     light = MS._cols(False)
     assert "'[]'::jsonb" in light and " steps," not in light and light.count(",") == MS.TURN_COLS.count(",")
+
+
+# ── campaign types are different products (feedback 2026-12-01: "paid search clicks" came back with Local Services Ads in it) ──
+
+LSA_ROW = {"campaign": {"name": "LocalServicesCampaign:SystemGenerated:000621ebe7135aee", "advertisingChannelType": "LOCAL_SERVICES"},
+           "metrics": {"clicks": "51", "costMicros": "164000000"}, "segments": {"date": "2026-07-23", "adNetworkType": "SEARCH"}}
+SEARCH_ROW = {"campaign": {"name": "P2_Injectables", "advertisingChannelType": "SEARCH"}, "metrics": {"clicks": "4", "costMicros": "25000000"}}
+
+
+def test_a_google_ads_read_with_local_services_rows_carries_a_warning_and_the_turn_remembers_it():
+    t = tools(Ads(rows=[SEARCH_ROW, LSA_ROW]))
+    out = json.loads(t.google_ads_query({"account": "1234567890", "query": "SELECT campaign.name, metrics.clicks FROM campaign WHERE segments.date = '2026-07-23'"}))
+    assert "Local Services Ads" in out["warning"] and "not search ad clicks" in out["warning"] and t.warnings == {T.LSA_WARNING}
+    t2 = tools(Ads(rows=[SEARCH_ROW]))                                       # (a different query: results are cached per query)
+    out = json.loads(t2.google_ads_query({"account": "1234567890", "query": "SELECT campaign.name, metrics.clicks FROM campaign WHERE segments.date = '2026-07-24'"}))
+    assert "warning" not in out and t2.warnings == set()
+    named = dict(LSA_ROW, campaign={"name": "LocalServicesCampaign:SystemGenerated:1"})            # found by its name when the type was not selected
+    assert T.channel_warning("SELECT campaign.name FROM campaign", [T.flatten(named)]) == T.LSA_WARNING
+
+
+def test_account_totals_say_they_add_up_every_campaign_type():
+    t = tools(Ads(rows=[{"metrics": {"clicks": "132"}}]))
+    out = json.loads(t.google_ads_query({"account": "1234567890", "query": "SELECT metrics.clicks FROM customer WHERE segments.date = '2026-07-23'"}))
+    assert out["warning"] == T.TOTALS_WARNING and "advertising_channel_type" in out["warning"]
+    assert T.channel_warning("SELECT customer.descriptive_name FROM customer", [{"customer.descriptiveName": "x"}]) is None    # no metrics: nothing to add up
+
+
+def test_an_answer_after_a_mixed_read_is_checked_once_against_the_warning():
+    t = tools(Ads(rows=[SEARCH_ROW, LSA_ROW]))
+    read = msg([{"type": "tool_use", "id": "tu1", "name": "google_ads_query", "caller": {"type": "direct"},
+                 "input": {"account": "1234567890", "query": "SELECT campaign.name, metrics.clicks FROM campaign WHERE segments.date = '2026-07-23'"}}], stop="tool_use")
+    out, client, steps, _ = run([read, msg([{"type": "text", "text": "Paid search had 55 clicks."}]), msg([{"type": "text", "text": "Search campaigns had 4 clicks."}])], t=t)
+    assert out["answer"] == "Search campaigns had 4 clicks." and len(client.calls) == 3
+    sent = client.calls[2]["messages"][-1]
+    text = sent["content"] if isinstance(sent["content"], str) else sent["content"][0]["text"]
+    assert sent["role"] == "user" and "Local Services Ads are not paid search" in text and T.LSA_WARNING in text
+    assert any("keeps campaign types apart" in s["label"] for s in steps)
+    clean = tools(Ads(rows=[SEARCH_ROW]))                                    # no mixed read: no extra round
+    read2 = msg([{"type": "tool_use", "id": "tu2", "name": "google_ads_query", "caller": {"type": "direct"},
+                  "input": {"account": "1234567890", "query": "SELECT campaign.name, metrics.clicks FROM campaign WHERE segments.date = '2026-07-25'"}}], stop="tool_use")
+    out, client, _, _ = run([read2, msg([{"type": "text", "text": "Search campaigns had 4 clicks."}])], t=clean)
+    assert len(client.calls) == 2 and out["answer"] == "Search campaigns had 4 clicks."
+
+
+def test_the_instructions_define_paid_search_and_keep_local_services_apart():
+    s = C.instructions(roster="r")
+    assert "CAMPAIGN TYPES ARE DIFFERENT PRODUCTS" in s and "campaign.advertising_channel_type = 'SEARCH'" in s
+    assert "NEVER add LSA to paid search" in s and "local_services_lead" in s and "PERFORMANCE_MAX is its own campaign type" in s
+    assert "metrics.cost is NOT a GAQL field" in s and 'print("WARNING"' in s
+
+
+def test_metrics_cost_is_asked_for_as_cost_micros_and_nothing_else_changes():
+    q, err = T.check_gaql("SELECT campaign.name, metrics.cost, metrics.clicks FROM campaign WHERE metrics.cost > 50 ORDER BY metrics.cost DESC LIMIT 10")
+    assert err is None and q == "SELECT campaign.name, metrics.cost_micros, metrics.clicks FROM campaign WHERE metrics.cost > 50 ORDER BY metrics.cost_micros DESC LIMIT 10"
+    keep = "SELECT metrics.cost_micros, metrics.cost_per_conversion, metrics.average_cost FROM campaign"
+    assert T.check_gaql(keep) == (keep, None)
