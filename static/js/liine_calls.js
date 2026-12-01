@@ -132,7 +132,8 @@ function refreshResult(sc){
   else parts.push(a.toRead?n(a.read)+" new transcript"+(a.read===1?"":"s")+" read"+(a.failed?" ("+n(a.failed)+" could not be read)":""):"no new transcripts to read");
   if(w.error) parts.push("nothing written into the sheet yet (see below)");
   else if(w.calls!=null) parts.push(w.written?n(w.written)+" call"+(w.written===1?"":"s")+" written into the sheet"+(w.formulas?", "+n(w.formulas)+" formulas filled":""):"the sheet was already up to date");
-  return "<b>Refreshed.</b> "+parts.join("; ")+"."+(w.error?"<br><b>The agent could not write into the sheet.</b> "+esc(w.error):"");
+  var line=parts.join("; ");
+  return "<b>Refreshed.</b> "+line.charAt(0).toUpperCase()+line.slice(1)+"."+(w.error?"<br><b>The agent could not write into the sheet.</b> "+esc(w.error):"");
 }
 
 function opt(sel,list,all,keep){

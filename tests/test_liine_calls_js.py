@@ -210,8 +210,8 @@ def test_refresh_runs_every_step_and_says_what_it_did():
     out = run({"search": "?brand=pschr", "action": "refresh",
                "routes": {"/calls/sync": {"started": True}, "/calls/status": st, "/calls/rows": rows_for(lay)}})
     assert any("/calls/sync" in u for u in out["seen"]) and out["during"].startswith("Step 1 of 3")
-    assert "Refreshed." in out["after"] and "3 new transcripts read" in out["after"] and "3 calls written into the sheet, 2 formulas filled" in out["after"]
+    assert "Refreshed." in out["after"] and "Refreshed.</b> 3 new transcripts read" in out["after"] and "3 calls written into the sheet, 2 formulas filled" in out["after"]
     st["sync"]["counts"] = {"agent": {"toRead": 0, "read": 0, "failed": 0}, "sheet": {"error": "Share it as Editor with signal-tracker@x."}}
     out = run({"search": "?brand=pschr", "action": "refresh",
                "routes": {"/calls/sync": {"started": True}, "/calls/status": st, "/calls/rows": rows_for(lay)}})
-    assert "no new transcripts to read" in out["after"] and "could not write into the sheet" in out["after"] and "Editor" in out["after"]
+    assert "Refreshed.</b> No new transcripts to read" in out["after"] and "could not write into the sheet" in out["after"] and "Editor" in out["after"]
