@@ -714,3 +714,81 @@ def test_ownership_failures_and_a_missing_tab_against_postgres(monkeypatch):
     assert again[0]["ai_attempts"] == store.MAX_ATTEMPTS                  # and stays left alone after the next read
     assert store.clear_tab(brand, "calls", b) and store.counts(brand) == {} and "calls" not in store.get_sync(brand)["headers"]
     assert store.finish(brand, b, "done")
+
+
+# ── Local Services Ads leads (the "LSA" tab) ──────────────────────────────────────────────────────────────────────
+
+LSA_HEAD = ["Customer", "Job type", "Search intent", "Location", "Lead type", "Charge status", "Lead received", "Last activity", "Phone Number",
+            "Lead Status", "Date_1", "WeekDay", "Month", "Vlookup", "Count"]
+LSA_RAW = [["(555) 010-0001", "Botox", "Categorical", "Portsmouth", "Phone call", "Charged", "Jul 27 2026", "Jul 28 2026", "5550100001", "-"],
+           ["Pat Example", "", "Brand", "Norfolk", "Message", "Not charged", "Aug 3 2026", "Aug 4 2026", "5550100002", "opportunity"],
+           ["", "", "", "", "Phone call", "Charged", "", "", "", ""]]
+
+
+def test_lsa_leads_keep_what_the_lead_was_and_never_the_customer_or_phone():
+    rows = lc.lsa_rows(LSA_HEAD, LSA_RAW)
+    assert len(rows) == 2                                                     # a row with no received date is not a lead
+    a, b = rows
+    assert a["received"] == dt.date(2026, 7, 27) and a["last_activity"] == dt.date(2026, 7, 28) and a["lead_type"] == "Phone call"
+    assert a["charge_status"] == "Charged" and a["lead_status"] == "" and a["location"] == "Portsmouth" and a["pos"] == 2
+    assert b["lead_status"] == "Opportunity" and b["search_intent"] == "Brand"
+    blob = json.dumps(rows, default=str)
+    for secret in ("555", "Pat Example", "(555)"):
+        assert secret not in blob
+    assert set(a) == {"pos", "received", "last_activity", "lead_type", "charge_status", "lead_status", "job_type", "search_intent", "location"}
+    assert lc.parse_lsa_date("Sep 1 2026") == dt.date(2026, 9, 1) and lc.parse_lsa_date("9/1/2026") == dt.date(2026, 9, 1)
+
+
+def test_a_practice_is_found_by_its_google_ads_id():
+    assert lc.brand_for_account("6374556990")["key"] == "marietta" and lc.brand_for_account("637-455-6990")["key"] == "marietta"
+    assert lc.brand_for_account("1105892184")["key"] == "pschr" and lc.brand_for_account("1") is None and lc.brand_for_account("") is None
+
+
+def test_the_lsa_route_is_staff_only_finds_a_practice_and_checks_dates(monkeypatch):
+    import app as appmod2
+    monkeypatch.setattr(appmod2, "_liine_calls_autosync", lambda b, email: {"lsaReadAt": "2026-12-01T10:00:00+00:00", "status": "done"})
+    seen = {}
+
+    def summary(brand, start, end):
+        seen.update(brand=brand, start=start, end=end)
+        return {"leads": 2, "charged": 1, "tabCovers": {"first": "2026-07-27", "last": "2026-11-26", "leads": 674}}
+    monkeypatch.setattr(store, "lsa_summary", summary)
+    assert client_as("someone@gmail.com").get("/p2/paid-marketing/api/liine/lsa?brand=marietta").status_code in (301, 302, 403)
+    c = client_as(STAFF)
+    d = c.get("/p2/paid-marketing/api/liine/lsa?account=6374556990&start=2026-07-01&end=2026-07-31").get_json()
+    assert seen == {"brand": "marietta", "start": "2026-07-01", "end": "2026-07-31"} and d["leads"] == 2 and "healthcare" in d["source"]
+    assert "only starts on 2026-07-27" in d["note"]                          # days before the tab starts are unknown, not zero
+    assert c.get("/p2/paid-marketing/api/liine/lsa?brand=marietta&start=July").status_code == 400
+    assert c.get("/p2/paid-marketing/api/liine/lsa?brand=nobody").status_code == 400
+    assert "not connected" in c.get("/p2/paid-marketing/api/liine/lsa?brand=kamrava").get_json()["note"]
+
+
+def test_the_master_agent_is_told_where_lsa_leads_come_from():
+    from tracker import master_chat as mc, vimi_catalog as vc
+    s = mc.instructions(roster="r")
+    assert "view lsa_leads" in s and "returns NO Local Services lead records for healthcare categories" in s and "local_services_lead_conversation" in s
+    reads = {r["view"]: r for a in vc.PAID_AGENTS if a["id"] == "liine-lead-analysis" for r in a["reads"]}
+    assert reads["lsa_leads"]["path"].endswith("/liine/lsa") and set(reads["lsa_leads"]["params"]) == {"brand", "account", "start", "end"}
+    assert "637-455-6990" in reads["lsa_leads"]["about"]
+
+
+@pytest.mark.skipif(not os.environ.get("LIINE_TEST_DATABASE_URL"), reason="no test database")
+def test_lsa_leads_are_read_with_the_sheet_and_summarised_against_postgres(monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", os.environ["LIINE_TEST_DATABASE_URL"])
+    brand = "pschr"
+    with store._tx() as cur:
+        cur.execute("DELETE FROM pm_liine_calls WHERE brand=%s; DELETE FROM pm_liine_call_sync WHERE brand=%s; DELETE FROM pm_liine_lsa WHERE brand=%s",
+                    (brand, brand, brand))
+    sheets = FakeSheets({"Liine Calls": [lc.header("calls")], "Liine Forms": [lc.header("forms")], "LSA": [LSA_HEAD] + LSA_RAW}, prompt="p")
+    assert job.sync(brand, "t", False, sheets)
+    st = store.get_sync(brand)
+    assert st["status"] == "done" and st["lsaReadAt"] and st["counts"]["lsa"] == {"leads": 2}
+    s = store.lsa_summary(brand, "2026-07-01", "2026-07-31")
+    assert (s["leads"], s["charged"], s["first"]) == (1, 1, "2026-07-27") and s["byType"] == [{"value": "Phone call", "leads": 1, "charged": 1}]
+    assert s["byDay"] == [{"date": "2026-07-27", "leads": 1, "charged": 1, "calls": 1, "messages": 0}] and s["tabCovers"]["leads"] == 2
+    with store._tx() as cur:
+        cur.execute("SELECT * FROM pm_liine_lsa WHERE brand=%s", (brand,))
+        assert "5550100001" not in json.dumps(cur.fetchall(), default=str)
+    del sheets.tabs["LSA"]                                                     # the tab goes: so do its leads
+    assert job.sync(brand, "t", False, sheets) and store.lsa_summary(brand)["leads"] == 0 and store.get_sync(brand)["lsaReadAt"] is None
+    assert store.replace_lsa(brand, [], "not-the-owner") is False

@@ -5432,6 +5432,26 @@ def _liine_calls_args(src):
     return b, tab if tab in lc.TABS else "calls", f
 
 
+def _liine_calls_autosync(b, email):
+    """The brand's job state, after starting a read when one is due: the last good read is over six hours old (but never more
+    than once every ten minutes, so a sheet that cannot be read is not retried on every poll), a job a deploy stopped (no
+    heartbeat for three minutes: it goes on from the first call not yet read), or a brand last read before its layout or its
+    Local Services leads were kept."""
+    from tracker import liine_calls_job as job, liine_calls_store as store
+    st = store.get_sync(b["key"], job.STALE_S)
+
+    def _age(iso):
+        return (datetime.now(timezone.utc) - datetime.fromisoformat(iso)).total_seconds() if iso else None
+
+    quiet = _age((st or {}).get("finishedAt")) is None or _age(st.get("finishedAt")) > 600
+    stale = not st or (st["status"] != "running" and (_age(st.get("readAt")) is None or _age(st.get("readAt")) > LIINE_CALLS_AUTO_SYNC_S) and quiet)
+    old_format = st and st["status"] != "running" and quiet and (not st.get("headers") or (st.get("readAt") and not st.get("lsaReadAt")))
+    if stale or (st and st["status"] == "stalled") or old_format:
+        job.start(b["key"], email)
+        st = store.get_sync(b["key"], job.STALE_S)
+    return st
+
+
 @app.route("/p2/paid-marketing/liine-lead-analysis/calls")
 @position2_required
 def paid_liine_calls_page():
@@ -5457,22 +5477,7 @@ def paid_liine_calls_status():
         out["notConnected"] = True
         return jsonify(out)
     try:
-        st = store.get_sync(b["key"], job.STALE_S)
-
-        def _age(iso):
-            return (datetime.now(timezone.utc) - datetime.fromisoformat(iso)).total_seconds() if iso else None
-
-        # Read again when the last good read is over six hours old, but never more than once every ten minutes (a sheet that
-        # cannot be read must not be retried on every poll of the page).
-        stale = not st or (st["status"] != "running" and (_age(st.get("readAt")) is None or _age(st.get("readAt")) > LIINE_CALLS_AUTO_SYNC_S)
-                           and (_age(st.get("finishedAt")) is None or _age(st.get("finishedAt")) > 600))
-        # A job a deploy or a restart stopped (no heartbeat for three minutes) is picked up at once: it goes on from the first
-        # call not yet read.
-        # A brand last read before the layout was kept (no headers yet) is read again too.
-        if stale or (st and st["status"] == "stalled") or (st and st["status"] != "running" and not st.get("headers")
-                                                             and (_age(st.get("finishedAt")) or 1e9) > 600):
-            job.start(b["key"], email)
-            st = store.get_sync(b["key"], job.STALE_S)
+        st = _liine_calls_autosync(b, email)
         ev = dict((st or {}).get("eval") or {})
         heads = (st or {}).get("headers") or {}
         out["headers"] = {t: lc.Layout(t, heads.get(t)).header for t in lc.TABS}
@@ -5485,6 +5490,46 @@ def paid_liine_calls_status():
             out["eval"] = ev
     except store.StoreUnavailable as e:
         return jsonify(error="The database is not reachable right now (%s)." % e), 503
+    return jsonify(out)
+
+
+@app.route("/p2/paid-marketing/api/liine/lsa")
+@position2_required
+def paid_liine_lsa():
+    """A brand's Local Services Ads leads in a range, from the team's export of the Local Services dashboard in the brand's weekly
+    sheet ("LSA" tab): counts by lead type, charge status, location, search intent, job type, month and day. No customer, no phone
+    number. ?brand= a brand key or ?account= its Google Ads customer id; ?start= and ?end= YYYY-MM-DD (by the day the lead came in)."""
+    from tracker import liine_calls as lc, liine_calls_store as store
+    key = str(request.args.get("brand") or "").strip().lower()
+    b = lc.brand(key) if lc.BRAND_KEY.match(key or "-") else None
+    b = b or lc.brand_for_account(request.args.get("account"))
+    if not b:
+        return jsonify(error="Name a brand (%s) or its Google Ads customer id." % ", ".join(x["key"] for x in lc.BRANDS)), 400
+    rng = {"start": str(request.args.get("start") or "").strip() or None, "end": str(request.args.get("end") or "").strip() or None}
+    for k, v in rng.items():
+        if v and not re.match(r"^\d{4}-\d{2}-\d{2}$", v):
+            return jsonify(error="%s must be YYYY-MM-DD." % k), 400
+    out = {"brand": b["key"], "name": b["name"], "googleAds": b["googleAds"], "range": rng,
+           "source": "The team's export of the Google Local Services dashboard (the 'LSA' tab of the brand's weekly sheet). Google's API "
+                     "has no lead records for healthcare categories, so this is the lead-level source for these practices. Dates are the "
+                     "day each lead was received. 'Charged' is Google's charge status; teamStatus is the team's own tag."}
+    if not b["sheet"]:
+        out["note"] = "This brand's weekly sheet is not connected yet, so its Local Services leads cannot be read."
+        return jsonify(out)
+    try:
+        st = _liine_calls_autosync(b, (_get_user() or {}).get("email", "").lower()) or {}
+        out.update({"readAt": st.get("lsaReadAt"), "sync": {"status": st.get("status"), "error": st.get("error")}})
+        if not st.get("lsaReadAt"):
+            out["note"] = ("The Local Services leads have not been read from the sheet yet" + (": " + st["error"] if st.get("error") else
+                           " (a read is running; ask again in a minute).") )
+            return jsonify(out)
+        out.update(store.lsa_summary(b["key"], rng["start"], rng["end"]))
+    except store.StoreUnavailable as e:
+        return jsonify(error="The database is not reachable right now (%s)." % e), 503
+    if out.get("tabCovers", {}).get("leads") == 0:
+        out["note"] = "The brand's sheet has no Local Services leads in its LSA tab (or no LSA tab)."
+    elif rng["start"] and out.get("tabCovers", {}).get("first") and rng["start"] < out["tabCovers"]["first"]:
+        out["note"] = "The LSA tab only starts on %s: days before that are not in it (they are not zero)." % out["tabCovers"]["first"]
     return jsonify(out)
 
 

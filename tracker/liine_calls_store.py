@@ -3,6 +3,7 @@
   pm_liine_calls       one row of a brand's Liine Calls or Liine Forms tab: Liine's cells (A..AQ), what the team typed after
                        them, the transcript (and where its column is), the cells in the brand's own column order, and the agent's summary and Type with the
                        hash of what they were written from (so a call is only read again when its transcript or outcome changes)
+  pm_liine_lsa         one Local Services Ads lead of a brand's "LSA" tab (no customer, no phone number)
   pm_liine_call_sync   one per brand: the last read of the sheet, the job's state (one job at a time, with a heartbeat so a job
                        a deploy killed is taken over), the sheet's lookup tables, team headers and prompt, the agent's model and
                        the last accuracy check
@@ -68,6 +69,21 @@ CREATE TABLE IF NOT EXISTS pm_liine_call_sync (
 );
 ALTER TABLE pm_liine_call_sync ADD COLUMN IF NOT EXISTS headers JSONB NOT NULL DEFAULT '{}'::jsonb;
 ALTER TABLE pm_liine_call_sync ADD COLUMN IF NOT EXISTS run_id TEXT;
+ALTER TABLE pm_liine_call_sync ADD COLUMN IF NOT EXISTS lsa_read_at TIMESTAMPTZ;
+CREATE TABLE IF NOT EXISTS pm_liine_lsa (
+    brand          TEXT NOT NULL,
+    pos            INTEGER NOT NULL,
+    received       DATE NOT NULL,
+    last_activity  DATE,
+    lead_type      TEXT NOT NULL DEFAULT '',
+    charge_status  TEXT NOT NULL DEFAULT '',
+    lead_status    TEXT NOT NULL DEFAULT '',
+    job_type       TEXT NOT NULL DEFAULT '',
+    search_intent  TEXT NOT NULL DEFAULT '',
+    location       TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (brand, pos)
+);
+CREATE INDEX IF NOT EXISTS pm_liine_lsa_day ON pm_liine_lsa (brand, received);
 """
 
 _READY = False
@@ -169,7 +185,7 @@ def get_sync(brand, stale_s=180):
     with _tx() as cur:
         cur.execute(
             "SELECT status, phase, started_at, beat_at, finished_at, read_at, started_by, counts, error, lookups, prompt, usage,"
-            " eval, (status='running' AND beat_at < now() - make_interval(secs => %s)), headers, run_id FROM pm_liine_call_sync"
+            " eval, (status='running' AND beat_at < now() - make_interval(secs => %s)), headers, run_id, lsa_read_at FROM pm_liine_call_sync"
             " WHERE brand=%s", (int(stale_s), brand))
         r = cur.fetchone()
     if not r:
@@ -177,7 +193,7 @@ def get_sync(brand, stale_s=180):
     return {"status": "stalled" if r[13] else r[0], "phase": r[1], "startedAt": _iso(r[2]), "beatAt": _iso(r[3]),
             "finishedAt": _iso(r[4]), "readAt": _iso(r[5]), "startedBy": r[6], "counts": r[7] or {}, "error": r[8],
             "lookups": r[9] or {}, "prompt": r[10] or "", "usage": r[11] or {}, "eval": r[12] or {}, "headers": r[14] or {},
-            "runId": r[15]}
+            "runId": r[15], "lsaReadAt": _iso(r[16])}
 
 
 # ── the rows ───────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -401,3 +417,60 @@ def sample_for_eval(brand, n):
         cur.execute("SELECT row_key, src, transcript, team_type FROM pm_liine_calls WHERE brand=%s AND tab='calls'"
                     " AND transcript<>'' AND team_typed AND team_type<>'' ORDER BY md5(row_key || 'eval') LIMIT %s", (brand, int(n)))
         return [{"row_key": r[0], "src": r[1], "transcript": r[2], "team_type": r[3]} for r in cur.fetchall()]
+
+
+# ── Local Services Ads leads ───────────────────────────────────────────────────────────────────────────────────────
+
+LSA_COLS = ("brand", "pos", "received", "last_activity", "lead_type", "charge_status", "lead_status", "job_type", "search_intent", "location")
+
+
+def replace_lsa(brand, rows, run):
+    """Make the stored LSA leads of a brand exactly `rows`, only while `run` owns the brand. None as rows: the sheet has no LSA
+    tab, so the brand's leads go."""
+    from psycopg2.extras import execute_values
+    with _tx() as cur:
+        cur.execute("SELECT 1 FROM pm_liine_call_sync WHERE brand=%s AND run_id=%s AND status='running' FOR UPDATE", (brand, run))
+        if cur.fetchone() is None:
+            return False
+        cur.execute("DELETE FROM pm_liine_lsa WHERE brand=%s", (brand,))
+        if rows:
+            vals = [tuple(r.get(c) if c != "brand" else brand for c in LSA_COLS) for r in rows]
+            for i in range(0, len(vals), 500):
+                execute_values(cur, "INSERT INTO pm_liine_lsa (%s) VALUES %%s" % ", ".join(LSA_COLS), vals[i:i + 500])
+        cur.execute("UPDATE pm_liine_call_sync SET lsa_read_at = CASE WHEN %s THEN now() ELSE NULL END WHERE brand=%s",
+                    (rows is not None, brand))
+        return True
+
+
+def lsa_summary(brand, start=None, end=None):
+    """The brand's Local Services Ads leads in a range (by the day each was received, both ends inclusive): totals and counts by
+    lead type, charge status, the team's own lead status, location, search intent, job type, month and day."""
+    where, args = "brand=%s", [brand]
+    if start:
+        where += " AND received >= %s"
+        args.append(start)
+    if end:
+        where += " AND received <= %s"
+        args.append(end)
+    out = {}
+    with _tx() as cur:
+        cur.execute("SELECT count(*), count(*) FILTER (WHERE lower(charge_status)='charged'), min(received), max(received)"
+                    " FROM pm_liine_lsa WHERE " + where, args)
+        n, charged, first, last = cur.fetchone()
+        out.update({"leads": n, "charged": charged, "first": first.isoformat() if first else None, "last": last.isoformat() if last else None})
+        for col, name in (("lead_type", "byType"), ("charge_status", "byCharge"), ("lead_status", "byTeamStatus"), ("location", "byLocation"),
+                          ("search_intent", "bySearchIntent"), ("job_type", "byJobType")):
+            cur.execute("SELECT " + col + ", count(*), count(*) FILTER (WHERE lower(charge_status)='charged') FROM pm_liine_lsa WHERE " + where +
+                        " GROUP BY 1 ORDER BY 2 DESC LIMIT 40", args)
+            out[name] = [{"value": r[0] or "(blank)", "leads": r[1], "charged": r[2]} for r in cur.fetchall()]
+        cur.execute("SELECT to_char(received, 'YYYY-MM'), count(*), count(*) FILTER (WHERE lower(charge_status)='charged') FROM pm_liine_lsa WHERE " +
+                    where + " GROUP BY 1 ORDER BY 1", args)
+        out["byMonth"] = [{"month": r[0], "leads": r[1], "charged": r[2]} for r in cur.fetchall()]
+        cur.execute("SELECT received, count(*), count(*) FILTER (WHERE lower(charge_status)='charged'),"
+                    " count(*) FILTER (WHERE lower(lead_type) LIKE '%%call%%'), count(*) FILTER (WHERE lower(lead_type) LIKE '%%message%%')"
+                    " FROM pm_liine_lsa WHERE " + where + " GROUP BY 1 ORDER BY 1 DESC LIMIT 400", args)
+        out["byDay"] = [{"date": r[0].isoformat(), "leads": r[1], "charged": r[2], "calls": r[3], "messages": r[4]} for r in cur.fetchall()]
+        cur.execute("SELECT min(received), max(received), count(*) FROM pm_liine_lsa WHERE brand=%s", (brand,))
+        a, b, total = cur.fetchone()
+        out["tabCovers"] = {"first": a.isoformat() if a else None, "last": b.isoformat() if b else None, "leads": total}
+    return out

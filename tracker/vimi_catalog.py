@@ -95,8 +95,17 @@ PAID_AGENTS = [
            read("overview", API + "/calls/overview", "Call counts for a range.", {"account": "CallRail account id", "start": "YYYY-MM-DD", "end": "YYYY-MM-DD", "company": "location id (optional)", "source": "traffic source name (optional)"}),
            read("analysis", API + "/calls/analysis", "What callers wanted and whether they booked, for a sample of the transcribed calls.", {"account": "CallRail account id", "start": "YYYY-MM-DD", "end": "YYYY-MM-DD", "company": "location id (optional)", "source": "traffic source name (optional)"})]),
     agent("liine-lead-analysis", "Liine Lead Analysis", "paid", PAID + "/liine-lead-analysis",
-          "What happens to the new patient leads Liine tracks for the Inspire Aesthetics practices: bookings, leads never called, voicemail, reasons not booked, channels and paid campaigns. Counts only, no patient details.",
-          [read("report", API + "/liine/report", "The whole analysis from the newest Liine pull: headline numbers, findings with evidence, practices, months, reasons, channels and campaigns.")]),
+          "What happens to the new patient leads Liine tracks for the Inspire Aesthetics practices: bookings, leads never called, voicemail, reasons not booked, channels and paid campaigns. Counts only, no patient details. "
+          "Also each practice's Local Services Ads LEADS (lead type, charged or not, location, search intent, job type, by day and month), which Google's API does not give for these healthcare practices.",
+          [read("report", API + "/liine/report", "The whole analysis from the newest Liine pull: headline numbers, findings with evidence, practices, months, reasons, channels and campaigns."),
+           read("lsa_leads", API + "/liine/lsa",
+                "Local Services Ads leads of one practice from the team's export of the Local Services dashboard: totals, charged leads, and counts by lead type (phone call, message, booking), "
+                "charge status, location, search intent, job type, month and day. Use it for any question about LSA leads, calls, messages or cost per lead of these practices "
+                "(Google's API returns no Local Services lead records for healthcare categories). Practices: pschr (Plastic Surgery Center of Hampton Roads, Google Ads 110-589-2184), "
+                "marietta (Marietta Plastic Surgery, 637-455-6990), garramone (590-575-3505, 147-240-7899), inspire (Inspire Aesthetics, 188-790-0641, 768-055-9090, 602-278-4848), "
+                "shapiro, epstein (130-058-6568), southern (Southern Coastal, 204-873-3325), millard (409-270-1899, 181-292-1547).",
+                {"brand": "practice key from the list (or give account instead)", "account": "the practice's 10-digit Google Ads customer id (instead of brand)",
+                 "start": "YYYY-MM-DD, first day a lead came in (optional)", "end": "YYYY-MM-DD, last day (optional)"})]),
     agent("ad-strength", "Ad Strength Analysis", "paid", PAID + "/ad-strength",
           "Google's ad strength for every live responsive search ad and Performance Max asset group, with Google's own tips (Meta: ad quality rankings and frequency).",
           [read("report", API + "/adstrength/report", "Each ad or asset group with its strength, the tips and the account's roll-up.", _acct(), account=True)]),

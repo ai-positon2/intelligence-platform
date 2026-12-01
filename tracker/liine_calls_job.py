@@ -389,6 +389,16 @@ def sync(brand_key, by="", summarise_calls=True, sheets=None, client=None, run=N
             counts[tab] = {"rows": len(rows)}
             if tab == "calls":
                 lay_calls, look_calls = lay, look
+        # The team's export of the Local Services Ads leads (Google's API gives none for healthcare categories).
+        alive("reading %s" % lc.LSA_TAB)
+        if lc.LSA_TAB in tabs:
+            got = read_tab(sheets, b["sheet"], lc.LSA_TAB, tabs[lc.LSA_TAB], on_block=lambda: alive("reading %s" % lc.LSA_TAB))
+            lsa = lc.lsa_rows(got[0], got[1]) if got else []
+        else:
+            lsa = None
+        if not store.replace_lsa(brand_key, lsa, run):
+            raise LostOwnership()
+        counts["lsa"] = {"leads": len(lsa)} if lsa is not None else {"missing": True}
         store.save_meta(brand_key, run, prompt)
         model = model_for(brand_key)
         stop = None

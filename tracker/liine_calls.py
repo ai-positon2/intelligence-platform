@@ -466,3 +466,56 @@ def check_type(t):
         if c.lower() == t.lower():
             return c
     return "Unknown"
+
+
+# ── Local Services Ads leads (the "LSA" tab) ─────────────────────────────────────────────────────────────────────────────
+#
+# The team exports each brand's Local Services Ads leads from Google's Local Services dashboard into an "LSA" tab of the same
+# weekly sheet: one row per lead. Google's API gives no lead records for healthcare categories (its documentation: "Data from
+# leads where the category_id is part of a healthcare category are not available"), so for these practices this tab is the
+# only lead-level source. The customer and the phone number are never kept: only what the lead was, when, and whether it was
+# charged.
+
+LSA_TAB = "LSA"
+LSA_KEEP = {"job type": "job_type", "search intent": "search_intent", "location": "location", "lead type": "lead_type",
+            "charge status": "charge_status", "lead received": "received", "last activity": "last_activity", "lead status": "lead_status"}
+LSA_DROP = ("customer", "phone number")                                  # personal details: read past, never stored
+
+
+def parse_lsa_date(s):
+    """The LSA dashboard's dates: 'Jul 27 2026' (also 7/27/2026 or 2026-07-27)."""
+    s = re.sub(r"\s+", " ", (s or "").strip())
+    for fmt in ("%b %d %Y", "%B %d %Y", "%b %d, %Y"):
+        try:
+            return dt.datetime.strptime(s, fmt).date()
+        except ValueError:
+            pass
+    return parse_date(s)
+
+
+def lsa_rows(head, raw_rows):
+    """The leads of an LSA tab as dicts (job_type, search_intent, location, lead_type, charge_status, received, last_activity,
+    lead_status, pos), without the customer or phone number. Rows with no received date are left out."""
+    head = [_s(h).strip().lower() for h in head]
+    at = {name: head.index(h) for h, name in LSA_KEEP.items() if h in head}
+    out = []
+    for i, r in enumerate(raw_rows):
+        get = lambda name: (_s(r[at[name]]).strip() if name in at and at[name] < len(r) else "")  # noqa: E731
+        received = parse_lsa_date(get("received"))
+        if not received:
+            continue
+        status = get("lead_status")
+        out.append({"pos": i + 2, "received": received, "last_activity": parse_lsa_date(get("last_activity")),
+                    "lead_type": get("lead_type"), "charge_status": get("charge_status"),
+                    "lead_status": "" if status in ("-", "_") else status.capitalize() if status.islower() else status,
+                    "job_type": get("job_type"), "search_intent": get("search_intent"), "location": get("location")})
+    return out
+
+
+def brand_for_account(account):
+    """The brand a Google Ads customer id belongs to (any formatting), or None."""
+    digits = re.sub(r"\D", "", str(account or ""))
+    for b in BRANDS:
+        if any(re.sub(r"\D", "", g) == digits for g in b["googleAds"]) and digits:
+            return b
+    return None
