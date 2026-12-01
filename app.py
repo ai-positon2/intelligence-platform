@@ -5585,13 +5585,14 @@ def paid_liine_calls_row():
 @app.route("/p2/paid-marketing/api/liine/calls/sync", methods=["POST"])
 @position2_required
 def paid_liine_calls_sync():
-    """Read the brand's sheet again now (and have the agent read any new calls)."""
+    """The page's Refresh button: read the brand's sheet now, have the agent read every newly pasted transcript and write its
+    Summary and Type into the sheet (the same run as the hourly one, whether or not the sheet changed)."""
     from tracker import liine_calls_job as job
     b, _tab, _f = _liine_calls_args(request.get_json(silent=True) or {})
     if not b or not b["sheet"]:
         return jsonify(error="This brand has no sheet connected yet."), 400
     started = job.start(b["key"], (_get_user() or {}).get("email", ""))
-    return jsonify(started=started, note=None if started else "A read of this brand's sheet is already running."), 202
+    return jsonify(started=started, note=None if started else "A refresh of this brand is already running (perhaps the hourly one): its progress shows here."), 202
 
 
 @app.route("/p2/paid-marketing/api/liine/calls/agent", methods=["POST"])

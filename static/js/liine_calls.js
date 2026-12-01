@@ -100,16 +100,20 @@ function drawStatus(){
   var st=S.st, s=st.sync||{}, c=st.counts||{}, calls=c.calls||{}, forms=c.forms||{}, ag=st.agreement||{};
   var running=s.status==="running", sc=s.counts||{}, agent=(sc.agent||{});
   if(running){
-    var ph=s.phase==="summarising"?"Agent reading calls: "+n(sc.read)+" of "+n(sc.toRead):(s.phase==="writing to the sheet"?"Writing into the sheet":(/^reading ./.test(s.phase||"")?s.phase.replace(/^reading /,"Reading the sheet: "):"Reading the sheet"));
+    var ph=s.phase==="summarising"?"Step 2 of 3: the agent is reading new transcripts, "+n(sc.read)+" of "+n(sc.toRead):
+      (s.phase==="writing to the sheet"?"Step 3 of 3: writing the summaries and Types into the sheet":
+      "Step 1 of 3: reading the sheet"+(/^reading ./.test(s.phase||"")?" ("+s.phase.replace(/^reading /,"")+")":""));
     live(ph+"…",true);
   } else if(s.status==="failed"){ live("Last read failed "+when(s.finishedAt)); }
   else live("Sheet read "+when(s.readAt));
-  var err=s.status==="failed"&&s.error?'<b>The last read did not finish.</b> '+esc(s.error):"";
+  var err=s.status==="failed"&&s.error?'<b>The last refresh did not finish.</b> '+esc(s.error):"";
+  if(S.refreshed&&!running) err=refreshResult(sc)+(err?"<br>"+err:"");
   var sw=st.sheetWrite||{}, last=sw.last||{};
-  if(!running&&sw.on&&last.error) err+=(err?"<br>":"")+"<b>The agent could not write into the sheet.</b> "+esc(last.error);
+  if(!running&&sw.on&&last.error&&!S.refreshed) err+=(err?"<br>":"")+"<b>The agent could not write into the sheet.</b> "+esc(last.error);
   if(!st.agentModel&&calls.withTranscript) err+=(err?"<br>":"")+"The agent is not switched on for this brand yet, so calls show the sheet's own Type and no new summary."+(st.isAdmin?" Choose a model below to switch it on.":" An admin can switch it on.");
   notice(err, s.status==="failed"?"bad":"");
   $("#syncBtn").disabled=running;
+  $("#syncBtn").querySelector&&$("#syncBtn").querySelector("span")&&($("#syncBtn").querySelector("span").textContent=running?"Refreshing…":"Refresh");
   var kp=function(k,v,d,col){return '<div class="ps-kpi ps-kpi-static" style="--kc:'+col+'"><div class="ps-kpi-h"><span class="k">'+esc(k)+'</span></div><span class="v">'+v+'</span><span class="ps-kd">'+d+'</span><div class="ps-kpi-f"></div></div>';};
   $("#kpis").innerHTML=
     kp("Calls and bookings",n(calls.rows),"Newest "+esc(calls.newest||"–"),"#818cf8")+
@@ -119,6 +123,16 @@ function drawStatus(){
     kp("Type agrees with the team",ag.n?pct(ag.same,ag.n):"–",ag.n?n(ag.same)+" of "+n(ag.n)+" calls the team typed by hand":"Shown once the agent has read calls the team typed by hand","#f59e0b")+
     kp("Written to the sheet",n(calls.inSheet||0),sw.on===false?"Writing to the sheet is switched off":"Calls from "+esc(sw.from||"–")+(calls.sheetAt?", last "+esc(when(calls.sheetAt)):""),"#f472b6");
   void agent;
+}
+
+// What a refresh the person started did, in one line (shown once it ends).
+function refreshResult(sc){
+  var a=sc.agent||{}, w=sc.sheet||{}, parts=[];
+  if(a.toRead==null) parts.push("the agent is switched off for this brand, so no transcript was read");
+  else parts.push(a.toRead?n(a.read)+" new transcript"+(a.read===1?"":"s")+" read"+(a.failed?" ("+n(a.failed)+" could not be read)":""):"no new transcripts to read");
+  if(w.error) parts.push("nothing written into the sheet yet (see below)");
+  else if(w.calls!=null) parts.push(w.written?n(w.written)+" call"+(w.written===1?"":"s")+" written into the sheet"+(w.formulas?", "+n(w.formulas)+" formulas filled":""):"the sheet was already up to date");
+  return "<b>Refreshed.</b> "+parts.join("; ")+"."+(w.error?"<br><b>The agent could not write into the sheet.</b> "+esc(w.error):"");
 }
 
 function opt(sel,list,all,keep){
@@ -197,7 +211,7 @@ function drawHow(){
       '<b>Vlookup</b> is the lead\'s email when it is in the sheet\'s Email list, #N/A otherwise.</p>')+
     '<p>Once the team pastes a transcript, the rest is the agent\'s: every hour it reads each brand\'s sheet again if it changed, reads the new calls and '+
     'writes their <b>Summary</b> and <b>Type</b> back into the sheet (Category follows from the sheet\'s own formula, and a new row gets the sheet\'s formulas filled down). '+
-    'A Type or summary the team typed is never written over, and a call the team re-types becomes theirs. <b>Read the sheet again</b> does it now. Nothing is written to Liine. '+
+    'A Type or summary the team typed is never written over, and a call the team re-types becomes theirs. <b>Refresh</b> does it all now. Nothing is written to Liine. '+
     'The Excel file has every column A to BA with the sheet\'s headers, the lookup table in AZ:BA, and the full transcript.</p>'+
     (lk.length?'<div class="lc-lk">'+lk.map(function(p){return '<span><b>'+esc(p[0])+'</b> → '+esc(p[1])+'</span>';}).join("")+'</div>':"");
 }
@@ -296,7 +310,7 @@ function init(){
   S.brand=(q.get("brand")||"").toLowerCase();
   if(q.get("tab")==="forms") S.tab="forms";
   $("#brandSel").addEventListener("change",function(){
-    S.brand=this.value; S.page=1; S.data=null; S.st&&(S.st.notConnected=false);
+    S.brand=this.value; S.page=1; S.data=null; S.refreshed=false; S.st&&(S.st.notConnected=false);
     history.replaceState(null,"","?brand="+encodeURIComponent(S.brand));
     $("#tableWrap").innerHTML=""; loadStatus(false);
   });
@@ -311,8 +325,10 @@ function init(){
   $("#prevBtn").addEventListener("click",function(){ if(S.page>1){S.page--;loadRows();} });
   $("#nextBtn").addEventListener("click",function(){ S.page++; loadRows(); });
   $("#syncBtn").addEventListener("click",function(){
-    var btn=this; btn.disabled=true;
+    var btn=this; btn.disabled=true; S.refreshed=false;
+    live("Step 1 of 3: reading the sheet…",true);
     getJSON(API+"/sync",{method:"POST",body:JSON.stringify({brand:S.brand})}).then(function(r){
+      S.refreshed=true;                                   // a refresh already running (the hourly one) is followed the same way
       if(r.note) notice(esc(r.note)); setTimeout(function(){loadStatus(false);},800);
     }).catch(function(e){ notice(esc(e.message),"bad"); btn.disabled=false; });
   });

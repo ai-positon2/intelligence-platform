@@ -100,7 +100,7 @@ def sheet_tabs(sheets, sid):
         status = getattr(getattr(e, "resp", None), "status", None)
         if status in (403, 404):
             raise SheetError("The platform cannot open this brand's sheet yet. Share it as Viewer with %s (the owner, or anyone who "
-                             "can share it, can do this), then press Read the sheet again. (%s)" % (SERVICE_ACCOUNT, _why(e)))
+                             "can share it, can do this), then press Refresh. (%s)" % (SERVICE_ACCOUNT, _why(e)))
         raise SheetError("Could not open the brand's sheet (%s)." % _why(e))
     return {s.get("properties", {}).get("title"): s.get("properties", {}) for s in meta.get("sheets", [])}
 

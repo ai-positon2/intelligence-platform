@@ -67,6 +67,8 @@ const tick = () => new Promise(r => setImmediate(r));
     el('#tableWrap').dispatchEvent({type: 'click', target: btn}); for (let i=0;i<10;i++) await tick();
     out.drawer = {hidden: el('#drawer').hidden, title: el('#drawerTitle').textContent, body: el('#drawerBody').innerHTML};
   }
+  if (DATA.action === 'refresh') { el('#syncBtn').dispatchEvent({type: 'click'}); for (let i=0;i<5;i++) await tick(); out.during = el('#liveText').textContent;
+    timers.splice(0).forEach(f => f()); for (let i=0;i<10;i++) await tick(); out.after = el('#notice').innerHTML; out.seen = seen; }
   if (DATA.action === 'forms') { segs[1].dispatchEvent({type: 'click'}); for (let i=0;i<10;i++) await tick(); out.formsTable = el('#tableWrap').innerHTML; out.seen = seen; }
   console.log(JSON.stringify(out));
 })().catch(e => { console.log(JSON.stringify({error: String(e && e.stack || e)})); });
@@ -199,3 +201,17 @@ def test_the_page_says_what_was_written_into_the_sheet_and_why_it_could_not_be()
     st["sheetWrite"] = {"on": False, "from": "2026-11-23", "last": {"error": "old"}}
     out = run({"search": "?brand=pschr", "routes": {"/calls/status": st, "/calls/rows": rows_for(lay)}})
     assert "switched off" in out["kpis"] and "could not write" not in out["notice"]
+
+
+def test_refresh_runs_every_step_and_says_what_it_did():
+    lay = lc.Layout("calls")
+    st = status({"calls": lay.header, "forms": lc.header("forms")})
+    st["sync"]["counts"] = {"agent": {"toRead": 3, "read": 3, "failed": 0}, "sheet": {"calls": 9, "written": 3, "formulas": 2, "typed": 6}}
+    out = run({"search": "?brand=pschr", "action": "refresh",
+               "routes": {"/calls/sync": {"started": True}, "/calls/status": st, "/calls/rows": rows_for(lay)}})
+    assert any("/calls/sync" in u for u in out["seen"]) and out["during"].startswith("Step 1 of 3")
+    assert "Refreshed." in out["after"] and "3 new transcripts read" in out["after"] and "3 calls written into the sheet, 2 formulas filled" in out["after"]
+    st["sync"]["counts"] = {"agent": {"toRead": 0, "read": 0, "failed": 0}, "sheet": {"error": "Share it as Editor with signal-tracker@x."}}
+    out = run({"search": "?brand=pschr", "action": "refresh",
+               "routes": {"/calls/sync": {"started": True}, "/calls/status": st, "/calls/rows": rows_for(lay)}})
+    assert "no new transcripts to read" in out["after"] and "could not write into the sheet" in out["after"] and "Editor" in out["after"]

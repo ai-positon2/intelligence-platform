@@ -308,7 +308,7 @@ def test_a_sheet_not_shared_says_who_to_share_it_with():
             raise Refused()
     with pytest.raises(job.SheetError) as e:
         job.read_tab(Sheets({}), "sid", "Liine Calls")
-    assert job.SERVICE_ACCOUNT in str(e.value) and "Read the sheet again" in str(e.value) and "403" in str(e.value)
+    assert job.SERVICE_ACCOUNT in str(e.value) and "Refresh" in str(e.value) and "403" in str(e.value)
 
 
 def test_build_rows_keeps_an_earlier_summary_only_while_the_input_is_the_same():
