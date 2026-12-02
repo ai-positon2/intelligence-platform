@@ -1,6 +1,6 @@
 {% extends "_paid_base.html" %}
 {% block title %}Creative Analysis{% endblock %}
-{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/creative_analysis.css') }}?v=1">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/creative_analysis.css') }}?v=2">{% endblock %}
 {% block content %}
 <div class="pm ca" id="ca">
   <section class="pm-hero">
@@ -45,8 +45,11 @@
         <select id="partner"><option value="">Partnership + brand</option><option value="1">Partnership ads</option><option value="0">Brand ads</option></select></label>
       <label>Judge by <select id="group">
         <option value="ad">Each ad</option><option value="name">Ad name (same creative across ad sets)</option></select></label>
+      <label>Show <select id="show">
+        <option value="run">Running ads</option><option value="paused">Paused ads and ad sets</option>
+        <option value="both">Running + paused ads and ad sets</option><option value="all">Every ad with spend (paused campaigns, archived too)</option></select></label>
       <label id="goalWrap" style="display:none">Goal <select id="goal"><option value="roas">Purchases (ROAS)</option><option value="cpl">Leads (cost per lead)</option></select></label>
-      <span class="badge" id="scopeBadge" title="Totals and the average count everything the account spent in the range, paused campaigns and ads included, matching the account total in Ads Manager and Google Ads. Only ads running now are judged.">All campaigns · running ads judged</span>
+      <span class="badge" id="scopeBadge" title="Totals and the average count everything the account spent in the range, paused campaigns and ads included, matching the account total in Ads Manager and Google Ads. The Show filter picks which ads are judged and listed.">All campaigns · running ads judged</span>
     </div>
     <div class="bar rules">
       <span><b>Scale</b> when <span class="mWord">ROAS</span> ≥ <input type="number" id="scaleX" step="0.05" value="1.2">× average and ≥ <input type="number" id="minPurch" step="1" value="2"> <span id="purchWord">purchases</span></span>
@@ -71,6 +74,6 @@
 {% block scripts %}
 <script src="{{ url_for('static', filename='js/pm_picker.js') }}?v=1"></script>
 <script src="{{ url_for('static', filename='js/pm_platform.js') }}?v=7"></script>
-<script src="{{ url_for('static', filename='js/creative_analysis_data.js') }}?v=1"></script>
-<script src="{{ url_for('static', filename='js/creative_analysis.js') }}?v=1"></script>
+<script src="{{ url_for('static', filename='js/creative_analysis_data.js') }}?v=2"></script>
+<script src="{{ url_for('static', filename='js/creative_analysis.js') }}?v=2"></script>
 {% endblock %}
