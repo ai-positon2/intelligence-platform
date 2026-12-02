@@ -20,6 +20,7 @@ import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from difflib import SequenceMatcher
 
 DEFAULT_CHANNEL = "C05SWCJHMDF"
 KEY_ITEMS = "dailytodo:items"
@@ -136,6 +137,28 @@ def is_review(text):
     return bool(re.match(r"^[^:]{1,80}:\s*review\s*:", str(text or ""), re.I))
 
 
+SAME_RATIO = 0.8                   # two item texts this alike (or one inside the other) are the same task worded twice
+DONE_WINDOW_DAYS = 45
+
+
+def same_task(a, b):
+    """Whether two item texts say the same thing: the agent words an open task a little differently from one day to the next, and a new wording is a new id."""
+    a, b = norm(a), norm(b)
+    if not a or not b or sorted(re.findall(r"\d+", a)) != sorted(re.findall(r"\d+", b)):
+        return False                                                                # different numbers (invoice 1234, item 2) are different tasks
+    if a == b or (min(len(a), len(b)) >= 25 and (a in b or b in a)):
+        return True
+    return SequenceMatcher(None, a, b).ratio() >= SAME_RATIO
+
+
+def _recent(v, today):
+    day = (v.get("doneAt") or v.get("firstOn") or "")[:10]
+    try:
+        return (dt.date.fromisoformat(today) - dt.date.fromisoformat(day)).days <= DONE_WINDOW_DAYS
+    except ValueError:
+        return True
+
+
 def plan(items, am, fresh, today):
     """The ids that go in `am`'s list today: items still open (oldest first), then the new ones that were never done or listed. Adds the new ones
     to `items`. Returns the ids, at most MAX_PER_AM."""
@@ -144,6 +167,9 @@ def plan(items, am, fresh, today):
         k = item_id(am, text)
         if k in items:
             continue                                                                # done already, or already open (and in `keep`)
+        if any(v["am"] == am and v["status"] in ("open", "done") and (v["status"] == "open" or _recent(v, today)) and same_task(v["text"], text)
+               for v in items.values()):
+            continue                                                                # the same task in other words: done already, or already listed
         items[k] = {"am": am, "text": text, "status": "open", "firstOn": today, "doneBy": "", "doneAt": ""}
         keep.append(k)
     keep.sort(key=lambda k: (is_review(items[k]["text"]), items[k]["firstOn"]))                  # the tasks first, the reviews after them
@@ -349,7 +375,7 @@ def handle_action(store, deliver, payload, people, now=None):
     ticked = {o.get("value") for o in act.get("selected_options") or []}
     before = _shown_ticked(payload, act.get("block_id"))
     who = (payload.get("user") or {}).get("id") or ""
-    changed = 0
+    changed, touched = 0, set()
     with _locked(store):
         items = _items(store)
         for k in shown:
@@ -364,8 +390,15 @@ def handle_action(store, deliver, payload, people, now=None):
             if items[k]["status"] != want:
                 items[k].update(status=want, doneBy=who if want == "done" else "", doneAt=now.isoformat() if want == "done" else "")
                 changed += 1
+                touched.add(k)
         if changed:
             store.state_set(KEY_ITEMS, items)
     if changed:
         deliver.update_message(msg["channel"], ts, summary_text(msg["sections"]), build_blocks(msg["sections"], items, people, msg["label"], msg.get("date")))
+        for other, m in msgs.items():                                               # every other message that lists the item shows it ticked too, not only this one
+            if other != ts and any(k in touched for sec in m.get("sections") or [] for k in sec.get("ids") or []):
+                try:
+                    deliver.update_message(m["channel"], other, summary_text(m["sections"]), build_blocks(m["sections"], items, people, m["label"], m.get("date")))
+                except Exception:                                                   # noqa: BLE001 (an old message that cannot be redrawn must not fail the tick)
+                    pass
     return changed

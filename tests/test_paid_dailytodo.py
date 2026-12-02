@@ -306,3 +306,25 @@ def test_siddesh_accounts_and_open_items_all_move_to_ebin():
     t.run(s, d, groups={"Ebin V Edison": ["D&J"]}, people=PEOPLE, ask=asker({"Ebin V Edison": '{"items": []}'}), now=NOW, owner=paid_am.owner_of)
     items = s.state_get(t.KEY_ITEMS)
     assert items[t.item_id("Ebin V Edison", old)]["am"] == "Ebin V Edison" and t.item_id("Siddesh SB", old) not in items
+
+
+def test_a_task_the_agent_words_differently_is_not_listed_again_when_it_is_done_or_already_open():
+    s, d1, d2, ts1, a, b = _two_days()
+    items = s.state_get(t.KEY_ITEMS)
+    open_text, done_text = items[a]["text"], items[b]["text"]
+    t.handle_action(s, d1, tick(ts1, [b], blocks=d1.posted[0][2]), PEOPLE, now=NOW)                         # b is done
+    again = json.dumps({"items": [done_text.replace("send", "please send") + ".", open_text + " today", "Monster: a task that is really new"]})
+    t.run(s, d2, groups=GROUPS, people=PEOPLE, ask=asker({"Siddesh": again}), now=NOW + dt.timedelta(days=1))
+    texts = [o["text"]["text"] for o in d2.posted[0][2][3]["elements"][0]["options"]]
+    assert texts == [open_text, "Monster: a task that is really new"]                                      # no second b, no second a, the new one is added
+
+
+def test_a_tick_redraws_every_message_that_lists_the_item_not_only_the_one_clicked():
+    s, d1, d2, ts1, a, b = _two_days()
+    t.run(s, d2, groups=GROUPS, people=PEOPLE, ask=asker({}), now=NOW + dt.timedelta(days=1))
+    ts2 = next(k for k in s.state_get(t.KEY_MESSAGES) if k != ts1)
+    later = NOW + dt.timedelta(days=1, hours=1)
+    assert t.handle_action(s, d2, tick(ts2, [a], blocks=d2.posted[0][2]), PEOPLE, now=later) == 1
+    redrawn = {u[1]: u[3] for u in d2.updated}
+    assert set(redrawn) == {ts1, ts2}                                                                       # yesterday's message was redrawn as well
+    assert [o["value"] for o in redrawn[ts1][3]["elements"][0]["initial_options"]] == [a]
