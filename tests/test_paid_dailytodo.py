@@ -18,11 +18,11 @@ class Store:
     def __init__(self):
         self.d = {}
 
-    def state_get(self, k):
-        return self.d.get(k)
+    def state_get(self, k):                                                            # like the real store (JSON in Postgres): every read is its own copy
+        return json.loads(self.d[k]) if k in self.d else None
 
     def state_set(self, k, v):
-        self.d[k] = v
+        self.d[k] = json.dumps(v)
 
     def claim(self, k, s):
         return True
@@ -57,8 +57,10 @@ def asker(answers):
     return lambda am, accounts, done: answers.get(am, '{"items": []}')
 
 
-def tick(ts, values, block="todo_0"):
-    return {"actions": [{"action_id": "todo_check", "block_id": block, "selected_options": [{"value": v} for v in values]}], "message": {"ts": ts}, "user": {"id": "U0SIDDESH1"}}
+def tick(ts, values, block="todo_0", blocks=None):
+    """A Slack click payload. Real ones carry the message as Slack holds it (`blocks`), which is what the box looked like to the person."""
+    message = {"ts": ts} if blocks is None else {"ts": ts, "blocks": blocks}
+    return {"actions": [{"action_id": "todo_check", "block_id": block, "selected_options": [{"value": v} for v in values]}], "message": message, "user": {"id": "U0SIDDESH1"}}
 
 
 def test_items_are_read_from_the_agents_json_or_a_bullet_list():
@@ -100,7 +102,50 @@ def test_a_ticked_item_is_done_redrawn_ticked_and_never_listed_again_while_an_op
     assert texts == ["Monster: add stock feed", "D&J: send the weekly report"]                # the done one is gone, the open one carried, the new one added
     notes = [o["description"]["text"] for o in d2.posted[0][2][3]["elements"][0]["options"]]
     assert notes == ["assigned 18 Nov (yesterday)", "assigned 19 Nov (today)"]                   # the carried item shows when it was first assigned
-    assert t.handle_action(s, d, tick(ts, []), PEOPLE, now=NOW) == 1 and s.state_get(t.KEY_ITEMS)[first]["status"] == "open"   # unticking puts it back
+    assert t.handle_action(s, d, tick(ts, [], blocks=d.updated[0][3]), PEOPLE, now=NOW) == 1 and s.state_get(t.KEY_ITEMS)[first]["status"] == "open"   # unticking puts it back
+
+
+def _two_days(ask_second=None):
+    """Day one lists two items; day two (nothing new) lists the same two again, carried over. Returns the store, both Delivers, both message ids and the item ids."""
+    s, d1, d2 = Store(), Deliver(), Deliver()
+    t.run(s, d1, groups=GROUPS, people=PEOPLE, ask=asker({"Siddesh": TWO}), now=NOW)
+    ts1 = next(iter(s.state_get(t.KEY_MESSAGES)))
+    a, b = [o["value"] for o in d1.posted[0][2][3]["elements"][0]["options"]]
+    return s, d1, d2, ts1, a, b
+
+
+def test_a_tick_in_an_old_message_does_not_undo_an_item_ticked_in_a_newer_one():
+    s, d1, d2, ts1, a, b = _two_days()
+    t.run(s, d2, groups=GROUPS, people=PEOPLE, ask=asker({}), now=NOW + dt.timedelta(days=1))              # the same two items, carried over
+    ts2 = next(k for k in s.state_get(t.KEY_MESSAGES) if k != ts1)
+    later = NOW + dt.timedelta(days=1, hours=1)
+    assert t.handle_action(s, d2, tick(ts2, [a], blocks=d2.posted[0][2]), PEOPLE, now=later) == 1          # a is ticked in today's message
+    # yesterday's message still shows a as empty; ticking b there sends only [b]
+    assert t.handle_action(s, d1, tick(ts1, [b], blocks=d1.posted[0][2]), PEOPLE, now=later) == 1
+    items = s.state_get(t.KEY_ITEMS)
+    assert items[a]["status"] == "done" and items[b]["status"] == "done"                                   # a stays done
+    assert len(d1.updated[-1][3][3]["elements"][0]["initial_options"]) == 2                                  # the redraw shows both ticked now
+    assert t.handle_action(s, d1, tick(ts1, [a], blocks=d1.updated[-1][3]), PEOPLE, now=later) == 1          # unticking b there still works
+    assert s.state_get(t.KEY_ITEMS)[a]["status"] == "done" and s.state_get(t.KEY_ITEMS)[b]["status"] == "open"
+
+
+def test_a_click_without_the_message_attached_only_ticks_and_never_unticks():
+    s, d1, d2, ts1, a, b = _two_days()
+    assert t.handle_action(s, d1, tick(ts1, [a]), PEOPLE, now=NOW) == 1
+    assert t.handle_action(s, d1, tick(ts1, [b]), PEOPLE, now=NOW) == 1                                      # a is not in this click, but it is not undone
+    assert [s.state_get(t.KEY_ITEMS)[k]["status"] for k in (a, b)] == ["done", "done"]
+
+
+def test_a_tick_made_while_the_next_list_is_being_prepared_is_not_lost():
+    s, d1, d2, ts1, a, b = _two_days()
+
+    def ask(am, accounts, done):                                                       # the agent takes minutes; someone ticks yesterday's item meanwhile
+        if am == "Siddesh":
+            t.handle_action(s, d1, tick(ts1, [a], blocks=d1.posted[0][2]), PEOPLE, now=NOW)
+        return '{"items": []}'
+    t.run(s, d2, groups=GROUPS, people=PEOPLE, ask=ask, now=NOW + dt.timedelta(days=1))
+    assert s.state_get(t.KEY_ITEMS)[a]["status"] == "done"                                      # the run did not write its older copy over the tick
+    assert [o["value"] for o in d2.posted[0][2][3]["elements"][0]["options"]] == [b]            # and today's list does not show it
 
 
 def test_a_failed_post_is_not_remembered_and_one_managers_failure_does_not_stop_the_rest():
