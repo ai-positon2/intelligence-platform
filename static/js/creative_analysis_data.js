@@ -62,6 +62,17 @@ function campaignActive(D, a){
   return !!D._liveCamps[a.campaign];
 }
 
+/* The Show filter: which ads are listed and judged. "run" (default) running ads; "paused" the ad or its ad set (Google: ad
+   group) paused while the campaign is on; "both" those two; "all" every ad with spend (paused campaigns, archived, removed). */
+function shownFn(D, show){
+  var google = D.platform === "google";
+  var running = function(a){ return a.status === "ACTIVE"; };
+  var paused = function(a){ return (google ? a.status === "PAUSED" : a.status === "PAUSED" || a.status === "ADSET_PAUSED") && campaignActive(D, a); };
+  return show === "paused" ? paused : show === "both" ? function(a){ return running(a) || paused(a); } : show === "all" ? function(){ return true; } : running;
+}
+var STATUS_WORD = {ADSET_PAUSED:"ad set paused", CAMPAIGN_PAUSED:"campaign paused", ARCHIVED:"archived", DELETED:"deleted", REMOVED:"removed", WITH_ISSUES:"with issues", DISAPPROVED:"disapproved"};
+function statusWord(a, google){ return a.status === "PAUSED" ? (google ? "paused" : "ad paused") : STATUS_WORD[a.status] || String(a.status || "").replace(/_/g, " ").toLowerCase(); }
+
 /* broad format for the Ads filter: single and flexible images together, single and flexible videos together */
 function kindOf(a, google){ var f = String(a.format || ""); return google ? (f || "Other") : /video/i.test(f) ? "Video" : /image/i.test(f) ? "Image" : (f || "Other"); }
 function partLabel(a){ return a.partnership === true ? "Partnership ad" : a.partnership === false ? "Brand ad" : "Not known"; }
@@ -77,9 +88,9 @@ function defaultGoal(D){
   return rev > 0 ? "roas" : leads > 0 ? "cpl" : "roas";
 }
 
-/* o: {since, until, campaign, kind, partner, goal, scaleX, keepX, minRes, minSpend (null = D.tooEarlyX average costs per result, 1 by default)} */
+/* o: {since, until, campaign, kind, partner, show (see shownFn), goal, scaleX, keepX, minRes, minSpend (null = D.tooEarlyX average costs per result, 1 by default)} */
 function compute(D, o){
-  var keep = adFilter(o.kind, o.partner, D.platform === "google"), perAd = {}, order = [], total = blank(), paused = blank(), all = blank();
+  var keep = adFilter(o.kind, o.partner, D.platform === "google"), shown = shownFn(D, o.show), perAd = {}, order = [], total = blank(), paused = blank(), all = blank();
   D.rows.forEach(function(r){
     if (r[F.date] < o.since || r[F.date] > o.until) return;
     var ad = D.ads[r[F.ad]];
@@ -87,7 +98,7 @@ function compute(D, o){
     add(all, r);
     if (keep && !keep(ad)) return;
     add(total, r);
-    if (ad.status !== "ACTIVE"){ add(paused, r); return; }
+    if (!shown(ad)){ add(paused, r); return; }                          // "paused": spend of ads the Show filter leaves out
     var t = perAd[r[F.ad]];
     if (!t){ t = perAd[r[F.ad]] = blank(); t.ad = ad; t.ads = [ad]; order.push(r[F.ad]); }
     add(t, r);
@@ -127,7 +138,7 @@ function groupBy(list, keyFn, labelFn, goal){
   return order.map(function(k){ return finish(m[k], goal); });
 }
 
-/* each running ad, or ads sharing a name merged into one row ("name") */
+/* each ad the Show filter picks, or ads sharing a name merged into one row ("name") */
 function creatives(C, by, money0){
   var list = C.perAd;
   if (by === "name"){
@@ -153,7 +164,7 @@ function nameDelim(names){
 /* a text cell must never run as a formula in Excel; a number is left alone */
 function csvCell(v){ if (v == null) v = ""; var num = typeof v === "number"; v = String(v); if (!num && /^[=+\-@\t\r]/.test(v)) v = "'" + v; return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }
 
-var api = {VERDICTS:VERDICTS, VLABEL:VLABEL, F:F, TAGS:TAGS, shift:shift, daysBetween:daysBetween, blank:blank, finish:finish, campaignActive:campaignActive, lastDay:lastDay, presetRange:presetRange, kindOf:kindOf,
+var api = {VERDICTS:VERDICTS, VLABEL:VLABEL, F:F, TAGS:TAGS, shift:shift, daysBetween:daysBetween, blank:blank, finish:finish, campaignActive:campaignActive, shownFn:shownFn, statusWord:statusWord, lastDay:lastDay, presetRange:presetRange, kindOf:kindOf,
   partLabel:partLabel, adFilter:adFilter, defaultGoal:defaultGoal, compute:compute, judge:judge, metricName:metricName, metricText:metricText, groupBy:groupBy,
   creatives:creatives, tagsOf:tagsOf, isUgc:isUgc, nameDelim:nameDelim, csvCell:csvCell};
 if (typeof module !== "undefined" && module.exports) module.exports = api; else root.CAData = api;

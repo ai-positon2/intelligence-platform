@@ -201,3 +201,33 @@ def test_the_agent_is_on_the_paid_marketing_page_the_palettes_the_hub_counts_the
     assert "—" not in card and "–" not in card
     a = vimi_catalog.BY_ID["creative-analysis"]
     assert a["page"] == PAGE and any(r["path"] == API for r in a["reads"])
+
+
+SHOW = """
+const CA = require(process.argv[1]);
+const D = {since:"2026-11-01", until:"2026-11-26", platform:"meta", account:{},
+  ads:[{id:"1", name:"Run", status:"ACTIVE", campaign:"On", campaign_status:"ACTIVE"},
+       {id:"2", name:"AdOff", status:"PAUSED", campaign:"On", campaign_status:"ACTIVE"},
+       {id:"3", name:"SetOff", status:"ADSET_PAUSED", campaign:"On", campaign_status:"ACTIVE"},
+       {id:"4", name:"CampOff", status:"CAMPAIGN_PAUSED", campaign:"Off", campaign_status:"PAUSED"}],
+  rows:[0,1,2,3].map(i => ["2026-11-20", i, 100, 1000, 10, 1, 200, 0, 300, 60, 0])};
+const out = {};
+["run", "paused", "both", "all"].forEach(s => {
+  const C = CA.compute(D, {since:"2026-11-01", until:"2026-11-26", goal:"roas", show:s});
+  out[s] = {ids:C.perAd.map(t => t.ad.id).join(","), spend:C.total.spend, left:C.total.paused.spend, avg:C.rules.avg, hold:C.total.all.hold};
+});
+out.words = D.ads.map(a => CA.statusWord(a, false));
+console.log(JSON.stringify(out));
+"""
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node is not installed")
+def test_the_show_filter_lists_paused_ads_and_ad_sets_on_request_while_totals_and_the_average_stay_the_whole_account():
+    out = subprocess.run(["node", "-e", SHOW, os.path.join(ROOT, "static", "js", "creative_analysis_data.js")], capture_output=True, text=True, timeout=30)
+    assert out.returncode == 0, out.stderr
+    j = json.loads(out.stdout)
+    assert [j[s]["ids"] for s in ("run", "paused", "both", "all")] == ["1", "2,3", "1,2,3", "1,2,3,4"]
+    assert all(j[s]["spend"] == 400 and j[s]["avg"] == 2 for s in j if s != "words")   # the benchmark never moves with the filter
+    assert j["run"]["left"] == 300 and j["all"]["left"] == 0
+    assert j["run"]["hold"] == 0.2                                                       # ThruPlays ÷ 3-second plays
+    assert j["words"] == ["active", "ad paused", "ad set paused", "campaign paused"]

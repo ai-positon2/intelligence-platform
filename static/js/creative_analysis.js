@@ -129,7 +129,7 @@ function range(){
 }
 function compute(){
   var r = range();
-  var C = CA.compute(D, {since:r[0], until:r[1], campaign:$("#campaign").value, kind:$("#kind").value, partner:G ? "" : $("#partner").value, goal:S.goal,
+  var C = CA.compute(D, {since:r[0], until:r[1], campaign:$("#campaign").value, kind:$("#kind").value, partner:G ? "" : $("#partner").value, show:$("#show").value, goal:S.goal,
                          scaleX:$("#scaleX").value, keepX:$("#keepX").value, minRes:$("#minPurch").value, minSpend:S.minSpendTouched ? $("#minSpend").value : null});
   var cpr = C.total.all.cpr;
   if (!S.minSpendTouched) $("#minSpend").value = C.rules.autoMin;
@@ -137,6 +137,10 @@ function compute(){
   $("#minSpendNote").textContent = S.minSpendTouched ? "(" + xs + "account " + L.cpr + " is " + cost(C.rules.autoMin) + ")" : x === 1 ? "(one average " + L.cpr + ")" : "(" + xs + "the " + cost(cpr) + " account " + L.cpr + ")";
   return C;
 }
+var SHOW_WORDS = {run:"running ads", paused:"paused ads and ad sets", both:"running + paused ads", all:"every ad with spend"};
+function noRev(c){ return !(S.goal === "cpl" && c.k === "rev"); }   // value columns only when judging on ROAS
+function hidden(){ return $("#show").value === "run" ? "paused campaigns and ads" : "ads not shown"; }
+function stTag(a){ return a.status === "ACTIVE" ? "" : '<span class="st">' + esc(CA.statusWord(a, G)) + "</span>"; }
 function creatives(C){ return CA.creatives(C, $("#group").value, function(x){ return money0.format(x); }); }
 function judge(t, R){ return CA.judge(t, R, function(x){ return money0.format(x); }); }
 function groupBy(list, keyFn, labelFn){ return CA.groupBy(list, keyFn, labelFn, S.goal); }
@@ -223,12 +227,13 @@ function render(){
   var vk = function(v){ var a = by(v), sp = a.reduce(function(s, t){ return s + t.spend; }, 0); return kv(v.toLowerCase(), VLABEL[v], cnt(a.length), big(sp) + " · " + (T.spend ? (sp / T.spend * 100).toFixed(0) : 0) + "% of spend"); };
   var lead = S.goal === "cpl";
   $("#kpis").innerHTML = kv("", F ? "Spend · " + esc(fl) : "Spend · all campaigns", big(T.spend),
-      C.since + " → " + C.until + (F && A.spend ? " · " + (T.spend / A.spend * 100).toFixed(0) + "% of all spend" : "") + (P.spend >= 1 ? "<br>incl. " + big(P.spend) + " from paused campaigns and ads" : ""), money.format(T.spend))
-    + (lead ? kv("", L.Purchases, cnt(T.res), (P.res ? cnt(P.res) + " from paused campaigns and ads" : ""))
-            : kv("", L.value, big(T.rev), cnt(T.purch) + " " + L.purchases + (P.purch ? " (" + cnt(P.purch) + " from paused campaigns and ads)" : ""), money.format(T.rev)))
+      C.since + " → " + C.until + (F && A.spend ? " · " + (T.spend / A.spend * 100).toFixed(0) + "% of all spend" : "") + (P.spend >= 1 ? "<br>incl. " + big(P.spend) + " from " + hidden() : ""), money.format(T.spend))
+    + (lead ? kv("", L.Purchases, cnt(T.res), (P.res ? cnt(P.res) + " from " + hidden() : ""))
+            : kv("", L.value, big(T.rev), cnt(T.purch) + " " + L.purchases + (P.purch ? " (" + cnt(P.purch) + " from " + hidden() + ")" : ""), money.format(T.rev)))
     + (F ? kv("", L.metric + " · " + esc(fl), T.spend ? mtext(T) : "—", lead ? cnt(T.res) + " " + L.purchases : L.cpr + " " + cost(T.cpr)) : "")
     + kv("avg", (F ? "Average " + L.metric + " · all ads" : "Average " + L.metric) + " (benchmark)", A.spend ? mtext(A) : "—", lead ? cnt(A.res) + " " + L.purchases : L.cpr + " " + cost(A.cpr))
     + VERDICTS.map(vk).join("");
+  $("#scopeBadge").textContent = "All campaigns · " + SHOW_WORDS[$("#show").value].replace("ad sets", L.adsets) + " judged";
   renderCreatives(C, list); renderHooks(C, list); renderFormats(C, list);
 }
 
@@ -243,7 +248,7 @@ function renderCreatives(C, list){
   var cols = [
     {k:"thumb", h:"", f:function(t){ return thumb(t.ad); }, v:function(){ return 0; }},
     {k:"name", h:"Creative", v:function(t){ return t.ad.name.toLowerCase(); }, f:function(t){
-      return '<div class="name">' + esc(t.ad.name) + '</div><div class="small">' + esc(t.ad.format) +
+      return '<div class="name">' + esc(t.ad.name) + stTag(t.ad) + '</div><div class="small">' + esc(t.ad.format) +
         (t.ad.partnership ? ' · <span style="color:var(--avg)">Partnership' + (t.ad.partnership_ids ? " (" + esc(t.ad.partnership_ids) + ")" : "") + "</span>" : "") +
         (t.ad.cta && !G ? " · " + esc(t.ad.cta) : "") + " · " + esc(t.ad.campaign) + (multi && t.ads.length > 1 ? " · in " + t.ads.length + " " + L.adsets : " · " + esc(t.ad.adset)) + "</div>" +
         (G && t.ad.hook ? '<div class="small hook">“' + esc(t.ad.hook) + "”</div>" : "") + '<div class="small">' + links(t.ad) + "</div>"; }},
@@ -262,6 +267,7 @@ function renderCreatives(C, list){
   ]).concat([
     {k:"ctr", h:"CTR", num:1, title:L.ctrT, f:function(t){ return pct(t.ctr, 2); }},
     {k:"hook", h:L.hook, num:1, title:L.hookT, f:function(t){ return pct(t.hook); }},
+    {k:"hold", h:L.hold, num:1, title:L.holdT, f:function(t){ return pct(t.hold); }},
     {k:"v3", h:L.v3, num:1, title:L.v3T, f:function(t){ return num(t.v3); }},
   ]);
   if (!cols.some(function(c){ return c.k === S.sort.creatives[0]; })) S.sort.creatives = ["spend", -1];
@@ -288,7 +294,7 @@ function renderHooks(C, list){
     tip:t.ad.name + "\n" + L.hook + " " + pct(t.hook) + " · " + L.hold + " " + pct(t.hold) + " · " + L.metric + " " + mtext(t) + "\n" + quad(t)}; });
   var vcols = [
     {k:"thumb", h:"", f:function(t){ return thumb(t.ad); }, v:function(){ return 0; }},
-    {k:"name", h:"Video", v:function(t){ return t.ad.name.toLowerCase(); }, f:function(t){ return '<div class="name">' + esc(t.ad.name) + '</div><div class="small hook">' + esc(t.ad.hook ? "“" + t.ad.hook + "”" : "") + "</div>"; }},
+    {k:"name", h:"Video", v:function(t){ return t.ad.name.toLowerCase(); }, f:function(t){ return '<div class="name">' + esc(t.ad.name) + stTag(t.ad) + '</div><div class="small hook">' + esc(t.ad.hook ? "“" + t.ad.hook + "”" : "") + "</div>"; }},
     {k:"hook", h:L.hook, num:1, title:L.hookT, f:function(t){ return '<span class="' + (t.hook >= avgHook ? "up" : "down") + '">' + pct(t.hook) + "</span>"; }},
     {k:"hold", h:L.hold, num:1, title:L.holdT, f:function(t){ return '<span class="' + (t.hold >= avgHold ? "up" : "down") + '">' + pct(t.hold) + "</span>"; }},
     {k:"v3", h:L.v3, num:1, f:function(t){ return num(t.v3); }},
@@ -306,9 +312,11 @@ function renderHooks(C, list){
     {k:"spend", h:"Spend", num:1, f:function(g){ return money0.format(g.spend); }},
     {k:"score", h:L.metric, num:1, f:function(g){ return mtext(g); }},
     {k:"ratio", h:"vs avg", num:1, f:function(g){ return vsAvg(g, R.avg); }},
+    {k:"rev", h:L.value, num:1, f:function(g){ return money0.format(g.rev); }},
     {k:"res", h:L.purch, num:1, f:function(g){ return cnt(g.res); }},
     {k:"ctr", h:"CTR", num:1, f:function(g){ return pct(g.ctr, 2); }},
-    {k:"hook", h:L.hook, num:1, f:function(g){ return pct(g.hook); }},
+    {k:"hook", h:L.hook, num:1, title:L.hookT, f:function(g){ return pct(g.hook); }},
+    {k:"hold", h:L.hold, num:1, title:L.holdT, f:function(g){ return pct(g.hold); }},
     {k:"verdict", h:"Verdict", v:function(g){ return VERDICTS.indexOf(g.verdict); }, f:function(g){ return pill(g.verdict); }},
   ];
   $("#tab-hooks").innerHTML =
@@ -320,7 +328,7 @@ function renderHooks(C, list){
                     lines:lines(R).slice(1), vline:avgHook}) + table("t-vid", vcols, vids, "hooks") + "</div>" +
     '<div class="card"><h2>' + (G ? "Headlines: which first headline makes money" : "Copy hooks: which opening lines make money") + "</h2>" +
       '<p class="sub">' + (G ? "Ads and asset groups grouped by the headline that shows first (the one pinned to position 1, else the first written), judged with the same rules. Google mixes headlines in its own order, so this is a lead, not proof."
-        : "Ads grouped by the first line of their primary text (what shows before \"See more\"), judged with the same rules.") + "</p>" + table("t-copy", ccols, copy, "copy") + "</div>";
+        : "Ads grouped by the first line of their primary text (what shows before \"See more\"), judged with the same rules.") + "</p>" + table("t-copy", ccols.filter(noRev), copy, "copy") + "</div>";
 }
 
 function renderFormats(C, list){
@@ -335,14 +343,22 @@ function renderFormats(C, list){
       {k:"score", h:L.metric, f:function(g){ return '<div class="barcell"><div style="display:flex;justify-content:space-between"><b>' + mtext(g) + "</b>" + vsAvg(g, R.avg) + "</div>" +
         '<div style="position:relative"><div class="b" style="width:' + (g.score / maxS * 100) + "%;background:" + vcolor(g.verdict) + '"></div>' +
         '<div style="position:absolute;top:-3px;left:' + (R.avg / maxS * 100) + '%;width:2px;height:14px;background:var(--avg)" title="Average"></div></div></div>'; }},
-      {k:"cpr", h:L.cpr, num:1, f:function(g){ return cost(g.cpr); }},
+    ].concat(lead ? [
+      {k:"res", h:L.purch, num:1, f:function(g){ return cnt(g.res); }},
+    ] : [
+      {k:"rev", h:L.value, num:1, f:function(g){ return money0.format(g.rev); }},
+      {k:"purch", h:L.purch, num:1, f:function(g){ return cnt(g.purch); }},
+    ]).concat([
       {k:"ctr", h:"CTR", num:1, f:function(g){ return pct(g.ctr, 2); }},
       {k:"cvr", h:"Conv. rate", num:1, title:G ? "Conversions ÷ clicks" : (lead ? "Leads" : "Purchases") + " ÷ link clicks", f:function(g){ return pct(g.cvr, 2); }},
-      {k:"v3", h:L.v3, num:1, f:function(g){ return num(g.v3); }},
-      {k:"hook", h:L.hook, num:1, f:function(g){ return pct(g.hook); }},
+      {k:"hook", h:L.hook, num:1, title:L.hookT, f:function(g){ return pct(g.hook); }},
+      {k:"hold", h:L.hold, num:1, title:L.holdT, f:function(g){ return pct(g.hold); }},
+    ]).concat(lead ? [] : [
+      {k:"cpr", h:L.cpr, num:1, title:L.cpr + ", for reference: verdicts use ROAS", f:function(g){ return '<span class="small">' + cost(g.cpr) + "</span>"; }},
+    ]).concat([
       {k:"mix", h:"Creatives by verdict", v:function(g){ return g.verdicts[0][1]; }, f:function(g){ return g.verdicts.filter(function(x){ return x[1]; }).map(function(x){ return '<span class="pill v-' + x[0] + '" style="margin:1px">' + x[1] + " " + VLABEL[x[0]].toLowerCase() + "</span>"; }).join(" "); }},
-    ];
-    if (!S.sort[id]) S.sort[id] = ["spend", -1];
+    ]);
+    if (!S.sort[id] || !cols.some(function(c){ return c.k === S.sort[id][0]; })) S.sort[id] = ["spend", -1];
     return table("t-" + id, cols, gs, id);
   }
   var unknownPartner = C.perAd.filter(function(t){ return t.ad.partnership == null; }).length;
@@ -369,16 +385,18 @@ function renderFormats(C, list){
     {k:"spend", h:"Spend", num:1, f:function(g){ return money0.format(g.spend); }},
     {k:"score", h:L.metric, num:1, f:function(g){ return mtext(g); }},
     {k:"ratio", h:"vs avg", num:1, f:function(g){ return vsAvg(g, R.avg); }},
+    {k:"rev", h:L.value, num:1, f:function(g){ return money0.format(g.rev); }},
     {k:"res", h:L.purch, num:1, f:function(g){ return cnt(g.res); }},
     {k:"ctr", h:"CTR", num:1, f:function(g){ return pct(g.ctr, 2); }},
-    {k:"hook", h:L.hook, num:1, f:function(g){ return pct(g.hook); }},
+    {k:"hook", h:L.hook, num:1, title:L.hookT, f:function(g){ return pct(g.hook); }},
+    {k:"hold", h:L.hold, num:1, title:L.holdT, f:function(g){ return pct(g.hold); }},
     {k:"verdict", h:"Verdict", v:function(g){ return VERDICTS.indexOf(g.verdict); }, f:function(g){ return pill(g.verdict); }},
   ];
   var delims = [["_","underscore _"],["|","pipe |"],[" - ","spaced dash  - "],["-","dash -"]];
   $("#tab-formats").innerHTML =
-    '<div class="card"><h2>Ad formats</h2><p class="sub">Spend and return by format. The purple tick is the account average (' + mtext(T.all) + ").</p>" + breakdown("formats", "Format", function(a){ return a.format || "Other"; }) + "</div>" +
+    '<div class="card"><h2>Ad formats</h2><p class="sub">Spend and ' + L.metric + " by format, judged on " + L.metric + " against the account average (" + mtext(T.all) + ", the purple tick), as everywhere else in this report." + (lead ? "" : " " + L.cpr + " is at the end for reference.") + "</p>" + breakdown("formats", "Format", function(a){ return a.format || "Other"; }) + "</div>" +
     (G ? "" : '<div class="card"><h2>Partnership ads vs brand ads</h2><p class="sub">Partnership ads run from the brand together with a creator\'s Facebook or Instagram identity (Meta\'s branded-content setting on the creative). ' +
-        (ugcNotPartner.length ? '<b style="color:var(--early)">' + ugcNotPartner.length + " running ad" + (ugcNotPartner.length > 1 ? "s" : "") + " named UGC " + (ugcNotPartner.length > 1 ? "are" : "is") + " not set up as a partnership ad.</b> " : "") +
+        (ugcNotPartner.length ? '<b style="color:var(--early)">' + ugcNotPartner.length + " ad" + (ugcNotPartner.length > 1 ? "s" : "") + " named UGC " + (ugcNotPartner.length > 1 ? "are" : "is") + " not set up as a partnership ad.</b> " : "") +
         (unknownPartner ? "Meta's setting wasn't read for " + unknownPartner + " ad" + (unknownPartner > 1 ? "s" : "") + " (shown as \"Not known\"): only the " + D.extrasMax + " biggest creatives are read one by one." : "") + "</p>" +
         breakdown("partner", "Ad type", CA.partLabel) + "</div>" +
       '<div class="card"><h2>Call-to-action buttons</h2><p class="sub">Which button the ad shows. Flexible ads with several buttons are counted under the first one.</p>' + breakdown("cta", "Button", function(a){ return a.cta || "Not known"; }) + "</div>") +
@@ -389,7 +407,7 @@ function renderFormats(C, list){
         (byTag ? "" : '<label class="small">split on <select id="segDelim">' + delims.map(function(d){ return '<option value="' + esc(d[0]) + '"' + (d[0] === S.segDelim ? " selected" : "") + ">" + esc(d[1]) + "</option>"; }).join("") + "</select></label>") +
         '<span class="small">e.g. ' + esc(ex.join(", ")) + "</span>" +
         (untagged.length ? '<span class="small">· ' + untagged.length + " ad" + (untagged.length > 1 ? "s" : "") + " with spend have no " + (byTag ? esc(tag) + ": tag" : "part #" + (pos + 1)) + " and are left out (" + money0.format(untagged.reduce(function(s, t){ return s + t.spend; }, 0)) + ")</span>" : "") +
-      "</div>" + table("t-seg", scols, seg, "seg") + "</div>";
+      "</div>" + table("t-seg", scols.filter(noRev), seg, "seg") + "</div>";
 }
 
 /* ── CSV of the creatives view ───────────────────────────── */
@@ -398,7 +416,7 @@ function csv(){
   var C = compute(), list = creatives(C);
   var head = ["Ad name","Ad ID","Status","Format","Campaign",G ? "Ad group" : "Ad set",L.opening,"Verdict","Why","Spend",L.value,"ROAS",L.Purchases,L.cpr,L.metric + " vs avg","CTR",L.hook,L.hold,L.v3,L.cp3].concat(G ? ["Landing page"] : ["Partnership ad","CTA button"]);
   var lines = [head].concat(list.sort(function(a, b){ return b.spend - a.spend; }).map(function(t){
-    return [t.ad.name, t.ads.map(function(a){ return a.id; }).join(" "), t.ad.status, t.ad.format, t.ad.campaign, t.ad.adset, t.ad.hook || "", VLABEL[t.verdict], t.why,
+    return [t.ad.name, t.ads.map(function(a){ return a.id; }).join(" "), t.ad.status === "ACTIVE" ? "Running" : CA.statusWord(t.ad, G), t.ad.format, t.ad.campaign, t.ad.adset, t.ad.hook || "", VLABEL[t.verdict], t.why,
       +t.spend.toFixed(2), +t.rev.toFixed(2), +t.roas.toFixed(2), Math.round(t.res), t.cpr ? +t.cpr.toFixed(2) : "", +(t.ratio || 0).toFixed(2), (t.ctr * 100).toFixed(2) + "%",
       t.hook != null ? (t.hook * 100).toFixed(1) + "%" : "", t.hold != null ? (t.hold * 100).toFixed(1) + "%" : "", Math.round(t.v3), t.cp3 ? +t.cp3.toFixed(3) : ""]
       .concat(G ? [t.ad.landing || ""] : [CA.partLabel(t.ad), t.ad.cta || ""]); }));
@@ -409,7 +427,7 @@ function csv(){
 }
 
 /* ── Events ──────────────────────────────────────────────── */
-["#range","#campaign","#kind","#partner","#group","#since","#until","#scaleX","#keepX","#minPurch"].forEach(function(s){ $(s).addEventListener("change", function(){
+["#range","#campaign","#kind","#partner","#group","#show","#since","#until","#scaleX","#keepX","#minPurch"].forEach(function(s){ $(s).addEventListener("change", function(){
   $("#customDates").style.display = $("#range").value === "custom" ? "" : "none"; render(); }); });
 ["#since","#until"].forEach(function(s){
   var el = $(s);
