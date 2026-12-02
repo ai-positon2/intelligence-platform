@@ -97,7 +97,7 @@ def test_the_hub_counts_every_live_paid_marketing_card_and_the_whole_platform():
     strategic_live = sum(1 for c in _cards(_read("templates/b2b_agents.html")) if c.split()[0] == "active")
     hub = hidden_paid.rendered("/p2/hub")
     assert '<div class="card-stat"><span>%d</span> dashboards</div>' % paid_live in hub and '<div class="card-stat"><span>%d</span> live</div>' % paid_live in hub
-    assert 'data-lxn="%d"' % (strategic_live + paid_live + 16) in hub                           # 16 SEO and AEO tools beside the two workspaces
+    assert 'data-lxn="%d"' % (strategic_live + paid_live + 17) in hub                           # 17 SEO and AEO tools beside the two workspaces
 
 
 def test_the_assistant_knows_the_agent():
