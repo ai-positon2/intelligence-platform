@@ -34,6 +34,11 @@ LOOKBACK_DAYS = 90
 # How many average costs per result an ad spends before it is judged ("Too early" until then): one, unless a client asked otherwise.
 # Soteri Skin asked to wait for 1.5 x CPA (its Meta and Google Ads accounts).
 TOO_EARLY_X = {"act_261215873024315": 1.5, "9557969390": 1.5}
+# Several Meta ad accounts of one client read and shown together (the page's "all accounts" switch): id -> name and the accounts, in the order the page lists them.
+# CABA Design runs three Meta ad accounts that its stand-alone dashboard (retired 2026-12-03) showed as one.
+ACCOUNT_GROUPS = {
+    "group:caba": {"name": "CABA Design (all 3 accounts)", "accounts": ["act_6928133667255774", "act_1135846647331525", "act_990238779748852"]},
+}
 CHUNK_DAYS = 10                  # insights are read ten days at a time so no one answer is huge
 EXTRAS_MAX = 300                 # creatives whose thumbnail and partnership setting are read one by one
 WORKERS = 6
@@ -276,15 +281,68 @@ def local_today(tz):
         return dt.date.today()
 
 
+def account_groups():
+    """What the page needs of ACCOUNT_GROUPS: {id: {name, accounts}}."""
+    return {k: {"name": v["name"], "accounts": list(v["accounts"])} for k, v in ACCOUNT_GROUPS.items()}
+
+
+def merge_group(gid, parts):
+    """One report out of several accounts' reports (same window): the ads of all, each tagged with its account, the rows re-pointed at them, the accounts listed."""
+    g = ACCOUNT_GROUPS[gid]
+    currencies = {p["account"]["currency"] for p in parts}
+    if len(currencies) > 1:
+        raise BadRequest("These accounts bill in different currencies (%s), so they cannot be added together." % ", ".join(sorted(currencies)))
+    ads, rows = [], []
+    for p in parts:
+        off = len(ads)
+        ads.extend(dict(a, account=p["account"]["id"]) for a in p["ads"])
+        rows.extend([r[0], r[1] + off] + list(r[2:]) for r in p["rows"])
+    base = parts[0]
+    warnings = []
+    for p in parts:
+        for w in p.get("warnings") or []:
+            if w not in warnings:
+                warnings.append(w)
+    out = dict(base, ads=ads, rows=sorted(rows), accounts=[p["account"] for p in parts], warnings=warnings,
+               account=dict(base["account"], id=gid, name=g["name"]), extrasRead=sum(p.get("extrasRead", 0) for p in parts),
+               extrasCapped=any(p.get("extrasCapped") for p in parts), readAt=min([p["readAt"] for p in parts if p.get("readAt")] or [""]),
+               since=min(p["since"] for p in parts), until=max(p["until"] for p in parts))
+    stale = [p["stale"] for p in parts if p.get("stale")]
+    if stale:
+        out["stale"] = min(stale)
+    else:
+        out.pop("stale", None)
+    return out
+
+
+def group_report(gid, *, force=False, **kw):
+    """The accounts of a group read one after the other (each is saved on its own, so a second look is instant) and merged. Refresh reads every account that is allowed to be
+    read again; one still inside its cooldown answers from its saved copy, and it is only an error when none could be refreshed."""
+    parts, too_soon = [], []
+    for acct in ACCOUNT_GROUPS[gid]["accounts"]:
+        try:
+            parts.append(report_for(acct, force=force, **kw))
+        except seg.base.RefreshTooSoon as e:
+            too_soon.append(e)
+            parts.append(report_for(acct, force=False, **kw))
+    if force and len(too_soon) == len(parts):
+        raise too_soon[0]
+    return merge_group(gid, parts)
+
+
 def report_for(account_id, *, force=False, store=None, today=None, now=None, pages_fn=None, get_fn=None, account_fn=None, google_accounts_fn=None, search_fn=None,
                search_pruned_fn=None):
     """The data of the Creative Analysis page for one Meta ad account (act_...) or one Google Ads account (10 digits). `force` (Refresh) reads the platform again, at most
-    once per paid_gads.REFRESH_COOLDOWN_S."""
+    once per paid_gads.REFRESH_COOLDOWN_S. A group id (ACCOUNT_GROUPS, "group:caba") reads its accounts and answers them as one."""
     from . import paid_geo, paid_store
     store = store or paid_store
     target = str(account_id or "").strip()
     if not target:
         raise BadRequest("Pick a Google Ads or Meta ad account.")
+    if target.startswith("group:"):
+        if target not in ACCOUNT_GROUPS:
+            raise BadRequest("That group of accounts is not known.")
+        return group_report(target, force=force, store=store, today=today, now=now, pages_fn=pages_fn, get_fn=get_fn, account_fn=account_fn)
     if meta.is_meta(target):
         act = meta.norm_id(target)
         problem = meta.config_problem()

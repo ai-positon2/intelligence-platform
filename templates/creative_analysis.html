@@ -5,8 +5,9 @@
 {% include "_creative_analysis_body.html" %}
 {% endblock %}
 {% block scripts %}
+<script>window.CA_GROUPS = {{ (groups or {})|tojson }};</script>
 <script src="{{ url_for('static', filename='js/pm_picker.js') }}?v=1"></script>
 <script src="{{ url_for('static', filename='js/pm_platform.js') }}?v=7"></script>
 <script src="{{ url_for('static', filename='js/creative_analysis_data.js') }}?v=2"></script>
-<script src="{{ url_for('static', filename='js/creative_analysis.js') }}?v=3"></script>
+<script src="{{ url_for('static', filename='js/creative_analysis.js') }}?v=4"></script>
 {% endblock %}
