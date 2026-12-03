@@ -7630,7 +7630,8 @@ def paid_creative_report():
 @app.route("/p2/paid-marketing/creative-analysis")
 @position2_required
 def paid_creative_analysis():
-    return render_template("creative_analysis.html", user=_get_user())
+    from tracker import paid_creative_roas
+    return render_template("creative_analysis.html", user=_get_user(), groups=paid_creative_roas.account_groups())
 
 
 @app.route("/p2/paid-marketing/api/creative-analysis/data")

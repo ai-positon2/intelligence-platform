@@ -231,3 +231,72 @@ def test_the_show_filter_lists_paused_ads_and_ad_sets_on_request_while_totals_an
     assert j["run"]["left"] == 300 and j["all"]["left"] == 0
     assert j["run"]["hold"] == 0.2                                                       # ThruPlays ÷ 3-second plays
     assert j["words"] == ["active", "ad paused", "ad set paused", "campaign paused"]
+
+
+# ── Several accounts of one client together (CABA Design's three Meta accounts) ──────────────────────────────────────────
+
+def _part(acct, ads, rows, **extra):
+    return dict({"account": {"id": acct, "name": "N-" + acct, "currency": "USD", "tz": "America/New_York", "platform": "meta"}, "platform": "meta", "ads": ads, "rows": rows,
+                 "since": "2026-08-29", "until": "2026-11-26", "today": "2026-11-26", "warnings": [], "extrasRead": 1, "extrasCapped": False, "readAt": "2026-11-26T10:00:00",
+                 "tooEarlyX": 1}, **extra)
+
+
+GROUP = "group:caba"
+MEMBERS = ca.ACCOUNT_GROUPS[GROUP]["accounts"]
+
+
+def _fake_reads(monkeypatch, too_soon=()):
+    calls = []
+
+    def fake(account_id, *, force=False, **kw):
+        calls.append((account_id, force))
+        if force and account_id in too_soon:
+            raise base.RefreshTooSoon(300)
+        i = MEMBERS.index(account_id)
+        return _part(account_id, [{"id": "ad%d" % i, "name": "Ad %d" % i, "status": "ACTIVE"}, {"id": "bd%d" % i, "name": "Bd %d" % i, "status": "PAUSED"}],
+                     [["2026-11-20", 0, 10.0 * (i + 1), 100, 5, 1, 30, 0, 0, 0, 0], ["2026-11-21", 1, 5.0, 50, 2, 0, 0, 0, 0, 0, 0]],
+                     warnings=["w"] if i < 2 else ["w2"], readAt="2026-11-26T1%d:00:00" % i)
+    monkeypatch.setattr(ca, "report_for", fake)
+    return calls
+
+
+def test_a_group_of_accounts_is_one_report_with_every_ad_tagged_with_its_account_and_the_rows_pointing_at_them(monkeypatch):
+    calls = _fake_reads(monkeypatch)
+    out = ca.group_report(GROUP)
+    assert [c[0] for c in calls] == MEMBERS and out["account"]["id"] == GROUP and out["account"]["name"].startswith("CABA Design")
+    assert [a["id"] for a in out["ads"]] == ["ad0", "bd0", "ad1", "bd1", "ad2", "bd2"] and [a["account"] for a in out["ads"]] == [MEMBERS[0]] * 2 + [MEMBERS[1]] * 2 + [MEMBERS[2]] * 2
+    for date, i, spend, *_ in out["rows"]:                                          # every row still points at the ad it belongs to
+        assert out["ads"][i]["id"][0] in "ab"
+    assert sorted(r[1] for r in out["rows"]) == [0, 1, 2, 3, 4, 5] and sum(r[2] for r in out["rows"]) == 10 + 20 + 30 + 15
+    assert [x["id"] for x in out["accounts"]] == MEMBERS and out["warnings"] == ["w", "w2"] and out["extrasRead"] == 3
+    assert out["readAt"] == "2026-11-26T10:00:00" and "stale" not in out
+
+
+def test_a_group_refresh_reads_what_it_may_and_only_fails_when_nothing_could_be_refreshed(monkeypatch):
+    calls = _fake_reads(monkeypatch, too_soon=(MEMBERS[1],))
+    out = ca.group_report(GROUP, force=True)
+    assert len(out["accounts"]) == 3 and (MEMBERS[1], True) in calls and (MEMBERS[1], False) in calls   # the one in its cooldown answered from its saved copy
+    _fake_reads(monkeypatch, too_soon=tuple(MEMBERS))
+    with pytest.raises(base.RefreshTooSoon):
+        ca.group_report(GROUP, force=True)
+
+
+def test_accounts_in_different_currencies_are_not_added_together_and_an_unknown_group_is_refused(monkeypatch):
+    def fake(account_id, **kw):
+        p = _part(account_id, [], [])
+        p["account"]["currency"] = "EUR" if account_id == MEMBERS[2] else "USD"
+        return p
+    monkeypatch.setattr(ca, "report_for", fake)
+    with pytest.raises(ca.BadRequest, match="currencies"):
+        ca.group_report(GROUP)
+    monkeypatch.undo()
+    with pytest.raises(ca.BadRequest, match="not known"):
+        ca.report_for("group:nobody")
+
+
+def test_the_page_knows_the_groups_and_the_route_reads_a_group_id(monkeypatch):
+    html = client_as(STAFF).get(PAGE).get_data(as_text=True)
+    assert 'window.CA_GROUPS = {"group:caba"' in html and 'id="groupOn"' in html
+    seen = []
+    monkeypatch.setattr(ca, "report_or_loading", lambda *x, **kw: seen.append(x) or {"ads": []})
+    assert client_as(STAFF).get(API + "?account=group:caba").status_code == 200 and seen == [("group:caba",)]

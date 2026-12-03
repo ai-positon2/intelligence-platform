@@ -14,9 +14,12 @@ var $ = function(s){ return document.querySelector(s); };
 var esc = function(s){ return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); };
 function store(k, v){ try { if (v === undefined) return localStorage.getItem(k) || ""; localStorage.setItem(k, v); } catch (e) { return ""; } }
 
+/* several accounts of one client read together: window.CA_GROUPS = {"group:caba": {name, accounts: [...]}} (the internal page only) */
+var GROUPS = window.CA_GROUPS || {};
+function groupOf(id){ for (var k in GROUPS) if (k === id || GROUPS[k].accounts.indexOf(id) >= 0) return k; return ""; }
 var VERDICTS = CA.VERDICTS, VLABEL = CA.VLABEL;
 var D = null, G = false, PNAME = "Meta", L = {}, money, money0, moneyK;
-var S = {account:"", seq:0, tab:"creatives", verdict:"all", q:"", sort:{creatives:["spend",-1], hooks:["hook",-1], copy:["spend",-1], formats:["spend",-1], seg:["spend",-1]},
+var S = {account:"", pick:"", combined:false, seq:0, tab:"creatives", verdict:"all", q:"", sort:{creatives:["spend",-1], hooks:["hook",-1], copy:["spend",-1], formats:["spend",-1], seg:["spend",-1]},
          segDelim:"_", segBy:null, minSpendTouched:false, goal:""};
 function vcolor(v){ return getComputedStyle($("#ca")).getPropertyValue({Scale:"--scale",Keep:"--keep",Cut:"--cut",Early:"--early"}[v]).trim(); }
 
@@ -113,6 +116,7 @@ function take(d){
   try { render(); } catch (e){ banner("The data was read but could not be drawn: " + esc(String(e && e.message || e))); }
 }
 
+function acctName(a){ var m = (D.accounts || []).filter(function(x){ return x.id === a.account; })[0]; return m ? m.name : ""; }
 function active(){ return D.ads.filter(function(a){ return a.status === "ACTIVE"; }); }
 /* every campaign, paused ones last and marked, keeping the chosen one when it is still there */
 function fillCampaigns(){
@@ -252,7 +256,7 @@ function renderCreatives(C, list){
     {k:"name", h:"Creative", v:function(t){ return t.ad.name.toLowerCase(); }, f:function(t){
       return '<div class="name">' + esc(t.ad.name) + stTag(t.ad) + '</div><div class="small">' + esc(t.ad.format) +
         (t.ad.partnership ? ' · <span style="color:var(--avg)">Partnership' + (t.ad.partnership_ids ? " (" + esc(t.ad.partnership_ids) + ")" : "") + "</span>" : "") +
-        (t.ad.cta && !G ? " · " + esc(t.ad.cta) : "") + " · " + esc(t.ad.campaign) + (multi && t.ads.length > 1 ? " · in " + t.ads.length + " " + L.adsets : " · " + esc(t.ad.adset)) + "</div>" +
+        (t.ad.cta && !G ? " · " + esc(t.ad.cta) : "") + " · " + (D.accounts && D.accounts.length > 1 ? esc(acctName(t.ad)) + " · " : "") + esc(t.ad.campaign) + (multi && t.ads.length > 1 ? " · in " + t.ads.length + " " + L.adsets : " · " + esc(t.ad.adset)) + "</div>" +
         (G && t.ad.hook ? '<div class="small hook">“' + esc(t.ad.hook) + "”</div>" : "") + '<div class="small">' + links(t.ad) + "</div>"; }},
     {k:"verdict", h:"Verdict", v:function(t){ return VERDICTS.indexOf(t.verdict); }, f:function(t){ return pill(t.verdict) + '<div class="small" style="max-width:220px">' + esc(t.why) + "</div>"; }},
     {k:"spend", h:"Spend", num:1, f:function(t){ return money0.format(t.spend); }},
@@ -461,6 +465,11 @@ $("#csv").addEventListener("click", csv);
 function refreshDone(){ var b = $("#refresh"); b.disabled = false; b.querySelector("span").textContent = "Refresh"; }
 $("#refresh").addEventListener("click", function(){ var b = $("#refresh"); b.disabled = true; b.querySelector("span").textContent = "Refreshing…"; load(true); });
 
+$("#groupOn").addEventListener("change", function(){
+  var g = groupOf(S.pick); if (!g) return;
+  S.combined = $("#groupOn").checked; S.account = S.combined ? g : S.pick; store("ca_account", S.account); D = null; load();
+});
+
 /* ── Start ───────────────────────────────────────────────── */
 /* a client portal: one button per account the client has (Meta, Google Ads), no account list */
 function clientAccounts(want){
@@ -479,8 +488,17 @@ function clientAccounts(want){
 (function start(){
   var want = new URLSearchParams(location.search).get("account") || store(CLIENT ? "ca_client_account" : "ca_account") || "";
   if (CLIENT){ clientAccounts(want); return; }
+  var combined = !!GROUPS[want];                                      // a link to the combined view opens the group's first account, switched to all of them
+  if (combined) want = GROUPS[want].accounts[0];
   window.PMPlatform.accounts($("#acctPick"), {url:"/p2/paid-marketing/api/gads/accounts", allow:["google","meta"], platform:/^act_/.test(want) ? "meta" : "google", account:want,
-    onChange:function(acct){ S.account = acct ? acct.id : ""; if (S.account) store("ca_account", S.account); D = null; load(); },
+    onChange:function(acct){
+      S.pick = acct ? acct.id : "";
+      var g = groupOf(S.pick);
+      $("#groupWrap").hidden = !g;
+      if (g){ $("#groupName").textContent = "Show all " + GROUPS[g].accounts.length + " accounts together: " + GROUPS[g].name.replace(/ \(.*$/, ""); }
+      S.combined = !!g && combined; combined = false;                  // only the first account the page opens is combined, from a link; a pick by hand is that one account
+      $("#groupOn").checked = S.combined;
+      S.account = S.combined ? g : S.pick; if (S.pick) store("ca_account", S.account); D = null; load(); },
     onError:function(e){ banner(esc((e && e.message) || "The account list could not be read.")); }});
 })();
 })();

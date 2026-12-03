@@ -63,6 +63,9 @@
 .ca .thumb{width:54px;height:54px;border-radius:10px;object-fit:cover;background:var(--soft);border:1px solid var(--line);display:flex;align-items:center;justify-content:center;font-size:10px;color:var(--muted);text-align:center}
 .ca .name{font-weight:600;max-width:340px;word-break:break-word}
 .ca .small{color:var(--muted);font-size:12px}
+.ca .ca-group{display:inline-flex;gap:8px;align-items:center;font-size:13px;color:var(--ink2);cursor:pointer;margin-top:10px}
+.ca .ca-group[hidden]{display:none}
+.ca .ca-group input{accent-color:var(--accent);width:16px;height:16px}
 .ca .st{display:inline-block;margin-left:7px;padding:1px 7px;border-radius:6px;font-size:10.5px;font-weight:700;color:var(--early);border:1px solid color-mix(in srgb,var(--early) 35%,transparent);vertical-align:1px}
 .ca .hook{max-width:360px;font-family:'Instrument Serif',serif;font-style:italic;font-size:15px;color:var(--ink2)}
 .ca .small.hook{font-size:14px}
