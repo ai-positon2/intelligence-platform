@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+{# Creative Analysis inside a client portal (/<client>/agents/creative-analysis/dashboard, shown in the portal's frame). The same page as the internal
+   /p2/paid-marketing/creative-analysis, without the internal topbar, admin menu, palette or assistant, dark like the portal, and limited to the
+   client's own ad accounts (CLIENTS[...]["creative_accounts"]): the page reads them through the client-gated data route, never the @position2_required one. #}
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex" />
+  <title>Creative Analysis · {{ client.short }}</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/ds-tokens.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/ds-components.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/gtm.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/paid_marketing.css') }}?v=76">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/creative_analysis.css') }}?v=3">
+  <style>
+    body{background:#040510}
+    .main.ca-client{padding-top:22px}
+    .ca-accts{display:inline-flex;gap:4px;padding:4px;border-radius:14px;background:var(--pm-panel);border:1px solid var(--pm-line)}
+    .ca-accts button{font:inherit;font-size:13px;font-weight:600;border:none;background:none;color:var(--pm-muted);padding:8px 16px;border-radius:10px;cursor:pointer}
+    .ca-accts button.on{color:#fff;background:linear-gradient(110deg,#7c83f5,#9b87fd)}
+    .ca-accts button:focus-visible{outline:2px solid #7c83f5;outline-offset:2px}
+  </style>
+</head>
+<body>
+  <div class="main ca-client">
+    {% include "_creative_analysis_body.html" %}
+  </div>
+  <script>window.CA_CLIENT = {{ {"api": data_url, "accounts": accounts}|tojson }};</script>
+  <script src="{{ url_for('static', filename='js/creative_analysis_data.js') }}?v=2"></script>
+  <script src="{{ url_for('static', filename='js/creative_analysis.js') }}?v=3"></script>
+</body>
+</html>
