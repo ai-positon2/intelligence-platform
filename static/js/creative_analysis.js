@@ -7,7 +7,9 @@
 (function(){
 "use strict";
 
-var CA = window.CAData, API = "/p2/paid-marketing/api/creative-analysis/data";
+/* In a client portal (creative_analysis_client.html) window.CA_CLIENT = {api, accounts}: the client's own ad accounts, read through its gated route. */
+var CLIENT = window.CA_CLIENT || null;
+var CA = window.CAData, API = CLIENT ? CLIENT.api : "/p2/paid-marketing/api/creative-analysis/data";
 var $ = function(s){ return document.querySelector(s); };
 var esc = function(s){ return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); };
 function store(k, v){ try { if (v === undefined) return localStorage.getItem(k) || ""; localStorage.setItem(k, v); } catch (e) { return ""; } }
@@ -460,8 +462,23 @@ function refreshDone(){ var b = $("#refresh"); b.disabled = false; b.querySelect
 $("#refresh").addEventListener("click", function(){ var b = $("#refresh"); b.disabled = true; b.querySelector("span").textContent = "Refreshing…"; load(true); });
 
 /* ── Start ───────────────────────────────────────────────── */
+/* a client portal: one button per account the client has (Meta, Google Ads), no account list */
+function clientAccounts(want){
+  var list = CLIENT.accounts || [], pick = $("#acctPick");
+  var cur = list.filter(function(a){ return a.id === want; })[0] || list[0];
+  pick.innerHTML = '<div class="ca-accts" role="tablist" aria-label="Ad account">' + list.map(function(a){
+    return '<button type="button" role="tab" data-id="' + esc(a.id) + '">' + esc(a.label || a.name || a.id) + "</button>"; }).join("") + "</div>";
+  function choose(id){
+    pick.querySelectorAll("button").forEach(function(b){ var on = b.dataset.id === id; b.classList.toggle("on", on); b.setAttribute("aria-selected", on ? "true" : "false"); });
+    S.account = id; store("ca_client_account", id); D = null; load();
+  }
+  pick.addEventListener("click", function(e){ var b = e.target.closest("button[data-id]"); if (b && b.dataset.id !== S.account) choose(b.dataset.id); });
+  if (cur) choose(cur.id); else show("empty");
+}
+
 (function start(){
-  var want = new URLSearchParams(location.search).get("account") || store("ca_account") || "";
+  var want = new URLSearchParams(location.search).get("account") || store(CLIENT ? "ca_client_account" : "ca_account") || "";
+  if (CLIENT){ clientAccounts(want); return; }
   window.PMPlatform.accounts($("#acctPick"), {url:"/p2/paid-marketing/api/gads/accounts", allow:["google","meta"], platform:/^act_/.test(want) ? "meta" : "google", account:want,
     onChange:function(acct){ S.account = acct ? acct.id : ""; if (S.account) store("ca_account", S.account); D = null; load(); },
     onError:function(e){ banner(esc((e && e.message) || "The account list could not be read.")); }});

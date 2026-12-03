@@ -7,6 +7,7 @@ import gzip
 import uuid
 import logging
 import re
+import base64
 import unicodedata
 import threading
 from datetime import datetime, timezone, timedelta
@@ -18,7 +19,7 @@ from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
 from flask import (
     Flask, send_file, send_from_directory, abort, jsonify,
     request, session, redirect, url_for,
-    make_response, render_template, g,
+    make_response, render_template, g, Response,
 )
 import requests
 from collections import Counter
@@ -3473,6 +3474,53 @@ _SLOT_CHECKER_CLIENT_AGENT = {
     "tags": ["Daily crawl", "Booking availability", "AI Insights"],
 }
 
+# Two more client-portal-only agents (2026-12-03), for Soteri Skin's portal. Creative Analysis is the
+# internal Paid Marketing agent (/p2/paid-marketing/creative-analysis) shown in client mode and limited to
+# the client's own ad accounts ("creative_accounts"); Ad Previews is the client's ad preview dashboard
+# (ai-positon2/ad-preview-dashboard on Railway, "ad_preview_url"), passed through this portal so it is
+# gated by the portal's sign-in and its own host never shows. Neither belongs in the public /app catalog,
+# so, like Slot Checker, they live here and _client_agent_view resolves them from _CLIENT_ONLY_AGENTS.
+_CREATIVE_ANALYSIS_CLIENT_AGENT = {
+    "slug": "creative-analysis",
+    "name": "Creative Analysis",
+    "tagline": "Which creatives to scale, keep or cut",
+    "ac": "#2dd4aa", "ac2": "#7c83f5",
+    "icon": _asvg("<path d=\"M4 17l5-6 4 4 7-9\"/><path d=\"M4 20h16\"/>"),
+    "pill1": "Creative performance", "pill2": "Meta and Google Ads · last 90 days",
+    "lead": ("Every ad judged against the account's own average return: scale what "
+             "beats it, keep what is close, cut what is well below, and wait on what "
+             "has not spent enough to tell. Then see which hooks, headlines, formats "
+             "and angles make money."),
+    "trips": [
+        {"t": "What it does", "d": "Judges every running ad (or paused ones, on request) on ROAS "
+                                    "against the account average and says scale, keep, cut or too early."},
+        {"t": "How it works", "d": "Reads the last 90 days of Meta and Google Ads by day, read only. "
+                                    "Totals match Ads Manager and Google Ads, paused campaigns included."},
+        {"t": "Best for", "d": "Deciding where the next dollar of creative spend goes, and which "
+                                "hooks and formats to make more of."},
+    ],
+    "tags": ["Meta", "Google Ads", "ROAS", "Hook and hold rate"],
+}
+_AD_PREVIEWS_CLIENT_AGENT = {
+    "slug": "ad-previews",
+    "name": "Ad Previews",
+    "tagline": "Every live ad, as people see it",
+    "ac": "#5b9dff", "ac2": "#8b5cf6",
+    "icon": _asvg("<rect x=\"3\" y=\"4\" width=\"18\" height=\"14\" rx=\"2\"/><path d=\"M3 9h18\"/><path d=\"M8 21h8\"/>"),
+    "pill1": "Ad previews", "pill2": "Meta and Google Ads · refreshed hourly",
+    "lead": ("Every live Meta and Google ad laid out the way people see it, with its "
+             "copy, images and videos, so the team can review and comment on each one."),
+    "trips": [
+        {"t": "What it does", "d": "Shows every live ad with its headlines, descriptions, images "
+                                    "and videos, grouped by campaign and ad group."},
+        {"t": "How it works", "d": "Reads the ad accounts every hour. Comments on an ad go "
+                                    "straight to the Position2 team."},
+        {"t": "Best for", "d": "Reviewing and approving ad copy and creative in one place."},
+    ],
+    "tags": ["Meta", "Google Ads", "Comments", "Hourly"],
+}
+_CLIENT_ONLY_AGENTS = {a["slug"]: a for a in (_SLOT_CHECKER_CLIENT_AGENT, _CREATIVE_ANALYSIS_CLIENT_AGENT, _AD_PREVIEWS_CLIENT_AGENT)}
+
 CLIENTS = {
     "northstaranesthesia": {
         "slug":     "northstaranesthesia",
@@ -3547,6 +3595,32 @@ CLIENTS = {
         # bookmarks it before or after this changes.
         "hide_history": True,
     },
+    "soteriskin": {
+        "slug":     "soteriskin",
+        "name":     "Soteri Skin",
+        "short":    "Soteri Skin",
+        "website":  "https://soteriskin.com/",
+        # Email domains allowed in addition to @position2.com (always allowed). Not open_to_all.
+        "domains":  ["soteriskin.com"],
+        "accent":   "#2dd4aa",
+        "accent2":  "#7c83f5",
+        "tagline":  "Your creative and ads, in one place.",
+        "blurb":    "",
+        "agents":   ["creative-analysis", "ad-previews"],
+        # Creative Analysis reads only these ad accounts, through the client-gated data route; any other
+        # account id is refused there. Labels are the buttons on the page.
+        "creative_accounts": [
+            {"id": "act_261215873024315", "label": "Meta", "platform": "meta"},
+            {"id": "9557969390", "label": "Google Ads", "platform": "google"},
+        ],
+        # Ad Previews: the Railway ad preview dashboard, passed through /soteriskin/agents/ad-previews/dashboard/.
+        # When the Railway dashboard has a password (DASH_PASSWORD_SOTERI there), the same password in this
+        # env var lets the portal through while the Railway address itself stays closed.
+        "ad_preview_url": "https://adsdashboard.up.railway.app/soteri/",
+        "ad_preview_password_env": "SOTERI_ADS_DASH_PASSWORD",
+        # Both agents are dashboards, never run-metered, so History would always be empty.
+        "hide_history": True,
+    },
 }
 
 @app.template_filter("nodash")
@@ -3582,6 +3656,10 @@ def _client_live_dashboard(client, agent_slug):
         return bool(client.get("linkedin_sheet"))
     if agent_slug == "slot-checker":
         return bool(client.get("slot_checker_live"))
+    if agent_slug == "creative-analysis":
+        return bool(client.get("creative_accounts"))
+    if agent_slug == "ad-previews":
+        return bool(client.get("ad_preview_url"))
     return False
 
 def _client_external_tool(client, agent_slug):
@@ -3602,7 +3680,7 @@ def _client_agent_view(slug, client=None):
     `is_external` (the embed is a Position2-hosted external tool: it renders in the
     embed shell but IS run-metered like a SERP tool, capped at AGENT_RUN_CAP per user).
     Returns None for unknown slugs."""
-    a = _SLOT_CHECKER_CLIENT_AGENT if slug == "slot-checker" else APP_AGENTS_BY_SLUG.get(slug)
+    a = _CLIENT_ONLY_AGENTS.get(slug) or APP_AGENTS_BY_SLUG.get(slug)
     if not a:
         return None
     has_dash = bool(client and (_client_dashboard_path(client, slug)
@@ -3776,6 +3854,19 @@ def _client_agent_dashboard(client_slug, agent_slug):
         resp.headers.update({"Cache-Control": "no-cache, no-store, must-revalidate",
                              "Pragma": "no-cache", "Expires": "0"})
         return resp
+    # Creative Analysis: the internal page in client mode, limited to this client's own ad accounts.
+    if _client_live_dashboard(client, agent_slug) and agent_slug == "creative-analysis":
+        resp = make_response(render_template(
+            "creative_analysis_client.html", user=_get_user(), client_mode=True, client=client,
+            accounts=[{"id": a["id"], "label": a.get("label") or a["id"], "platform": a.get("platform", "")}
+                      for a in client["creative_accounts"]],
+            data_url="/%s/agents/%s/dashboard/data" % (client_slug, agent_slug)))
+        resp.headers.update({"Cache-Control": "no-cache, no-store, must-revalidate",
+                             "Pragma": "no-cache", "Expires": "0"})
+        return resp
+    # Ad Previews: the pass-through lives under .../dashboard/ (the page's links are relative to it).
+    if _client_live_dashboard(client, agent_slug) and agent_slug == "ad-previews":
+        return redirect("/%s/agents/%s/dashboard/" % (client_slug, agent_slug))
     path = _client_dashboard_path(client, agent_slug)
     if not path:
         abort(404)
@@ -3803,7 +3894,61 @@ def _client_dashboard_data(client_slug, agent_slug):
         return _linkedin_data_response(client["linkedin_sheet"], force)
     if agent_slug == "slot-checker":
         return _slot_checker_data_json(force)
+    if agent_slug == "creative-analysis":
+        account = str(request.args.get("account") or "")
+        if account not in {a["id"] for a in client["creative_accounts"]}:
+            return jsonify(error="That ad account is not part of this workspace."), 403
+        return _creative_analysis_data_response(account, str(request.args.get("refresh") or "") in ("1", "true"))
     abort(404)
+
+
+# The ad preview dashboard's own paths the portal passes through: the page, its pictures and videos,
+# the AI summary, comments (read and post) and the refresh. Its secret-protected admin routes
+# (api/comments/new, api/comments/delete) and anything else stay unreachable from here.
+_AD_PREVIEW_PATHS = re.compile(r"^(|index\.html|api/(summary|comments|notes|rebuild)|assets/[A-Za-z0-9._-]+)$")
+_AD_PREVIEW_HEADERS = ("Content-Type", "Content-Encoding", "Cache-Control", "Last-Modified", "ETag")
+
+
+def _client_dashboard_proxy(client_slug, agent_slug, sub=""):
+    """Ad Previews: pass one request through to the client's ad preview dashboard (ad_preview_url), behind
+    the portal's own gate. The browser only ever sees this portal's address; the upstream password, when
+    the client has one (ad_preview_password_env), is added here and never reaches the page."""
+    client = CLIENTS.get(client_slug)
+    if not client:
+        abort(404)
+    gate = _client_gate(client)
+    if gate is not None:
+        return gate
+    if agent_slug != "ad-previews" or agent_slug not in client.get("agents", []) or not _client_live_dashboard(client, agent_slug):
+        abort(404)
+    if not _AD_PREVIEW_PATHS.match(sub):
+        abort(404)
+    url = client["ad_preview_url"].rstrip("/") + "/" + sub
+    headers = {"Accept-Encoding": request.headers.get("Accept-Encoding", "gzip"), "User-Agent": "Position2 client portal"}
+    pw = os.environ.get(client.get("ad_preview_password_env") or "", "")
+    if pw:
+        headers["Authorization"] = "Basic " + base64.b64encode(("portal:" + pw).encode()).decode()
+    if request.method == "POST":
+        headers["Content-Type"] = request.headers.get("Content-Type", "application/json")
+    try:
+        up = requests.request(request.method, url, params=request.args, data=request.get_data() if request.method == "POST" else None,
+                              headers=headers, timeout=60, stream=True, allow_redirects=False)
+    except requests.RequestException:
+        return jsonify(error="The ad previews could not be reached. Try again in a minute."), 502
+    if up.status_code in (301, 302, 303, 307, 308):           # the dashboard's own redirects stay inside the portal
+        up.close()
+        return redirect("/%s/agents/%s/dashboard/" % (client_slug, agent_slug))
+    if up.status_code == 401:
+        up.close()
+        return jsonify(error="The ad previews are password protected and this portal does not have the password yet."), 502
+    resp = Response(up.raw.stream(64 * 1024, decode_content=False), status=up.status_code)
+    for h in _AD_PREVIEW_HEADERS:
+        if up.headers.get(h):
+            resp.headers[h] = up.headers[h]
+    if up.headers.get("Content-Length") and not up.headers.get("Transfer-Encoding"):
+        resp.headers["Content-Length"] = up.headers["Content-Length"]
+    resp.call_on_close(up.close)
+    return resp
 
 def _client_dashboard_insights(client_slug, agent_slug):
     """Gated JSON endpoint for a live dashboard's AI-insights companion route. Only
@@ -3924,6 +4069,10 @@ for _cslug in CLIENTS:
                      (lambda agent_slug, cs=_cslug: _client_agent_dashboard(cs, agent_slug)))
     app.add_url_rule("/" + _cslug + "/agents/<agent_slug>/dashboard/data", "client_dashboard_data__" + _cslug,
                      (lambda agent_slug, cs=_cslug: _client_dashboard_data(cs, agent_slug)))
+    app.add_url_rule("/" + _cslug + "/agents/<agent_slug>/dashboard/", "client_dashboard_proxy_root__" + _cslug,
+                     (lambda agent_slug, cs=_cslug: _client_dashboard_proxy(cs, agent_slug)), methods=["GET", "POST"])
+    app.add_url_rule("/" + _cslug + "/agents/<agent_slug>/dashboard/<path:sub>", "client_dashboard_proxy__" + _cslug,
+                     (lambda agent_slug, sub, cs=_cslug: _client_dashboard_proxy(cs, agent_slug, sub)), methods=["GET", "POST"])
     app.add_url_rule("/" + _cslug + "/agents/<agent_slug>/dashboard/insights", "client_dashboard_insights__" + _cslug,
                      (lambda agent_slug, cs=_cslug: _client_dashboard_insights(cs, agent_slug)))
     app.add_url_rule("/" + _cslug + "/agents/<agent_slug>/use/log-run", "client_logrun__" + _cslug,
@@ -7487,11 +7636,15 @@ def paid_creative_analysis():
 @app.route("/p2/paid-marketing/api/creative-analysis/data")
 @position2_required
 def paid_creative_analysis_data():
+    return _creative_analysis_data_response(request.args.get("account"), str(request.args.get("refresh") or "") in ("1", "true"))
+
+
+def _creative_analysis_data_response(account, refresh):
+    """One Creative Analysis read, for the internal page and a client portal's (which checks the account is the client's first)."""
     from tracker import paid_gads as paid_gads_base, paid_gads_segments as paid_gads, paid_creative_roas
-    src = request.args
     try:
-        extra = {"force": True} if str(src.get("refresh") or "") in ("1", "true") else {}      # the Refresh button
-        out = paid_creative_roas.report_or_loading(src.get("account"), **extra)
+        extra = {"force": True} if refresh else {}                                              # the Refresh button
+        out = paid_creative_roas.report_or_loading(account, **extra)
         return (jsonify(out), 202) if out.get("loading") else jsonify(out)
     except paid_creative_roas.BadRequest as e:
         return jsonify(error=str(e)), 400
