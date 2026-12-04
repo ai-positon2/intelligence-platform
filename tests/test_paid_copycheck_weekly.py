@@ -182,3 +182,12 @@ def test_a_run_reads_the_inventory_checks_and_posts_to_the_weekly_channel(monkey
     app_module._ccw_run("platform timer", "https://p.example")
     assert seen["deliver"] == "deliver" and seen["channel"] == "C0TEST" and seen["proofread_fn"] is None and seen["link"].endswith("/ad-copy-checker") and seen["accounts"] == [A]
     assert w.LOCK_KEY not in store.locks
+
+
+def test_each_listed_error_says_which_field_of_the_ad_it_is_in():
+    s, d = MemStore(), Deliver()
+    check(s, World({A["id"]: [TYPO], B["id"]: [GOOD], C["id"]: [GOOD]}), d)
+    body = text_of(d)
+    assert "in the headline 1" in body and w.field_name("sitelinkdesc") == "Sitelink description" and w.field_name("headline", 3) == "Headline 3"
+    one = {"text": "Fine a dealer nearby today", "slots": ["headline", "description"], "ads": 3, "where": ["P2_Brand"], "excerpt": "Fine", "fix": "Find", "why": "Fine is a different word"}
+    assert w.ai_errors({"issues": [one]})[0]["field"] == "Headline / Description"

@@ -37,6 +37,7 @@ def test_nothing_picked_checks_the_whole_account_and_a_pick_narrows_it_to_those_
     assert whole["whole"] and {i["campaign"] for i in whole["items"]} == {"Core Search", "Other"} and whole["ads"] == 2
     one = qc.scope(rep, ["111"])
     assert not one["whole"] and {i["campaign"] for i in one["items"]} == {"Core Search"} and one["campaigns"] == ["Core Search"] and one["ads"] is None
+    assert one["slots"]["sitelinkdesc"] == "Sitelink description" and one["kinds"]["rsa"] == "Responsive search ad" and one["items"][0]["findings"][0]["slot"] == "headline"
     assert one["findingCount"] == sum(len(i["findings"]) for i in one["items"]) > 0 and one["rules"][0]["findings"] >= 1
 
 

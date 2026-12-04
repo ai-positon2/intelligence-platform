@@ -1969,3 +1969,4 @@ video.ca-ad-m{background:#000}
 .qc-why b{color:var(--ok)}
 .qc-lv{display:inline-block;margin-right:8px;padding:1px 8px;border-radius:999px;font:600 11px 'Space Grotesk',sans-serif;text-transform:uppercase;border:1px solid var(--pm-line2)}
 .qc-lv.high{color:var(--bad)}.qc-lv.medium{color:var(--warn)}.qc-lv.low{color:var(--pm-muted)}
+.qc-field{color:var(--pm-ink);font-weight:700}

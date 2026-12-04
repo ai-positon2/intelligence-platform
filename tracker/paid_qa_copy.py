@@ -13,6 +13,8 @@ from __future__ import annotations
 import re
 from collections import Counter
 
+from . import paid_copycheck_rules as rules
+
 MAX_CAMPAIGNS = 50
 LEVELS = ("high", "medium", "low")
 
@@ -60,6 +62,8 @@ def scope(report, ids):
         "counts": {lv: counts[lv] for lv in LEVELS},
         "findingCount": sum(len(it["findings"]) for it in items),
         "items": items,
+        "slots": rules.SLOT_LABELS,
+        "kinds": rules.KIND_LABELS,
         "rules": [{"rule": k, "label": labels.get(k, k), "findings": n} for k, n in by_rule.most_common()],
         "warnings": report.get("warnings") or [],
         "readAt": report.get("readAt"),

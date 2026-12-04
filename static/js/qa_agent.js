@@ -661,7 +661,9 @@ function mark(text,start,end){
   text=String(text||""); if(!(end>start)||end>text.length) return esc(text);
   return esc(text.slice(0,start))+"<mark>"+esc(text.slice(start,end))+"</mark>"+esc(text.slice(end));
 }
-function copyWhere(it){return [it.campaign||"Whole account",it.adGroup||"",(it.kind||"").replace(/_/g," ")].filter(Boolean).join(" · ");}
+/* Which text it is: "Headline 3", "Sitelink description", "Callout" (the names come from the server with the answer), and where it sits. */
+function fieldOf(j,f){var n=(j.slots||{})[f.slot]||String(f.slot||"text"); return f.n?n+" "+f.n:n;}
+function copyWhere(j,it){return [(j.kinds||{})[it.kind]||"",it.campaign||"Whole account",it.adGroup||""].filter(Boolean).join(" · ");}
 function copyHtml(acct,j){
   var labels={}; (j.rules||[]).forEach(function(r){labels[r.rule]=r.label;});
   var h='<div class="qc-sec"><h3>'+esc(acct.name)+'</h3><p class="qc-sub">'+esc(acct.platform==="meta"?"Meta ad account":"Google Ads account")+" · "+
@@ -675,7 +677,7 @@ function copyHtml(acct,j){
   var shown=0, MAX=200;
   j.items.forEach(function(it){ it.findings.forEach(function(f){
     if(shown>=MAX) return; shown++;
-    h+='<div class="qc-row"><div class="qc-where"><span class="qc-lv '+esc(f.level)+'">'+esc(f.level)+'</span>'+esc(labels[f.rule]||f.rule)+" · "+esc(copyWhere(it))+'</div>'+
+    h+='<div class="qc-row"><div class="qc-where"><span class="qc-lv '+esc(f.level)+'">'+esc(f.level)+'</span><b class="qc-field">'+esc(fieldOf(j,f))+"</b> · "+esc(labels[f.rule]||f.rule)+" · "+esc(copyWhere(j,it))+'</div>'+
       '<div class="qc-text">'+mark(f.text,f.start,f.end)+'</div><div class="qc-why">'+esc(f.message)+(f.suggestion?' <b>Fix: '+esc(f.suggestion)+"</b>":"")+'</div></div>';
   });});
   if(n>shown) h+='<div class="qc-note">'+(n-shown)+' more not shown. Fix these and run it again.</div>';
@@ -685,7 +687,7 @@ function copyHtml(acct,j){
   else{
     if(!(g.issues||[]).length) h+='<div class="qc-note">Claude read '+(g.checked||0)+" distinct line"+(g.checked===1?"":"s")+" and found no grammar or wording error.</div>";
     (g.issues||[]).forEach(function(i){
-      h+='<div class="qc-row"><div class="qc-where">'+esc((i.where||[]).join(", ")||"Whole account")+(i.ads>1?" · "+i.ads+" ads":"")+'</div><div class="qc-text">'+mark(i.text,i.start,i.end)+'</div>'+
+      h+='<div class="qc-row"><div class="qc-where"><b class="qc-field">'+esc((i.slots||[]).map(function(x){return (j.slots||{})[x]||x;}).filter(function(x,k,a){return a.indexOf(x)===k;}).join(" / ")||"Text")+"</b> · "+esc((i.where||[]).join(", ")||"Whole account")+(i.ads>1?" · "+i.ads+" ads":"")+'</div><div class="qc-text">'+mark(i.text,i.start,i.end)+'</div>'+
         '<div class="qc-why">'+esc(i.why||"")+' <b>Fix: '+esc(i.fix)+"</b></div></div>";
     });
     if(g.of>g.checked) h+='<div class="qc-note">Claude read '+g.checked+" of "+g.of+" lines.</div>";

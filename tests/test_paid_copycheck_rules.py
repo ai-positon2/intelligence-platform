@@ -258,3 +258,15 @@ def test_a_line_that_stops_on_a_word_needing_another_is_cut_off_but_a_complete_o
 
 def test_a_correction_that_is_a_common_word_is_told_apart_from_a_guess_by_the_dictionary_frequency():
     assert r.COMMON_FREQ > 0 and r.Speller(FakeDict()).frequency("anything") == 0                         # a stand-in that cannot say counts as not common
+
+
+def test_each_finding_says_which_field_it_is_in_and_which_of_its_kind_when_the_ad_has_several():
+    c = ctx()
+    ad = {"id": "1", "texts": [{"slot": "headline", "text": "Quality Dental Care"}, {"slot": "headline", "text": "Affordble Dentst"}, {"slot": "description", "text": "We offer implants."},
+                               {"slot": "path", "text": "dentist"}, {"slot": "path", "text": "implants"}]}
+    sp = [f for f in r.check_ad(ad, c) if f["rule"] == "spelling"]
+    assert sp and all(f["slot"] == "headline" and f["n"] == 2 for f in sp)                                  # the second headline of the ad
+    one = [f for f in r.check_ad({"id": "2", "texts": [{"slot": "callout", "text": "Affordble Care"}]}, c) if f["rule"] == "spelling"]
+    assert one and one[0]["slot"] == "callout" and "n" not in one[0]                                       # a callout is one text: no number
+    assert r.slot_numbers(ad["texts"]) == [1, 2, None, 1, 2]
+    assert r.SLOT_LABELS["sitelinkdesc"] == "Sitelink description" and r.KIND_LABELS["rsa"] == "Responsive search ad" and set(r.SLOT_LABELS) >= {"headline", "description", "callout", "sitelink", "path"}
