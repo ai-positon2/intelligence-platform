@@ -185,7 +185,7 @@ def test_the_page_shows_the_tiles_the_destinations_the_open_issues_the_log_and_t
     assert out["calls"] == ["GET /p2/paid-marketing/api/alerthub/state"] and out["el"]["#out"]["hidden"] is False and out["el"]["#skel"]["hidden"] is True
     kp = out["el"]["#kpis"]["html"]
     assert "P1 open" in kp and "Held back" in kp and "Destinations" in kp and 'class="pd-kpi bad"' in kp
-    assert "4 open issues" in out["el"]["#fresh"]["html"] and "in 10 monitors" in out["el"]["#fresh"]["html"] and "last send" in out["el"]["#fresh"]["html"]
+    assert "4 open issues" in out["el"]["#fresh"]["html"] and "in 11 monitors" in out["el"]["#fresh"]["html"] and "last send" in out["el"]["#fresh"]["html"]
     assert out["el"]["#dSlack"]["value"] == "#paid-alerts" and out["el"]["#dEmails"]["value"] == ""
     cid = st["clients"][0]["id"]
     d = out["el"]["#destClients"]["html"]

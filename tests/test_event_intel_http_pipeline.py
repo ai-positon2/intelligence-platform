@@ -78,7 +78,7 @@ def test_request_worker_report_and_csv_preserve_evidence_and_ownership(owner, mo
     run = response.get_json()
     assert run['status'] == 'complete'
     assert run['execution_ledger']['state'] == 'complete'
-    assert len(run['execution_ledger']['stages']) == 3
+    assert len(run['execution_ledger']['stages']) == 4
     assert run['summary']['participants'] == len(run['participants']) == 1
     assert run['summary']['sources_unreadable'] == 1
     assert run['participants'][0]['evidence']['status'] == 'literal_support_only'
