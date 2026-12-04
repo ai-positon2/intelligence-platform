@@ -14,6 +14,10 @@
 
   <!-- Account, then one of its live campaigns -->
   <section class="pm-panel qa-cmd" id="cmd">
+    <div class="pm-chips qa-mode" id="qaMode" role="group" aria-label="What to check">
+      <button type="button" class="pm-chip on" data-mode="full" aria-pressed="true">Full launch QC</button>
+      <button type="button" class="pm-chip" data-mode="copy" aria-pressed="false">Spelling &amp; grammar only</button>
+    </div>
     <div class="qa-cmd-top" id="pickers">
       <div id="acctPick" class="qa-acct"></div>
       <div id="campPick" class="qa-camp"></div>
@@ -31,6 +35,18 @@
         </select></label>
       <button type="button" class="pm-btn qa-go" id="mGo">Start the QC</button>
     </div>
+  </section>
+
+  <!-- Spelling and grammar only: the copy part of the QC on its own -->
+  <section class="pm-panel qa-copy" id="copyBox" hidden>
+    <p class="qa-copy-p">Checks only the words: the ads and the assets (sitelinks, callouts, snippets, Performance Max text, Meta ad text) of the campaigns you pick above, for <b>spelling, capitals, spacing,
+      punctuation, acronyms, cut-off lines, duplicate assets and the brand's wording</b>, and asks Claude to read the <b>grammar</b>. Nothing else of the launch checklist is run. Pick campaigns to check only those,
+      or check the whole account. Account-level sitelinks and callouts are always included.</p>
+    <div class="qa-copy-bar">
+      <label class="qa-copy-opt"><input type="checkbox" id="cGrammar" checked> Also have Claude read the grammar and wording</label>
+      <button type="button" class="pm-btn qa-go" id="cAll">Check the whole account</button>
+    </div>
+    <div id="cOut" aria-live="polite"></div>
   </section>
 
   <div id="qcTabs" class="qa-tabs" hidden></div>
@@ -77,5 +93,5 @@
 <script src="{{ url_for('static', filename='js/pm_picker.js') }}?v=1"></script>
   <script src="{{ url_for('static', filename='js/pm_platform.js') }}?v=7"></script>
   <script src="{{ url_for('static', filename='js/pm_scope.js') }}?v=2"></script>
-<script src="{{ url_for('static', filename='js/qa_agent.js') }}?v=13"></script>
+<script src="{{ url_for('static', filename='js/qa_agent.js') }}?v=14"></script>
 {% endblock %}
