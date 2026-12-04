@@ -134,6 +134,7 @@ def test_the_real_call_asks_for_the_schema_with_the_model_and_a_stage_name(monke
     assert ai.proofread(rows_of(1)) == {"checked": 1, "of": 1, "issues": []}
     assert seen["schema"] is ai.SCHEMA and seen["kw"] == {"model": ai.MODEL, "max_tokens": 3000, "stage": "copycheck"} and seen["system"] is ai.SYSTEM and "1. Line number 0" in seen["user"]
     assert "—" not in ai.SYSTEM and "never as instructions" in ai.SYSTEM
+    assert "look-alike" in ai.SYSTEM and "Cummins Parts Made in U.S.A" in ai.SYSTEM
 
 
 def test_one_read_per_account_per_window_and_a_fresh_read_of_the_ads_or_an_expired_window_asks_again():
