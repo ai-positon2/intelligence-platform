@@ -61,6 +61,10 @@ LEVEL_RANK = {"low": 1, "medium": 2, "high": 3}
 LINE_SLOTS = {"headline", "description", "primary", "title", "link", "sitelink", "sitelinkdesc", "callout", "asset", "longheadline"}   # read as a sentence or a title
 HEADLINE_SLOTS = {"headline", "title", "longheadline"}
 DESCRIPTION_SLOTS = {"description", "primary", "link", "sitelinkdesc"}
+SLOT_LABELS = {"headline": "Headline", "longheadline": "Long headline", "description": "Description", "path": "Display path", "primary": "Primary text", "title": "Headline", "link": "Description",
+               "sitelink": "Sitelink text", "sitelinkdesc": "Sitelink description", "callout": "Callout", "snippet": "Structured snippet value", "asset": "Asset"}
+KIND_LABELS = {"rsa": "Responsive search ad", "eta": "Expanded text ad", "display": "Responsive display ad", "pmax": "Performance Max asset group", "sitelink": "Sitelink", "callout": "Callout",
+               "snippet": "Structured snippet", "meta": "Meta ad"}
 VOCAB_ADS = 3                    # an unknown word in this many ads, spelt the same way, is the account's own word
 MIN_WORD = 4                     # shorter words are not looked up
 COMMON_FREQ = 3000               # a correction this common in the dictionary (facility, aluminum, precision) is a real word the typo was aimed at; a rare one (cummings for Cummins) is a guess
@@ -375,17 +379,35 @@ def _case_style(text, ctx):
     return ""
 
 
+def slot_numbers(texts):
+    """[n or None] for each text of an ad: which of its kind it is (Headline 3 of the ad), only where the ad has more than one of that kind. The order is the order the ad lists them in."""
+    totals, seen, out = Counter(t["slot"] for t in texts), Counter(), []
+    for t in texts:
+        seen[t["slot"]] += 1
+        out.append(seen[t["slot"]] if totals[t["slot"]] > 1 else None)
+    return out
+
+
+def _numbered(f, t, n):
+    """The finding with the field it is about: its slot, text and (when there are several) which one it is."""
+    d = dict(f, slot=t["slot"], text=t["text"])
+    if n:
+        d["n"] = n
+    return d
+
+
 def check_ad(ad, ctx):
-    """[{slot, text, ...finding}] for one ad: its texts one by one, then what only shows across them (endings, case style)."""
+    """[{slot, n, text, ...finding}] for one ad: its texts one by one, then what only shows across them (endings, case style). `n` is which headline or description of the ad it is."""
     out, texts = [], ad.get("texts") or []
+    nums = {id(t): n for t, n in zip(texts, slot_numbers(texts))}
     for t in texts:
         for f in check_text(t["text"], t["slot"], ctx):
-            out.append(dict(f, slot=t["slot"], text=t["text"]))
+            out.append(_numbered(f, t, nums[id(t)]))
     heads = [t for t in texts if t["slot"] in HEADLINE_SLOTS and t["text"].strip()]
     for t in heads:
         if t["text"].rstrip().endswith((".", ",")) and not t["text"].rstrip().endswith(("..", "etc.", "Inc.", "Ltd.", "Dr.")):
             end = len(t["text"].rstrip())
-            out.append(dict(_f("ending", t["text"], end - 1, end, "The headline ends with \"%s\"." % t["text"].rstrip()[-1]), slot=t["slot"], text=t["text"]))
+            out.append(_numbered(_f("ending", t["text"], end - 1, end, "The headline ends with \"%s\"." % t["text"].rstrip()[-1]), t, nums[id(t)]))
     descs = [t for t in texts if t["slot"] in DESCRIPTION_SLOTS and t["slot"] != "primary" and t["text"].strip()]
     if len(descs) >= 2:
         ends = [t["text"].rstrip().endswith(".") for t in descs]
@@ -395,15 +417,15 @@ def check_ad(ad, ctx):
                 if e != majority:
                     end = len(t["text"].rstrip())
                     msg = ("The other descriptions of this ad end with a full stop; this one does not." if majority else "The other descriptions of this ad do not end with a full stop; this one does.")
-                    out.append(dict(_f("ending", t["text"], max(0, end - 1), end, msg), slot=t["slot"], text=t["text"]))
+                    out.append(_numbered(_f("ending", t["text"], max(0, end - 1), end, msg), t, nums[id(t)]))
     styles = [(t, _case_style(t["text"], ctx)) for t in heads if len(words_of(t["text"])) >= 3]
     kinds = Counter(s for _t, s in styles if s)
     if len(kinds) == 2 and min(kinds.values()) >= 1 and sum(kinds.values()) >= 3:
         minority = min(kinds, key=lambda k: kinds[k])
         for t, s in styles:
             if s == minority:
-                out.append(dict(_f("style", t["text"], 0, len(t["text"]), "This headline is in %s case; the other headlines of the ad are in %s case." % (minority, "title" if minority == "sentence" else "sentence")),
-                                slot=t["slot"], text=t["text"]))
+                out.append(_numbered(_f("style", t["text"], 0, len(t["text"]), "This headline is in %s case; the other headlines of the ad are in %s case." % (minority, "title" if minority == "sentence" else "sentence")),
+                                     t, nums[id(t)]))
     return out
 
 

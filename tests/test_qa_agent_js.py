@@ -178,4 +178,5 @@ def test_the_copy_only_button_asks_for_the_copy_of_the_whole_account_and_draws_w
     assert asked == [API + "/copy?account=%s&campaigns=&grammar=0" % ACCOUNT]
     html = out["el"]["#cOut"]["html"]
     assert "Core Search" in html and "<mark>Affordble</mark>" in html and "Fix:" in html and "Find a dealer nearby today" in html and "<mark>Fine</mark>" in html
+    assert "Headline 1</b>" in html and "Responsive search ad" in html and "<b class=\"qc-field\">Headline</b>" in html      # each error says which field it is in, and Claude's says the kind of line
     assert not any("/qa/start" in c["url"] for c in out["calls"])                                    # the full QC is not started

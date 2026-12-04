@@ -69,6 +69,12 @@ def _clip(s, n):
     return s if len(s) <= n else s[:n - 1].rstrip() + "…"
 
 
+def field_name(slot, n=None):
+    """What the text is: "Headline 3", "Sitelink description", "Callout"."""
+    name = rules.SLOT_LABELS.get(slot) or str(slot or "Text").capitalize()
+    return "%s %d" % (name, n) if n else name
+
+
 def rule_errors(analysed):
     """[error] from one analysed account: every high or medium finding of its ads as {kind, text, excerpt, fix, why, where, key}. `kind` is spelling, grammar (the grammar and punctuation rules) or copy
     (the other rules). Low findings (capitals, mixed styles, unknown words used often) are counted by the caller and never listed."""
@@ -79,8 +85,8 @@ def rule_errors(analysed):
                 continue
             kind = "spelling" if f["rule"] in ("spelling", "brand") else "grammar" if f["rule"] in RULE_GRAMMAR else "copy"
             where = item["campaign"] or "the account"
-            out.append({"kind": kind, "rule": rules.RULES[f["rule"]]["label"], "text": f["text"], "excerpt": f["excerpt"], "fix": f.get("suggestion") or "", "why": f["message"],
-                        "where": where, "key": "%s:%s:%s:%s" % (item["id"], f["rule"], f["excerpt"], f["start"])})
+            out.append({"kind": kind, "rule": rules.RULES[f["rule"]]["label"], "field": field_name(f.get("slot"), f.get("n")), "text": f["text"], "excerpt": f["excerpt"], "fix": f.get("suggestion") or "",
+                        "why": f["message"], "where": where, "key": "%s:%s:%s:%s" % (item["id"], f["rule"], f["excerpt"], f["start"])})
     return out
 
 
@@ -88,7 +94,7 @@ def ai_errors(result):
     """[error] from Claude's answer (paid_copycheck_ai.proofread): its checked errors, as the same rows."""
     out = []
     for i in result.get("issues") or []:
-        out.append({"kind": "grammar", "rule": "Grammar or wrong word", "text": i["text"], "excerpt": i["excerpt"], "fix": i["fix"], "why": i["why"],
+        out.append({"kind": "grammar", "rule": "Grammar or wrong word", "field": " / ".join(dict.fromkeys(field_name(x) for x in i.get("slots") or [])) or "Text", "text": i["text"], "excerpt": i["excerpt"], "fix": i["fix"], "why": i["why"],
                     "where": ", ".join(i.get("where") or []) or "the account", "key": "ai:%s:%s" % (i["text"], i["excerpt"])})
     return out
 
@@ -121,7 +127,7 @@ def _order(e):
 def _error_line(e, weeks):
     fix = (" → *%s*" % _mk(_clip(e["fix"], 60))) if e["fix"] else ""
     age = " (listed %d weeks)" % weeks if weeks > 1 else ""
-    return "•  \"%s\"%s  _%s, %s_%s" % (_mk(_clip(e["excerpt"], 50)), fix, _mk(_clip(e["rule"], 30)), _mk(_clip(e["where"], 40)), age)
+    return "•  \"%s\"%s  _%s in the %s, %s_%s" % (_mk(_clip(e["excerpt"], 50)), fix, _mk(_clip(e["rule"], 30)), _mk(_clip(e.get("field") or "text", 30)).lower(), _mk(_clip(e["where"], 40)), age)
 
 
 def messages(results, unread, now, link, weeks_of=None):

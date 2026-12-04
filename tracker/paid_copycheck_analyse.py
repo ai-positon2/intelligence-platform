@@ -102,7 +102,7 @@ def brand_forms(ads, brands):
     if not keyed:
         return out
     for ad in ads:
-        for t in ad["texts"]:
+        for t, n in zip(ad["texts"], rules.slot_numbers(ad["texts"])):
             ws = rules.words_of(t["text"])
             for i in range(len(ws)):
                 for n in (1, 2, 3, 4, 5):
@@ -115,7 +115,7 @@ def brand_forms(ads, brands):
                     for b, key in keyed:
                         if joined == key or (len(key) >= 6 and joined == key + "s"):               # "D&J Precision Machines" is the brand with an s it does not have
                             a, z = ws[i][1], ws[i + n - 1][2]
-                            out.append({"brand": b, "surface": t["text"][a:z], "ad": ad["id"], "slot": t["slot"], "text": t["text"], "start": a, "end": z})
+                            out.append({"brand": b, "surface": t["text"][a:z], "ad": ad["id"], "slot": t["slot"], "n": n, "text": t["text"], "start": a, "end": z})
     return out
 
 
@@ -139,14 +139,14 @@ def _brand_findings(forms, saved, speller=None):
         b = f["brand"]
         if b in saved:
             if f["surface"] != b:
-                out[f["ad"]].append(dict(rules._f("brand", f["text"], f["start"], f["end"], "The brand is written \"%s\" here; the way saved for it is \"%s\"." % (f["surface"], b), b), slot=f["slot"], text=f["text"]))
+                out[f["ad"]].append(dict(rules._f("brand", f["text"], f["start"], f["end"], "The brand is written \"%s\" here; the way saved for it is \"%s\"." % (f["surface"], b), b), slot=f["slot"], text=f["text"], **({"n": f["n"]} if f.get("n") else {})))
         else:
             forms_of = by[b]
             if len(forms_of) >= 2:
                 top = forms_of.most_common(1)[0][0]
                 if f["surface"] != top:
                     out[f["ad"]].append(dict(rules._f("brand", f["text"], f["start"], f["end"], "The brand is written \"%s\" here and \"%s\" in %s of the other places." % (f["surface"], top, forms_of[top]), top, level="low"),
-                                             slot=f["slot"], text=f["text"]))
+                                             slot=f["slot"], text=f["text"], **({"n": f["n"]} if f.get("n") else {})))
     return out
 
 
