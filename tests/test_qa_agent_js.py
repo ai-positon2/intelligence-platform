@@ -177,6 +177,29 @@ def test_the_copy_only_button_asks_for_the_copy_of_the_whole_account_and_draws_w
     asked = [c["url"] for c in out["calls"] if "/qa/copy" in c["url"]]
     assert asked == [API + "/copy?account=%s&campaigns=&grammar=0" % ACCOUNT]
     html = out["el"]["#cOut"]["html"]
-    assert "Core Search" in html and "<mark>Affordble</mark>" in html and "Fix:" in html and "Find a dealer nearby today" in html and "<mark>Fine</mark>" in html
+    assert "Core Search" in html and "<mark>Affordble</mark>" in html and ">Fix</span>" in html and "Find a dealer nearby today" in html and "<mark>Fine</mark>" in html
     assert "Headline 1</b>" in html and "Responsive search ad" in html and "<b class=\"qc-field\">Headline</b>" in html      # each error says which field it is in, and Claude's says the kind of line
     assert not any("/qa/start" in c["url"] for c in out["calls"])                                    # the full QC is not started
+
+
+def test_the_severity_tiles_filter_the_copy_findings_and_the_field_chips_narrow_them_further(mem):
+    from tests.test_paid_qa_copy import two_campaigns
+    from tracker import paid_qa_copy
+    _raw, rep = two_campaigns()
+    one = {"text": "Fine a dealer nearby today", "slots": ["headline"], "ads": 1, "where": ["Core"], "excerpt": "Fine", "fix": "Find a dealer nearby today", "why": "Fine is a different word", "start": 0, "end": 4}
+    body = dict(paid_qa_copy.scope(rep, []), grammar={"checked": 1, "of": 1, "issues": [one]})
+    base = {"search": "?account=%s" % ACCOUNT, "responses": [{"match": "/qa/campaigns", "body": campaigns({"id": CAMPAIGN, "name": "Core Search", "type": "Search"})}, {"match": "/qa/copy", "body": body}]}
+
+    def pressed(*clicks):
+        steps = [{"fire": ["#cAll", "click"]}] + [{"fire": ["#cOut", "click", {"dataset": {"flt": f, "v": v, "acct": ACCOUNT}}]} for f, v in clicks]
+        return run(dict(base, steps=steps))["el"]["#cOut"]["html"]
+    everything = pressed()
+    assert "Affordble" in everything and "Qualty" in everything and "</mark> a dealer nearby today" in everything and 'data-v="medium"' in everything and "qc-tile" in everything
+    medium = pressed(("sev", "medium"))
+    assert "Affordble" in medium and "Qualty" in medium and "</mark> a dealer nearby today" not in medium and "Grammar and wording" not in medium
+    high = pressed(("sev", "high"))
+    assert "Nothing in this selection" in high and "Affordble" not in high
+    assert "Affordble" not in pressed(("sev", "grammar")) and "</mark> a dealer nearby today" in pressed(("sev", "grammar"))
+    assert "</mark> a dealer nearby today" in pressed(("sev", "medium"), ("sev", "medium"))                                 # the same tile again clears the filter
+    assert "Affordble" in pressed(("fld", "Headline")) and "We offer" not in pressed(("fld", "Headline")) and "We offer" in pressed(("fld", "Description"))
+    assert "</mark> a dealer nearby today" in pressed(("sev", "medium"), ("sev", "all"))
