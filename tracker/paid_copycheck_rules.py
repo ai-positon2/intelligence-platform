@@ -18,6 +18,9 @@ Every rule here is a plain function of the text and what the team told us, so a 
   phone            a phone number that is not on the account's list (when the team saved one), or an account whose ads carry several numbers (when it did not)
   place            a place the team saved for another account
   brand            the brand written two ways, or not the way the team saved it
+  acronym          an acronym not in capitals (Usa, Hvac) or a dotted abbreviation missing its last full stop (U.S.A)
+  fragment         a line that stops in the middle (ends on "with", "any", "and"...)
+  duplicate        the same callout or sitelink text attached twice to one campaign (found across the account, see paid_copycheck_analyse)
 
 The dictionary is the pyspellchecker package when it is installed (a soft dependency): without it the spelling check says it could not run, and the rest still does.
 """
@@ -42,6 +45,9 @@ RULES = {
     "caps_line": {"level": "medium", "label": "Whole line in capitals", "fix": "Write it in sentence or title case. Google Ads limits excessive capitals."},
     "lower_start": {"level": "medium", "label": "Starts with a small letter", "fix": "Start the line with a capital, unless the brand is written that way."},
     "place": {"level": "medium", "label": "Place of another account", "fix": "Check the line belongs to this account, or add the place to this account's list."},
+    "acronym": {"level": "medium", "label": "Acronym written wrongly", "fix": "Write the acronym in capitals (USA) and end a dotted abbreviation with its last full stop (U.S.A.)."},
+    "fragment": {"level": "medium", "label": "Line cut off", "fix": "Finish the line or rewrite it: every headline and description must make sense on its own."},
+    "duplicate": {"level": "medium", "label": "Same text attached twice", "fix": "Remove the duplicate so the text is attached to the campaign once."},
     "brand": {"level": "medium", "label": "Brand spelling", "fix": "Write the brand the same way everywhere, the way the client writes it."},
     "caps_word": {"level": "low", "label": "Word in capitals", "fix": "Write it in normal case unless it is an acronym or the brand."},
     "odd_caps": {"level": "low", "label": "Capital inside a word", "fix": "Check the word. Brands written that way go in the allowed words."},
@@ -49,7 +55,7 @@ RULES = {
     "style": {"level": "low", "label": "Mixed capitalisation", "fix": "Use Title Case for every headline of the ad or sentence case for every one."},
     "vocab": {"level": "low", "label": "Unknown word used often", "fix": "If it is right (a product or a name), add it to the allowed words so it is not doubted again."},
 }
-ORDER = ["placeholder", "phone", "garbled", "spelling", "repeat", "gap", "punct", "caps_line", "lower_start", "place", "brand", "caps_word", "odd_caps", "ending", "style", "vocab"]
+ORDER = ["placeholder", "phone", "garbled", "spelling", "repeat", "gap", "punct", "caps_line", "lower_start", "place", "brand", "acronym", "fragment", "duplicate", "caps_word", "odd_caps", "ending", "style", "vocab"]
 LEVEL_RANK = {"low": 1, "medium": 2, "high": 3}
 
 LINE_SLOTS = {"headline", "description", "primary", "title", "link", "sitelink", "sitelinkdesc", "callout", "asset", "longheadline"}   # read as a sentence or a title
@@ -57,6 +63,7 @@ HEADLINE_SLOTS = {"headline", "title", "longheadline"}
 DESCRIPTION_SLOTS = {"description", "primary", "link", "sitelinkdesc"}
 VOCAB_ADS = 3                    # an unknown word in this many ads, spelt the same way, is the account's own word
 MIN_WORD = 4                     # shorter words are not looked up
+COMMON_FREQ = 3000               # a correction this common in the dictionary (facility, aluminum, precision) is a real word the typo was aimed at; a rare one (cummings for Cummins) is a guess
 MAX_UNKNOWN = 400                # distinct unknown words looked up for suggestions in one account
 SPELL_DISTANCE = 1               # edits from a word to a suggestion. Google Ads copy is full of brand and product names; at 2 each unknown word took 0.4 s to look up, so an account with a few hundred of
                                  # them (a software client) took 200 to 300 s and the page timed out. A real typo is one edit from the word meant, and a suggestion two edits away is mostly a wrong guess.
@@ -70,6 +77,11 @@ _REPEAT = re.compile(r"\b([A-Za-z]{2,})(\s+)(\1)\b", re.I)
 _GAP_AFTER = re.compile(r"[A-Za-z]{2,}[,;:](?=[A-Za-z])|[a-z]{2,}[.!?](?=[A-Z][a-z])")
 _GAP_BEFORE = re.compile(r"(?<=[A-Za-z0-9])[ \t]+[,;:!?](?=\s|$)|(?<=[A-Za-z0-9])[ \t]+\.(?=\s|$)")
 _DOUBLE = re.compile(r"[!?,;:]{2,}|\.,|,\.|(?<!\.)\.\.(?!\.)|\.{4,}")
+_GAP_PERCENT = re.compile(r"(?<=\d)[ \t]+%")
+_DOTTED = re.compile(r"(?<![A-Za-z.])(?:[A-Za-z]\.){1,3}[A-Za-z](?![A-Za-z.'])")
+_WRITE_UPPER = {"usa", "hvac", "llc", "hipaa", "tmj", "ppo", "hmo", "cpap", "osha", "usda", "fda", "epa", "diy", "faq", "vip", "atv", "utv", "suv", "cnc", "gps", "api", "pdf"}
+_DANGLING = {"with", "any", "of", "and", "or", "to", "the", "a", "an", "for", "our", "your", "that", "which", "than", "as", "but", "if", "from", "into", "is", "are"}
+FRAGMENT_SLOTS = {"headline", "longheadline", "description", "sitelinkdesc", "primary"}
 _PHONE = re.compile(r"(?<![\d$.])(?:\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}(?![\d%])")
 _CAMEL_OK = re.compile(r"^(?:Mc|Mac|De|La|Le|Di|Van|Von|O')[A-Z]")
 _SMALL = {"a", "an", "and", "as", "at", "by", "for", "in", "of", "on", "or", "the", "to", "with", "from", "vs", "via", "per", "your", "our", "is", "are", "be"}
@@ -100,6 +112,13 @@ class Speller:
             except Exception:                                                       # noqa: BLE001
                 self._cache[word] = []
         return self._cache[word]
+
+    def frequency(self, word):
+        """How common the dictionary says a word is (0 when it does not know the word, or the stand-in cannot say)."""
+        try:
+            return int(self.inner.word_frequency[word]) if self.inner else 0
+        except Exception:                                                           # noqa: BLE001
+            return 0
 
     def correction(self, word):
         try:
@@ -216,6 +235,8 @@ def _gaps(text):
         out.append(_f("gap", text, m.start(), m.end() + 1, "There is no space after the mark in \"%s\"." % text[m.start():m.end() + 1]))
     for m in _GAP_BEFORE.finditer(text):
         out.append(_f("gap", text, m.start(), m.end(), "There is a space before the mark in \"%s\"." % text[max(0, m.start() - 6):m.end()].strip()))
+    for m in _GAP_PERCENT.finditer(text):
+        out.append(_f("gap", text, m.start() - 1, m.end(), "There is a space before the percent sign in \"%s\"." % text[max(0, m.start() - 4):m.end()].strip()))
     return out
 
 
@@ -249,6 +270,30 @@ def _lower_start(text, slot, ctx, raw):
     if w.lower() in ctx["allowed"] or norm_key(w) in ctx["allowed"] or re.match(r"^[a-z]+[A-Z]", s):
         return []
     return [_f("lower_start", text, off, off + len(w), "The line starts with a small letter (\"%s\")." % w, w[:1].upper() + w[1:])]
+
+
+def _acronym(text, ctx):
+    """USA written Usa or usa, and U.S.A written without its last full stop. A word the team allowed is left alone."""
+    out, spans = [], _spans_of_urls(text)
+    for w, a, b in words_of(text):
+        if w.lower() in _WRITE_UPPER and w != w.upper() and w.lower() not in ctx["allowed"]:
+            out.append(_f("acronym", text, a, b, "\"%s\" is an acronym: write it \"%s\"." % (w, w.upper()), w.upper()))
+    for m in _DOTTED.finditer(text):
+        if _inside(m.start(), spans):
+            continue
+        out.append(_f("acronym", text, m.start(), m.end(), "\"%s\" is missing its last full stop (\"%s.\")." % (m.group(0), m.group(0)), m.group(0) + "."))
+    return out
+
+
+def _fragment(text, slot):
+    """A line that stops on a word that needs another after it (with, any, and, of, the...). Only lines that are meant to read as a whole."""
+    if slot not in FRAGMENT_SLOTS:
+        return []
+    t = text.rstrip()
+    m = re.search(r"([A-Za-z]+)[\s.,;:!?-]*$", t)
+    if not m or len(t.split()) < 3 or m.group(1).lower() not in _DANGLING:
+        return []
+    return [_f("fragment", text, m.start(1), m.end(1), "The line stops at \"%s\": it is cut off and does not make sense on its own." % m.group(1))]
 
 
 def _spelling(text, ctx):
@@ -309,6 +354,7 @@ def check_text(text, slot, ctx):
     out = _placeholder(text) + _garbled(text)
     masked = mask(text)
     out += _repeat(masked, ctx) + _gaps(masked) + _punct(masked) + _caps(masked, slot, ctx) + _lower_start(masked, slot, ctx, text)
+    out += _acronym(masked, ctx) + _fragment(masked, slot)
     out += [f for f, _w in _spelling(masked, ctx)] + _phones(masked, ctx) + _places(masked, ctx)
     out.sort(key=lambda f: (f["start"], ORDER.index(f["rule"])))
     return out

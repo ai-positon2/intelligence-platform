@@ -466,6 +466,32 @@ def r_networks(c):
     return F("pass", "No extra network is on: Search partners, Display, YouTube and Google TV are all off.")
 
 
+def _copy_errors(c):
+    """[(level, text)] the Ad Copy Checker's rules (tracker/paid_copycheck_rules.py: spelling, acronyms, spacing, capitals, cut-off lines, a typo pasted into many ad groups) find in the
+    enabled responsive Search ads, worst first. Only high and medium findings are returned. Grammar and wording are not in these rules: they stay with the AI reviewer."""
+    from . import paid_copycheck_analyse as an, paid_copycheck_rules as rules
+    ads = []
+    for r in _rsas(c):
+        ad = r["adGroupAd"].get("ad") or {}
+        rsa = ad.get("responsiveSearchAd") or {}
+        texts = [{"slot": kind[:-1], "text": a["text"]} for kind in ("headlines", "descriptions") for a in rsa.get(kind) or [] if a.get("text")]
+        texts += [{"slot": "path", "text": rsa[k]} for k in ("path1", "path2") if rsa.get(k)]
+        if texts:
+            ads.append({"id": str(ad.get("id") or len(ads)), "platform": "google", "kind": "rsa", "campaign": "", "adGroup": str((r.get("adGroup") or {}).get("id") or ""),
+                        "url": ((ad.get("finalUrls") or [""])[0]), "texts": texts})
+    res = an.analyse(ads, account={"id": "qa", "name": ""}, speller=rules.shared_speller())
+    out, seen = [], set()
+    for it in res["items"]:
+        for f in it["findings"]:
+            key = (f["rule"], f["text"], f["excerpt"])
+            if f["level"] in ("high", "medium") and key not in seen:
+                seen.add(key)
+                fix = (' Fix: "%s".' % f["suggestion"]) if f.get("suggestion") else ""
+                out.append((f["level"], '"%s" in "%s": %s%s' % (f["excerpt"], f["text"], f["message"], fix)))
+    out.sort(key=lambda x: 0 if x[0] == "high" else 1)
+    return out
+
+
 @rule("1.4")
 def r_adcopies(c):
     if c.channel == "PERFORMANCE_MAX":
@@ -478,7 +504,12 @@ def r_adcopies(c):
     live = _live_ads(c)
     if not live:
         return F("fail", "No enabled ad in the campaign. At least 1 is needed.")
-    return F(None, "%d enabled ad%s. Spelling, Start Case and brand wording are read from the ad text." % (len(live), "" if len(live) == 1 else "s"))
+    errors = _copy_errors(c)
+    if errors:
+        shown = " | ".join(t for _l, t in errors[:6])
+        more = " (and %d more)" % (len(errors) - 6) if len(errors) > 6 else ""
+        return F(None, "%d enabled ad%s. The Ad Copy Checker's rules found %d possible error%s for the reviewer to confirm or dismiss: %s%s." % (len(live), "" if len(live) == 1 else "s", len(errors), "" if len(errors) == 1 else "s", shown, more))
+    return F(None, "%d enabled ad%s. No spelling, capital, spacing or punctuation error was found by the rules; grammar, Start Case and brand wording are judged from the ad text." % (len(live), "" if len(live) == 1 else "s"))
 
 
 @rule("1.5")

@@ -232,3 +232,29 @@ def test_a_page_of_ads_full_of_names_is_checked_in_seconds_not_minutes():
     for i in range(300):
         r.check_text("Connect %s%d and %s%d with Workato automations today" % (names[i % 10], i, names[(i + 3) % 10], i), "headline", ctx)
     assert time.monotonic() - t0 < 20.0
+
+
+# ── Gaps found by running the client's D&J list through the checker ─────────
+
+def test_an_acronym_not_in_capitals_and_a_dotted_abbreviation_without_its_last_full_stop_are_flagged():
+    assert one("Made In The Usa", "acronym")["suggestion"] == "USA"
+    assert one("Made in the U.S.A", "acronym")["suggestion"] == "U.S.A."
+    assert one("Cummins Parts Made in U.S.A", "acronym")["excerpt"] == "U.S.A"
+    assert "acronym" not in rules("Made In The USA") and "acronym" not in rules("Made in the U.S.A.") and "acronym" not in rules("Made in the U.S.A. today")
+    assert "acronym" not in rules("Made In The Usa", allowed=["usa"])                                        # a word the team allowed is left alone
+    assert "acronym" not in rules("Visit example.com/a.b")                                                 # a web address is not an abbreviation
+
+
+def test_a_space_before_a_percent_sign_is_a_spacing_error():
+    assert "gap" in rules("0 % APR With Affirm") and "gap" not in rules("0% APR With Affirm")
+
+
+def test_a_line_that_stops_on_a_word_needing_another_is_cut_off_but_a_complete_one_is_not():
+    assert one("Reach Out To Our Team With Any", "fragment", slot="sitelinkdesc")["excerpt"] == "Any"
+    assert "fragment" in rules("Shop engines and", slot="description")
+    assert "fragment" not in rules("Reach out to our team", slot="sitelinkdesc") and "fragment" not in rules("Sign In", slot="headline")
+    assert "fragment" not in rules("Reach Out To Our Team With Any", slot="callout") and "fragment" not in rules("Built with", slot="path")      # only lines meant to read whole
+
+
+def test_a_correction_that_is_a_common_word_is_told_apart_from_a_guess_by_the_dictionary_frequency():
+    assert r.COMMON_FREQ > 0 and r.Speller(FakeDict()).frequency("anything") == 0                         # a stand-in that cannot say counts as not common
