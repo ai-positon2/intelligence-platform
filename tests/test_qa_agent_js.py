@@ -165,3 +165,17 @@ def test_the_campaign_picker_is_labelled_for_both_platforms_and_a_meta_qc_says_m
         {"match": "/qa/start", "method": "POST", "status": 201, "body": payload}]})
     html = out["el"]["#sections"]["html"]
     assert ">Meta</span>" in html and ">Google Ads</span>" not in html and "AI Max" not in html
+
+
+def test_the_copy_only_button_asks_for_the_copy_of_the_whole_account_and_draws_what_is_wrong_with_the_fix(mem):
+    from tests.test_paid_qa_copy import two_campaigns
+    from tracker import paid_qa_copy
+    _raw, rep = two_campaigns()
+    body = dict(paid_qa_copy.scope(rep, []), grammar={"checked": 1, "of": 1, "issues": [{"text": "Fine a dealer nearby today", "slots": ["headline"], "ads": 1, "where": ["Core"], "excerpt": "Fine", "fix": "Find a dealer nearby today", "why": "Fine is a different word", "start": 0, "end": 4}]})
+    out = run({"search": "?account=%s" % ACCOUNT, "responses": [{"match": "/qa/campaigns", "body": campaigns({"id": CAMPAIGN, "name": "Core Search", "type": "Search"})},
+                                                                  {"match": "/qa/copy", "body": body}], "steps": [{"fire": ["#cAll", "click"]}]})
+    asked = [c["url"] for c in out["calls"] if "/qa/copy" in c["url"]]
+    assert asked == [API + "/copy?account=%s&campaigns=&grammar=0" % ACCOUNT]
+    html = out["el"]["#cOut"]["html"]
+    assert "Core Search" in html and "<mark>Affordble</mark>" in html and "Fix:" in html and "Find a dealer nearby today" in html and "<mark>Fine</mark>" in html
+    assert not any("/qa/start" in c["url"] for c in out["calls"])                                    # the full QC is not started

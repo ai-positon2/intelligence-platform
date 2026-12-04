@@ -98,7 +98,7 @@ function MultiPick(host,opts){
         '</span><span class="ds">'+esc(it.sub||"")+'</span></span>'+(it.badge||"")+'<span class="tick">✓</span></button>';
     }).join("")||'<div class="sq-none">Nothing matches “'+esc(term)+'”.</div>';
     nEl.textContent=draft.length+" selected"+(draft.length>=MAX_SEL?" (the most at once)":"");
-    go.textContent=draft.length?"Run the QC on "+draft.length+" campaign"+(draft.length===1?"":"s"):"Pick a campaign"; go.disabled=!draft.length;
+    go.textContent=draft.length?(opts.verb?opts.verb():"Run the QC on")+" "+draft.length+" campaign"+(draft.length===1?"":"s"):"Pick a campaign"; go.disabled=!draft.length;
   }
   function open(){
     if(disabled) return;
@@ -129,7 +129,8 @@ function MultiPick(host,opts){
 }
 
 /* ── Account, then campaigns ──────────────────────────────── */
-var campPicker = MultiPick($("#campPick"),{label:"Live campaigns",onApply:function(ids){applySelection(ids);}});
+var campPicker = MultiPick($("#campPick"),{label:"Live campaigns",verb:function(){return S.mode==="copy"?"Check the copy of":"Run the QC on";},
+  onApply:function(ids){ if(S.mode==="copy") runCopy(ids); else applySelection(ids); }});
 var scope=null, G_LIST=[], M_LIST=[];
 function acctOf(id){
   var g=G_LIST.filter(function(x){return x.id===id;})[0]; if(g) return {id:g.id,name:g.name,platform:"google"};
@@ -644,6 +645,73 @@ $("#copyBtn").addEventListener("click",function(){
   if(navigator.clipboard&&navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done,function(){say("Copying was blocked by the browser.");});
   else{var t=document.createElement("textarea");t.value=text;document.body.appendChild(t);t.select();try{document.execCommand("copy");done();}catch(e){say("Copying was blocked by the browser.");}t.remove();}
 });
+
+/* ── Spelling and grammar only ────────────────────────────────
+ * The copy part of the QC on its own: the Ad Copy Checker's rules over the ads and assets of the campaigns picked (the whole account when none is) and, if asked, Claude's grammar read of the
+ * same lines. The server is /api/qa/copy (tracker/paid_qa_copy.py); the full QC is not started and nothing is saved. */
+S.mode="full"; S.copySeq=0;
+function setMode(m){
+  S.mode=m; root.classList.toggle("qa-copy-mode",m==="copy"); $("#copyBox").hidden=m!=="copy";
+  document.querySelectorAll("#qaMode .pm-chip").forEach(function(b){var on=b.dataset.mode===m; b.classList.toggle("on",on); b.setAttribute("aria-pressed",on?"true":"false");});
+  say("");
+}
+document.querySelectorAll("#qaMode .pm-chip").forEach(function(b){b.addEventListener("click",function(){setMode(b.dataset.mode);});});
+$("#cAll").addEventListener("click",function(){runCopy([]);});
+function mark(text,start,end){
+  text=String(text||""); if(!(end>start)||end>text.length) return esc(text);
+  return esc(text.slice(0,start))+"<mark>"+esc(text.slice(start,end))+"</mark>"+esc(text.slice(end));
+}
+function copyWhere(it){return [it.campaign||"Whole account",it.adGroup||"",(it.kind||"").replace(/_/g," ")].filter(Boolean).join(" · ");}
+function copyHtml(acct,j){
+  var labels={}; (j.rules||[]).forEach(function(r){labels[r.rule]=r.label;});
+  var h='<div class="qc-sec"><h3>'+esc(acct.name)+'</h3><p class="qc-sub">'+esc(acct.platform==="meta"?"Meta ad account":"Google Ads account")+" · "+
+    (j.whole?"the whole account"+(j.ads!=null?" ("+j.ads+" ads and assets read)":""):esc(j.campaigns.join(", ")||"the campaigns picked")+" and the account-level assets")+
+    (j.readAt?" · read "+esc(rel(j.readAt)):"")+(j.stale?" (the saved read; Google or Meta could not be asked again)":"")+'</p>';
+  (j.warnings||[]).forEach(function(w){h+='<div class="qc-note">'+esc(w)+'</div>';});
+  var n=j.findingCount||0, g=j.grammar;
+  h+='<div class="pm-chips">'+["high","medium","low"].map(function(lv){return '<span class="pm-chip">'+(j.counts[lv]||0)+" "+lv+"</span>";}).join("")+'</div>';
+  h+='<h4 class="qc-h">Spelling, capitals, punctuation and wording</h4>';
+  if(!j.items.length) h+='<div class="qc-note">The rules found nothing wrong in these ads and assets.</div>';
+  var shown=0, MAX=200;
+  j.items.forEach(function(it){ it.findings.forEach(function(f){
+    if(shown>=MAX) return; shown++;
+    h+='<div class="qc-row"><div class="qc-where"><span class="qc-lv '+esc(f.level)+'">'+esc(f.level)+'</span>'+esc(labels[f.rule]||f.rule)+" · "+esc(copyWhere(it))+'</div>'+
+      '<div class="qc-text">'+mark(f.text,f.start,f.end)+'</div><div class="qc-why">'+esc(f.message)+(f.suggestion?' <b>Fix: '+esc(f.suggestion)+"</b>":"")+'</div></div>';
+  });});
+  if(n>shown) h+='<div class="qc-note">'+(n-shown)+' more not shown. Fix these and run it again.</div>';
+  h+='<h4 class="qc-h">Grammar and wording (read by Claude)</h4>';
+  if(!g) h+='<div class="qc-note">Not requested.</div>';
+  else if(g.unavailable) h+='<div class="qc-note">'+esc(g.unavailable==="no_key"?"Claude is not set up on this deployment, so the grammar was not read.":(g.error||"The grammar could not be read this time."))+" The spelling and punctuation above were still checked.</div>";
+  else{
+    if(!(g.issues||[]).length) h+='<div class="qc-note">Claude read '+(g.checked||0)+" distinct line"+(g.checked===1?"":"s")+" and found no grammar or wording error.</div>";
+    (g.issues||[]).forEach(function(i){
+      h+='<div class="qc-row"><div class="qc-where">'+esc((i.where||[]).join(", ")||"Whole account")+(i.ads>1?" · "+i.ads+" ads":"")+'</div><div class="qc-text">'+mark(i.text,i.start,i.end)+'</div>'+
+        '<div class="qc-why">'+esc(i.why||"")+' <b>Fix: '+esc(i.fix)+"</b></div></div>";
+    });
+    if(g.of>g.checked) h+='<div class="qc-note">Claude read '+g.checked+" of "+g.of+" lines.</div>";
+  }
+  return h+"</div>";
+}
+function runCopy(ids){
+  var seq=++S.copySeq, out=$("#cOut"), accts=S.accts.length?S.accts:[];
+  if(!accts.length){ out.innerHTML='<div class="qc-note">Choose an account first.</div>'; return; }
+  var jobs=accts.map(function(a){
+    var mine=ids.filter(function(id){var m=S.meta[id]; return m&&m.acct&&m.acct.id===a.id;});
+    return ids.length&&!mine.length?null:{acct:a,ids:mine};
+  }).filter(Boolean);
+  if(!jobs.length){ out.innerHTML='<div class="qc-note">Pick campaigns of the chosen account.</div>'; return; }
+  var grammar=$("#cGrammar").checked; $("#cAll").disabled=true;
+  out.innerHTML='<div class="qc-note">Reading the ads'+(grammar?" and asking Claude about the grammar":"")+'. This can take a minute…</div>'; var html="";
+  jobs.reduce(function(p,job){
+    return p.then(function(){
+      return call("GET",API+"/copy?account="+encodeURIComponent(job.acct.id)+"&campaigns="+job.ids.join(",")+"&grammar="+(grammar?1:0)).then(function(r){
+        if(seq!==S.copySeq) return;
+        html+=r.ok?copyHtml(job.acct,r.j):'<div class="qc-sec"><h3>'+esc(job.acct.name)+'</h3><div class="qc-note">'+fail(r,"The copy could not be checked.")+"</div></div>";
+        out.innerHTML=html;
+      }).catch(function(){ html+='<div class="qc-sec"><h3>'+esc(job.acct.name)+'</h3><div class="qc-note">The server could not be reached.</div></div>'; out.innerHTML=html; });
+    });
+  },Promise.resolve()).then(function(){ if(seq===S.copySeq) $("#cAll").disabled=false; });
+}
 
 /* ── Start ────────────────────────────────────────────────── */
 (function init(){
