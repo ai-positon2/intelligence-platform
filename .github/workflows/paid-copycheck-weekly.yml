@@ -1,0 +1,43 @@
+name: Paid Marketing Weekly Ad Copy QC
+
+# The back-up for the weekly spelling and grammar alert in #adcopyqc. The platform's own timer sends it on Mondays from 10:00 IST (04:30 UTC); this only calls the secret-guarded
+# address at 04:40, 06:30 and 08:30 UTC on Mondays, and the platform ignores the call once this week's digest has gone out. The run itself happens on the platform (it reads every
+# Google Ads and Meta account's live ads, checks the spelling and grammar and posts one message tagging the account managers); the call answers at once and the run goes on in the
+# background. Needs the same GitHub Actions secret as the other monitors, MONITOR_ALERT_SECRET. The platform's address is the repository variable PLATFORM_BASE_URL
+# (default https://intelligence.position2.com). A manual run with `force` sends this week's digest again.
+
+on:
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'Send this weeks digest again even though it already went out'
+        type: boolean
+        default: false
+  schedule:
+    - cron: '40 4,6,8 * * 1'   # back-up only (GitHub may start it late, or skip it)
+
+permissions:
+  contents: read
+
+concurrency:
+  group: paid-copycheck-weekly
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Start the weekly ad copy check
+        env:
+          BASE_URL: ${{ vars.PLATFORM_BASE_URL || 'https://intelligence.position2.com' }}
+          SECRET: ${{ secrets.MONITOR_ALERT_SECRET }}
+          FORCE: ${{ github.event.inputs.force == 'true' && 'true' || 'false' }}
+        run: |
+          if [ -z "$SECRET" ]; then
+            echo "::error::The MONITOR_ALERT_SECRET secret is not set on this repository."
+            exit 1
+          fi
+          curl --fail-with-body --silent --show-error --max-time 60 --retry 3 --retry-delay 20 --retry-all-errors \
+            -X POST "${BASE_URL%/}/p2/paid-marketing/api/copycheck/weekly/scheduled" \
+            -H "X-Monitor-Secret: $SECRET" -H "Content-Type: application/json" -d "{\"force\": $FORCE}"
+          echo
