@@ -56,8 +56,47 @@ def _own_words(ads):
     return own
 
 
+def _aimed_at_a_real_word(finding, own, speller):
+    """True when the correction suggested for an unknown word is a word people use: the account writes it right in other lines, or the dictionary says it is common. A brand or a product
+    name ("Cummins" -> "cummings") has a rare near word and is the account's own word; "Facitlity" -> "facility" is a typo even when it was pasted into thirty ad groups."""
+    pick = str(finding.get("suggestion") or "").lower()
+    return bool(pick) and (own.get(pick, 0) >= 1 or (speller is not None and speller.frequency(pick) >= rules.COMMON_FREQ))
+
+
+def account_rules(ads, ctx):
+    """{ad id: [finding]} for what only shows across the ads of an account: the same callout or sitelink text attached twice to one campaign, and a callout written in a case style the other
+    callouts of its campaign do not use."""
+    out = defaultdict(list)
+    groups = defaultdict(list)
+    for ad in ads:
+        if ad.get("kind") in ("callout", "sitelink", "snippet"):
+            groups[(ad["kind"], ad.get("campaign") or "")].append(ad)
+    for (kind, campaign), members in groups.items():
+        seen = {}
+        for ad in members:
+            key = "|".join(rules.norm_key(t["text"]) for t in ad["texts"])
+            if not key:
+                continue
+            if key in seen:
+                t = ad["texts"][0]
+                out[ad["id"]].append(dict(rules._f("duplicate", t["text"], 0, len(t["text"]), "This %s is attached to %s a second time." % (kind, campaign or "the account"), ""), slot=t["slot"], text=t["text"]))
+            else:
+                seen[key] = ad
+        if kind == "callout":
+            styled = [(ad, rules._case_style(ad["texts"][0]["text"], ctx)) for ad in members if ad["texts"]]
+            kinds = Counter(st for _ad, st in styled if st)
+            if len(kinds) == 2 and sum(kinds.values()) >= 3:
+                minority = min(kinds, key=lambda k: kinds[k])
+                for ad, st in styled:
+                    if st == minority:
+                        t = ad["texts"][0]
+                        out[ad["id"]].append(dict(rules._f("style", t["text"], 0, len(t["text"]), "This callout is in %s case; the other callouts of %s are in %s case." % (
+                            minority, campaign or "the account", "title" if minority == "sentence" else "sentence"), ""), slot=t["slot"], text=t["text"]))
+    return out
+
+
 def brand_forms(ads, brands):
-    """[{brand, surface, ad, slot, text, start, end}] for every place a text writes one of the brands (with any spacing, hyphen or case), found by joining one to three words."""
+    """[{brand, surface, ad, slot, text, start, end}] for every place a text writes one of the brands (with any spacing, hyphen or case), found by joining one to five words ("D&J" is two words)."""
     out = []
     keyed = [(b, rules.norm_key(b)) for b in brands if rules.norm_key(b)]
     if not keyed:
@@ -66,15 +105,15 @@ def brand_forms(ads, brands):
         for t in ad["texts"]:
             ws = rules.words_of(t["text"])
             for i in range(len(ws)):
-                for n in (1, 2, 3):
+                for n in (1, 2, 3, 4, 5):
                     if i + n > len(ws):
                         break
                     # the words must sit next to each other: "Monster 6L80E Transmission" names a product of Monster Transmission, it does not misspell it
-                    if any(not re.fullmatch(r"[\s-]*", t["text"][ws[k][2]:ws[k + 1][1]]) for k in range(i, i + n - 1)):
+                    if any(not re.fullmatch(r"[\s&-]*", t["text"][ws[k][2]:ws[k + 1][1]]) for k in range(i, i + n - 1)):
                         break
                     joined = "".join(w for w, _a, _b in ws[i:i + n]).lower()
                     for b, key in keyed:
-                        if joined == key:
+                        if joined == key or (len(key) >= 6 and joined == key + "s"):               # "D&J Precision Machines" is the brand with an s it does not have
                             a, z = ws[i][1], ws[i + n - 1][2]
                             out.append({"brand": b, "surface": t["text"][a:z], "ad": ad["id"], "slot": t["slot"], "text": t["text"], "start": a, "end": z})
     return out
@@ -144,6 +183,8 @@ def analyse(ads, *, account, config=None, brand_terms=(), speller=None, ages=Non
     ctx = rules.context(allowed=list(config.get("allow") or []) + list(allowed_extra), brands=brands, phones=config.get("phones") or [], places=config.get("places") or [],
                         other_places=other_places, speller=speller, own=_own_words(ads), account_words=account_words)
     per_ad = {ad["id"]: rules.check_ad(ad, ctx) for ad in ads}
+    for ad_id, fs in account_rules(ads, ctx).items():
+        per_ad[ad_id] = per_ad[ad_id] + fs
     forms = brand_forms(ads, brands)
     for ad_id, fs in _brand_findings(forms, saved_brands, speller).items():
         per_ad[ad_id] = per_ad[ad_id] + fs
@@ -153,7 +194,9 @@ def analyse(ads, *, account, config=None, brand_terms=(), speller=None, ages=Non
         for f in fs:
             if f["rule"] == "spelling":
                 spread[f["excerpt"].lower()].add(ad_id)
-    vocab = {w: ids for w, ids in spread.items() if len(ids) >= rules.VOCAB_ADS}
+    own = ctx["own"]
+    real_typos = {f["excerpt"].lower() for fs in per_ad.values() for f in fs if f["rule"] == "spelling" and _aimed_at_a_real_word(f, own, speller)}
+    vocab = {w: ids for w, ids in spread.items() if len(ids) >= rules.VOCAB_ADS and w not in real_typos}
     for ad_id, fs in per_ad.items():
         for f in fs:
             if f["rule"] == "spelling" and f["excerpt"].lower() in vocab:

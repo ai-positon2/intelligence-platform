@@ -184,3 +184,50 @@ def test_an_ad_with_findings_is_sent_without_its_texts_but_with_how_many_lines_i
     it = r["items"][0]
     assert "texts" not in it and it["lineCount"] == 4 and {f["text"] for f in it["findings"]} == {"Dentst near you", "We offer implants."}
     assert all("slot" in f and "text" in f for f in it["findings"])
+
+
+# ── Gaps found by running the client's D&J list through the checker ─────────
+
+class FreqDict(FakeDict):
+    """FakeDict that also knows how common a word is, and a brand word whose nearest dictionary word is rare."""
+    FIX = dict(FakeDict.FIX, facitlity=["facility"], cummins=["cummings"])
+    FREQ = {"facility": 19000, "cummings": 300}
+
+    def __init__(self):
+        self.word_frequency = type("F", (), {"__getitem__": lambda _s, w: FreqDict.FREQ.get(w, 0)})()
+
+
+def test_a_real_typo_pasted_into_many_ad_groups_is_still_a_misspelling_but_a_brand_word_is_the_accounts_own():
+    ads = [ad(i, ("headline", "State Of The Art Facitlity"), ("headline", "Cummins Engines"), ("description", "We offer implants.")) for i in range(5)]
+    res = run(ads, speller=rules.Speller(FreqDict()))
+    kinds = {f["excerpt"]: f["rule"] for it in res["items"] for f in it["findings"]}
+    assert kinds["Facitlity"] == "spelling" and kinds["Cummins"] == "vocab"
+    assert res["counts"]["medium"] == 5
+
+
+def test_a_typo_whose_correction_the_account_writes_right_elsewhere_stays_a_misspelling_without_frequencies():
+    ads = [ad(i, ("headline", "Visit Our Clincs"), ("description", "Clinics near you")) for i in range(4)]
+    res = run(ads)
+    assert {f["rule"] for it in res["items"] for f in it["findings"] if f["excerpt"] == "Clincs"} == {"spelling"}
+
+
+def test_a_brand_with_an_ampersand_is_found_written_without_it_and_with_an_extra_s_against_the_saved_spelling():
+    ads = [ad(1, ("headline", "D&J Precision Machine")), ad(2, ("headline", "DJ Precision Machine")), ad(3, ("headline", "Visit D&J Precision Machines")), ad(4, ("headline", "Quality Dental Care"))]
+    res = run(ads, config={"brand": ["D&J Precision Machine"]})
+    flagged = {it["id"]: [f["excerpt"] for f in it["findings"] if f["rule"] == "brand"] for it in res["items"]}
+    assert flagged == {"2": ["DJ Precision Machine"], "3": ["D&J Precision Machines"]}
+
+
+def test_the_same_callout_attached_twice_to_one_campaign_is_flagged_on_the_second_copy_only():
+    a = [ad(1, ("callout", "Financing Available"), kind="callout"), ad(2, ("callout", "financing available"), kind="callout"), ad(3, ("callout", "Financing Available"), kind="callout", camp="Other")]
+    res = run(a)
+    dup = [(it["id"], f["rule"]) for it in res["items"] for f in it["findings"] if f["rule"] == "duplicate"]
+    assert dup == [("2", "duplicate")]
+
+
+def test_a_callout_in_a_case_style_the_others_of_its_campaign_do_not_use_is_flagged():
+    cs = [ad(i, ("callout", t), kind="callout") for i, t in enumerate(["Free Shipping Today", "Family Owned Business", "Reliable shipping", "Made In America"], start=1)]
+    res = run(cs)
+    got = [(it["id"], f["rule"]) for it in res["items"] for f in it["findings"] if f["rule"] == "style"]
+    assert got == [("3", "style")]
+    assert not run([ad(1, ("callout", "Free Shipping Today"), kind="callout"), ad(2, ("callout", "Reliable shipping"), kind="callout")])["items"]       # two callouts are too few to call a style
