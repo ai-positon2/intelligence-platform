@@ -19,6 +19,8 @@ import json
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from difflib import SequenceMatcher
 
 DEFAULT_CHANNEL = "C05SWCJHMDF"
 KEY_ITEMS = "dailytodo:items"
@@ -96,6 +98,36 @@ def _items(store):
     return dict(store.state_get(KEY_ITEMS) or {})
 
 
+KEY_LOCK = "dailytodo:items-lock"
+
+
+@contextmanager
+def _locked(store, wait=3.0):
+    """Holds a short lock while the items are read, changed and saved, so a tick and the daily run (or two ticks) cannot write over each other. The items
+    are one stored value, so without this the later write silently undoes the earlier one. Waits up to `wait` seconds, then goes ahead anyway: a tick that
+    is applied is better than one that is dropped."""
+    end, got = time.monotonic() + wait, False
+    while True:
+        got = store.claim(KEY_LOCK, 15)
+        if got or time.monotonic() >= end:
+            break
+        time.sleep(0.1)
+    try:
+        yield
+    finally:
+        if got:
+            store.release(KEY_LOCK)
+
+
+def _absorb_ticks(store, items, snapshot):
+    """Copies into `items` any status that was changed in the store (a tick, an untick) since `snapshot` was taken. A run holds its own copy of the items
+    for as long as the agent takes, and writes it back at the end; without this it would write the old statuses over ticks made in the meantime."""
+    for k, v in _items(store).items():
+        if k in items and k in snapshot and v.get("status") != snapshot[k]:
+            items[k].update(status=v.get("status"), doneBy=v.get("doneBy", ""), doneAt=v.get("doneAt", ""))
+            snapshot[k] = v.get("status")
+
+
 def done_texts(items, am):
     return [v["text"] for v in items.values() if v["am"] == am and v["status"] == "done"][-40:]
 
@@ -103,6 +135,28 @@ def done_texts(items, am):
 def is_review(text):
     """Whether an item is a review ("Account: Review: Todd changed the budget, please check it") and not a task."""
     return bool(re.match(r"^[^:]{1,80}:\s*review\s*:", str(text or ""), re.I))
+
+
+SAME_RATIO = 0.8                   # two item texts this alike (or one inside the other) are the same task worded twice
+DONE_WINDOW_DAYS = 45
+
+
+def same_task(a, b):
+    """Whether two item texts say the same thing: the agent words an open task a little differently from one day to the next, and a new wording is a new id."""
+    a, b = norm(a), norm(b)
+    if not a or not b or sorted(re.findall(r"\d+", a)) != sorted(re.findall(r"\d+", b)):
+        return False                                                                # different numbers (invoice 1234, item 2) are different tasks
+    if a == b or (min(len(a), len(b)) >= 25 and (a in b or b in a)):
+        return True
+    return SequenceMatcher(None, a, b).ratio() >= SAME_RATIO
+
+
+def _recent(v, today):
+    day = (v.get("doneAt") or v.get("firstOn") or "")[:10]
+    try:
+        return (dt.date.fromisoformat(today) - dt.date.fromisoformat(day)).days <= DONE_WINDOW_DAYS
+    except ValueError:
+        return True
 
 
 def plan(items, am, fresh, today):
@@ -113,6 +167,9 @@ def plan(items, am, fresh, today):
         k = item_id(am, text)
         if k in items:
             continue                                                                # done already, or already open (and in `keep`)
+        if any(v["am"] == am and v["status"] in ("open", "done") and (v["status"] == "open" or _recent(v, today)) and same_task(v["text"], text)
+               for v in items.values()):
+            continue                                                                # the same task in other words: done already, or already listed
         items[k] = {"am": am, "text": text, "status": "open", "firstOn": today, "doneBy": "", "doneAt": ""}
         keep.append(k)
     keep.sort(key=lambda k: (is_review(items[k]["text"]), items[k]["firstOn"]))                  # the tasks first, the reviews after them
@@ -216,7 +273,9 @@ def run(store, deliver, *, groups, people, ask, channel=DEFAULT_CHANNEL, now=Non
             items.setdefault(item_id(who, v["text"]), dict(v, am=who))
             moved = True
     if retired or moved:
-        store.state_set(KEY_ITEMS, items)
+        with _locked(store):
+            store.state_set(KEY_ITEMS, items)
+    snapshot = {k: v["status"] for k, v in items.items()}                          # to tell, at the end, which statuses someone changed while the agent worked
     record = {"at": now.isoformat(), "managers": len(groups), "items": 0, "posted": False, "errors": []}
 
     def one(am):
@@ -226,6 +285,7 @@ def run(store, deliver, *, groups, people, ask, channel=DEFAULT_CHANNEL, now=Non
             return am, [], "%s: %s" % (am, str(e)[:160])
     with ThreadPoolExecutor(max_workers=WORKERS) as ex:
         answers = list(ex.map(one, list(groups)))
+    _absorb_ticks(store, items, snapshot)                                           # ticks made during the agent's minutes: those items are done, do not list them
     sections = []
     fresh_by = {am: [] for am in groups}
     for am, fresh, err in answers:
@@ -249,7 +309,9 @@ def run(store, deliver, *, groups, people, ask, channel=DEFAULT_CHANNEL, now=Non
             record["errors"].append("Slack: %s" % str(e)[:200])
         else:
             record["posted"] = True
-            store.state_set(KEY_ITEMS, items)
+            with _locked(store):
+                _absorb_ticks(store, items, snapshot)                               # and any made while the message was being posted
+                store.state_set(KEY_ITEMS, items)
             msgs = dict(store.state_get(KEY_MESSAGES) or {})
             msgs[ts] = {"channel": channel, "date": today, "label": label, "sections": sections}
             store.state_set(KEY_MESSAGES, dict(sorted(msgs.items())[-MESSAGES_KEPT:]))
@@ -279,8 +341,25 @@ def verify_signature(secret, timestamp, body, signature, now=None):
         raise BadSignature("Bad signature.")
 
 
+def _shown_ticked(payload, block_id):
+    """The item ids that were ticked in this check box group when the person clicked: Slack sends the message as it holds it with the click. None when
+    the click does not carry the message."""
+    blocks = (payload.get("message") or {}).get("blocks")
+    if not isinstance(blocks, list):
+        return None
+    for b in blocks:
+        if b.get("block_id") == block_id:
+            return {o.get("value") for e in b.get("elements") or [] if e.get("action_id") == "todo_check" for o in e.get("initial_options") or []}
+    return None
+
+
 def handle_action(store, deliver, payload, people, now=None):
-    """Apply a check box tick or untick from Slack's interactivity payload and redraw the message. Returns the number of items changed."""
+    """Apply a check box tick or untick from Slack's interactivity payload and redraw the message. Returns the number of items changed.
+
+    Only what the click changed is applied: the boxes that differ between how the group looked before the click and which boxes it holds now. The same open
+    item is listed in every day's message until it is done, so an older message can show an item empty that was ticked in a newer one; a click on any other
+    box there sends a selection without it, and reading that as "untick it" put finished items back in the list. When the click does not carry the message
+    (so what the person saw is unknown), a tick is applied and an untick is not."""
     now = now or dt.datetime.now(dt.timezone.utc)
     act = next((a for a in payload.get("actions") or [] if a.get("action_id") == "todo_check"), None)
     ts = (payload.get("message") or {}).get("ts") or (payload.get("container") or {}).get("message_ts")
@@ -294,17 +373,32 @@ def handle_action(store, deliver, payload, people, now=None):
     except (ValueError, IndexError):
         return 0
     ticked = {o.get("value") for o in act.get("selected_options") or []}
-    items = _items(store)
+    before = _shown_ticked(payload, act.get("block_id"))
     who = (payload.get("user") or {}).get("id") or ""
-    changed = 0
-    for k in shown:
-        if k not in items:
-            continue
-        want = "done" if k in ticked else "open"
-        if items[k]["status"] != want:
-            items[k].update(status=want, doneBy=who if want == "done" else "", doneAt=now.isoformat() if want == "done" else "")
-            changed += 1
+    changed, touched = 0, set()
+    with _locked(store):
+        items = _items(store)
+        for k in shown:
+            if k not in items:
+                continue
+            if k in ticked and (before is None or k not in before):
+                want = "done"
+            elif k not in ticked and before is not None and k in before:
+                want = "open"
+            else:
+                continue                                                            # this click did not touch the box
+            if items[k]["status"] != want:
+                items[k].update(status=want, doneBy=who if want == "done" else "", doneAt=now.isoformat() if want == "done" else "")
+                changed += 1
+                touched.add(k)
+        if changed:
+            store.state_set(KEY_ITEMS, items)
     if changed:
-        store.state_set(KEY_ITEMS, items)
         deliver.update_message(msg["channel"], ts, summary_text(msg["sections"]), build_blocks(msg["sections"], items, people, msg["label"], msg.get("date")))
+        for other, m in msgs.items():                                               # every other message that lists the item shows it ticked too, not only this one
+            if other != ts and any(k in touched for sec in m.get("sections") or [] for k in sec.get("ids") or []):
+                try:
+                    deliver.update_message(m["channel"], other, summary_text(m["sections"]), build_blocks(m["sections"], items, people, m["label"], m.get("date")))
+                except Exception:                                                   # noqa: BLE001 (an old message that cannot be redrawn must not fail the tick)
+                    pass
     return changed
