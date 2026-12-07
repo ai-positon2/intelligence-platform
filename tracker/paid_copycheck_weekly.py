@@ -75,6 +75,24 @@ def field_name(slot, n=None):
     return "%s %d" % (name, n) if n else name
 
 
+def fields_name(fields, slots=None):
+    """"Headline 3, 4 / Description 1" from [[slot, n]]: which headline or description of the ad(s) a line is, the numbers of one kind together (at most four, then "..."). A line whose position
+    is not known is named by its slots."""
+    by = {}
+    for slot, n in fields or []:
+        by.setdefault(slot, [])
+        if n and n not in by[slot]:
+            by[slot].append(n)
+    if not by:
+        return " / ".join(dict.fromkeys(field_name(x) for x in slots or [])) or "Text"
+    out = []
+    for slot, ns in by.items():
+        name = rules.SLOT_LABELS.get(slot) or str(slot or "Text").capitalize()
+        ns = sorted(ns)
+        out.append(name + ((" " + ", ".join(str(n) for n in ns[:4]) + ("..." if len(ns) > 4 else "")) if ns else ""))
+    return " / ".join(dict.fromkeys(out))
+
+
 def rule_errors(analysed):
     """[error] from one analysed account: every high or medium finding of its ads as {kind, text, excerpt, fix, why, where, key}. `kind` is spelling, grammar (the grammar and punctuation rules) or copy
     (the other rules). Low findings (capitals, mixed styles, unknown words used often) are counted by the caller and never listed."""
@@ -94,8 +112,8 @@ def ai_errors(result):
     """[error] from Claude's answer (paid_copycheck_ai.proofread): its checked errors, as the same rows."""
     out = []
     for i in result.get("issues") or []:
-        out.append({"kind": "grammar", "rule": "Grammar or wrong word", "field": " / ".join(dict.fromkeys(field_name(x) for x in i.get("slots") or [])) or "Text", "text": i["text"], "excerpt": i["excerpt"], "fix": i["fix"], "why": i["why"],
-                    "where": ", ".join(i.get("where") or []) or "the account", "key": "ai:%s:%s" % (i["text"], i["excerpt"])})
+        out.append({"kind": "grammar", "rule": "Grammar or wrong word", "field": fields_name(i.get("fields"), i.get("slots")), "text": i["text"], "excerpt": i["excerpt"], "fix": i["fix"], "why": i["why"],
+                    "where": ", ".join(i.get("where") or []) or "the account", "campaigns": max(i.get("campaigns") or 0, len(i.get("where") or [])), "key": "ai:%s:%s" % (i["text"], i["excerpt"])})
     return out
 
 
@@ -125,9 +143,13 @@ def _order(e):
 
 
 def _error_line(e, weeks):
-    fix = (" → *%s*" % _mk(_clip(e["fix"], 60))) if e["fix"] else ""
+    """Two lines: the words and the fix, then what kind of slip, which headline or description it is and every campaign it is in, by its full name."""
+    fix = (" → *%s*" % _mk(_clip(e["fix"], 140))) if e["fix"] else ""
     age = " (listed %d weeks)" % weeks if weeks > 1 else ""
-    return "•  \"%s\"%s  _%s in the %s, %s_%s" % (_mk(_clip(e["excerpt"], 50)), fix, _mk(_clip(e["rule"], 30)), _mk(_clip(e.get("field") or "text", 30)).lower(), _mk(_clip(e["where"], 40)), age)
+    names = e["where"].split(", ") if e.get("where") else []
+    more = max(0, (e.get("campaigns") or 0) - len(names))
+    where = _mk(e["where"]) + (" and %d more campaign%s" % (more, "" if more == 1 else "s") if more else "")
+    return "•  \"%s\"%s%s\n      _%s · %s · %s_" % (_mk(_clip(e["excerpt"], 140)), fix, age, _mk(_clip(e["rule"], 40)), _mk(_clip(e.get("field") or "Text", 60)), where)
 
 
 def messages(results, unread, now, link, weeks_of=None):
@@ -158,7 +180,11 @@ def messages(results, unread, now, link, weeks_of=None):
             head = "*%s*%s: %d to fix" % (_mk(a["name"]), " (Meta)" if a["platform"] == "meta" else "", len(r["errors"]))
             tail = ("\n_...and %d more on the Ad Copy Checker page._" % more) if more > 0 else ""
             grammar_note = "\n_Grammar read did not run (%s): only the spelling and punctuation checks are shown._" % r["grammar"].split("(", 1)[-1].rstrip(")") if r["grammar"] not in ("ok", "off") else ""
-            blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": (head + "\n" + "\n".join(rows) + tail + grammar_note)[:2900]}})
+            while len(rows) > 1 and len(head + "\n" + "\n".join(rows) + tail + grammar_note) > 2900:         # Slack allows 3000 characters in a section: fewer errors rather than a cut-off one
+                rows.pop()
+                more += 1
+                tail = "\n_...and %d more on the Ad Copy Checker page._" % more
+            blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": (head + "\n" + "\n".join(rows) + tail + grammar_note)[:2990]}})
         if n == len(chunks) - 1:
             if clean:
                 names = [r["account"]["name"] for r in clean if r["grammar"] in ("ok", "off")]

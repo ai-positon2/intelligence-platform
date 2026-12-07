@@ -30,14 +30,23 @@ def test_the_lines_are_the_distinct_sentences_of_the_ads_with_where_they_are_and
     rows = ai.lines_of(raw(ad(1, ("headline", "Their is a clinic near you"), ("description", "We offer implants and whitening"), ("path", "dentist implants now today"), ("headline", "Book today")),
                            ad(2, ("description", "We offer implants and whitening"), ("headline", "Their is a clinic near you"), ("sitelink", "See our full price list"), ("callout", "Free exam for new patients"), ("primary", "We offer implants and whitening"), camp="Brand"),
                            ad(3, ("description", "We offer implants and whitening"), camp="Other"), ad(4, ("description", "We offer implants and whitening"), camp="Fourth")))
-    assert [r["text"] for r in rows] == ["Their is a clinic near you", "We offer implants and whitening"]
+    assert [r["text"] for r in rows] == ["Their is a clinic near you", "We offer implants and whitening", "See our full price list", "Free exam for new patients"]
     assert rows[0]["slots"] == ["headline"] and rows[0]["ads"] == 2 and rows[0]["where"] == ["Core", "Brand"]
-    assert rows[1]["slots"] == ["description", "primary"] and rows[1]["ads"] == 4 and rows[1]["where"] == ["Core", "Brand", "Other"]          # three places at most
+    assert rows[1]["slots"] == ["description", "primary"] and rows[1]["ads"] == 4 and rows[1]["where"] == ["Core", "Brand", "Other", "Fourth"] and rows[1]["campaigns"] == 4
+    assert rows[2]["slots"] == ["sitelink"] and rows[3]["slots"] == ["callout"]                                  # a sitelink and a callout are read too
 
 
-def test_a_line_of_three_words_or_fewer_a_path_a_snippet_a_sitelink_and_a_callout_are_not_read():
-    assert ai.lines_of(raw(ad(1, ("headline", "Book today now"), ("path", "a b c d e"), ("snippet", "one two three four"), ("sitelink", "one two three four"), ("callout", "one two three four")))) == []
+def test_a_headline_of_three_words_or_fewer_and_a_path_are_not_read_but_a_short_sitelink_callout_or_snippet_is():
+    assert ai.lines_of(raw(ad(1, ("headline", "Book today now"), ("path", "a b c d e")))) == []
+    assert [r["text"] for r in ai.lines_of(raw(ad(1, ("snippet", "Fine a dealer"), ("sitelink", "Book now"), ("callout", "Free"), ("callout", "Open Daily"))))] == ["Fine a dealer", "Book now", "Open Daily"]
     assert ai.lines_of(raw(ad(1, ("headline", "Book your visit today")))) != [] and ai.lines_of([]) == []
+
+
+def test_each_line_knows_which_headline_or_description_of_its_ad_it_is():
+    rows = ai.lines_of(raw(ad(1, ("headline", "Their is a clinic near you"), ("headline", "Book your visit today"), ("description", "We offer implants and whitening"), camp="A"),
+                           ad(2, ("description", "Their is a clinic near you"), ("description", "We offer implants and whitening"), camp="B")))
+    assert rows[0]["fields"] == [["headline", 1], ["description", 1]] and rows[1]["fields"] == [["headline", 2]] and rows[2]["fields"] == [["description", None], ["description", 2]]
+    assert rows[0]["campaigns"] == 2 and rows[2]["campaigns"] == 2
 
 
 def test_the_model_is_shown_the_lines_numbered_from_one():
@@ -49,7 +58,7 @@ CHUNK = [(1, {"text": "Their is a clinic near you", "slots": ["headline"], "ads"
 
 def test_an_error_is_kept_with_its_place_in_the_line_and_where_the_line_is_used():
     got = ai.clean(CHUNK, [{"line": 1, "excerpt": "Their is", "fix": "There is", "why": "Their shows ownership; there is is meant."}])
-    assert got == [{"text": "Their is a clinic near you", "slots": ["headline"], "ads": 2, "where": ["Core"], "excerpt": "Their is", "fix": "There is", "start": 0, "end": 8, "why": "Their shows ownership; there is is meant."}]
+    assert got == [{"text": "Their is a clinic near you", "slots": ["headline"], "fields": [], "campaigns": 1, "ads": 2, "where": ["Core"], "excerpt": "Their is", "fix": "There is", "start": 0, "end": 8, "why": "Their shows ownership; there is is meant."}]
 
 
 @pytest.mark.parametrize("issue", [

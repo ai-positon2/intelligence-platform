@@ -188,6 +188,25 @@ def test_each_listed_error_says_which_field_of_the_ad_it_is_in():
     s, d = MemStore(), Deliver()
     check(s, World({A["id"]: [TYPO], B["id"]: [GOOD], C["id"]: [GOOD]}), d)
     body = text_of(d)
-    assert "in the headline 1" in body and w.field_name("sitelinkdesc") == "Sitelink description" and w.field_name("headline", 3) == "Headline 3"
+    assert "Headline 1" in body and w.field_name("sitelinkdesc") == "Sitelink description" and w.field_name("headline", 3) == "Headline 3"
     one = {"text": "Fine a dealer nearby today", "slots": ["headline", "description"], "ads": 3, "where": ["P2_Brand"], "excerpt": "Fine", "fix": "Find", "why": "Fine is a different word"}
     assert w.ai_errors({"issues": [one]})[0]["field"] == "Headline / Description"
+
+
+def test_a_slip_names_its_headline_or_description_and_every_campaign_in_full_and_nothing_is_cut():
+    long_a, long_b = "P2_ODC_Brand_Phrase_Exact_Alabama_Huntsville", "P2_ODC_Mammogram_Broad_Alabama_Huntsville"
+    e = {"kind": "grammar", "rule": "Grammar or wrong word", "field": w.fields_name([["description", 1], ["description", 2], ["headline", 4]]), "text": "t", "excerpt": "Is Committed To Provide Exceptional Care With Latest Technology",
+         "fix": "Is Committed To Providing Exceptional Care With The Latest Technology", "why": "w", "where": long_a + ", " + long_b, "campaigns": 6, "key": "k"}
+    line = w._error_line(e, 1)
+    assert "Description 1, 2 / Headline 4" in line and long_a in line and long_b in line and "and 4 more campaigns" in line and "…" not in line
+    assert "Is Committed To Provide Exceptional Care With Latest Technology" in line and "With The Latest Technology*" in line
+    assert w.fields_name([["headline", 1], ["headline", 2], ["headline", 3], ["headline", 4], ["headline", 5]]) == "Headline 1, 2, 3, 4..." and w.fields_name([["sitelink", None]]) == "Sitelink text"
+    assert w.fields_name([], ["headline", "description"]) == "Headline / Description"
+
+
+def test_a_section_too_long_for_slack_drops_whole_errors_and_says_how_many_are_left_instead_of_cutting_one():
+    errs = [{"kind": "grammar", "rule": "Grammar or wrong word", "field": "Headline 1", "text": "t", "excerpt": "word %d " % i + "x" * 130, "fix": "y" * 140, "why": "w", "where": ", ".join("Campaign_%d_%s" % (j, "z" * 30) for j in range(5)),
+             "campaigns": 5, "key": "k%d" % i} for i in range(6)]
+    res = [{"account": {"id": "1", "name": "Acme", "platform": "google"}, "errors": errs, "small": 0, "ads": 9, "grammar": "ok"}]
+    block = [b for b in w.messages(res, [], dt.datetime(2026, 11, 2, 5, tzinfo=dt.timezone.utc), "https://p/x")[0][1] if b["type"] == "section" and "to fix" in b["text"]["text"]][0]["text"]["text"]
+    assert len(block) <= 2990 and block.count("•") < 6 and "more on the Ad Copy Checker page" in block and block.rstrip().endswith("_") and "…" not in block.split("\n")[-2]
