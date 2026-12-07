@@ -186,7 +186,7 @@ const btns = [];
 function target(spec) {
   spec = spec || {};
   const outs = {};
-  const make = s => ({ dataset: s.dataset || {}, disabled: false, closest: q => (spec.closest && spec.closest[q] ? make(spec.closest[q]) : null),
+  const make = s => ({ dataset: s.dataset || {}, value: s.value, disabled: false, closest: q => (spec.closest && spec.closest[q] ? make(spec.closest[q]) : null),
     querySelectorAll: () => (s.areas || []).map(a => ({ dataset: { k: a.k }, value: a.value })), querySelector: q => (outs[q] = outs[q] || { textContent: "" }) });
   const t = make(spec); t.outs = outs; return t;
 }
@@ -201,6 +201,7 @@ const targets = [];
     if (step.click) el(step.click).handlers.click({});
     if (step.release) held.splice(0).forEach(f => f());
     if (step.fire) { const [sel, closest] = step.fire; const t = target({ closest }); targets.push(t); el(sel).handlers.click({ target: t }); }
+    if (step.change) { const [sel, closest] = step.change; const t = target({ closest }); targets.push(t); el(sel).handlers.change({ target: t }); }
     if (step.submit) { const [sel, closest] = step.submit; const t = target({ closest }); targets.push(t); el(sel).handlers.submit({ target: t, preventDefault() {} }); }
     for (let i = 0; i < 6; i++) await tick();
   }
@@ -506,3 +507,15 @@ def test_an_ad_says_how_many_of_its_other_lines_have_nothing_wrong_in_the_right_
     for it in none["accounts"][0]["items"]:
         it["lineCount"] = len({(f["slot"], f["text"]) for f in it["findings"]})
     assert "other line" not in opened(none)["el"]["#list"]["html"]
+
+
+def test_the_campaign_name_leads_each_ad_and_two_dropdowns_narrow_the_list_by_campaign_and_by_campaign_type(reports):
+    rep = json.loads(json.dumps(reports["one"]))
+    a = rep["accounts"][0]
+    base = a["items"][1]
+    a["items"] = [dict(base, id="1", campaign="Alpha Search", kind="rsa"), dict(base, id="2", campaign="Beta Max", kind="pmax"), dict(base, id="3", campaign="Alpha Search", kind="pmax")]
+    html = opened(rep)["el"]["#list"]["html"]
+    assert html.count('class="cc-camp"') == 3 and '<b class="cc-camp">Alpha Search</b>' in html
+    assert 'data-flt="camp"' in html and 'data-flt="kind"' in html and "All campaigns (2)" in html and "All types (2)" in html and "Alpha Search (2)" in html
+    by_campaign = opened(rep, [{"change": ["#list", {"select[data-flt]": {"dataset": {"flt": "camp", "account": "1234567890"}, "value": "Beta Max"}}]}])
+    assert by_campaign["el"]["#list"]["html"].count('class="cc-ad"') == 1
