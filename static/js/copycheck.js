@@ -19,7 +19,7 @@ function ago(iso){
 }
 function store(k,v){try{if(v===undefined)return localStorage.getItem(k)||"";localStorage.setItem(k,v);}catch(e){return "";}}
 
-var S = {accounts:[], groups:[], account:"", report:null, seq:0, view:"attention", open:{}, meta:[], settings:{accounts:{},allow:[]}, shown:{}, gram:{}};
+var S = {accounts:[], groups:[], account:"", report:null, seq:0, view:"attention", open:{}, meta:[], settings:{accounts:{},allow:[]}, shown:{}, gram:{}, flt:{}};
 
 var scope = null;
 function groupOf(id){return scope?scope.groupOf(id):null;}
@@ -147,7 +147,8 @@ function textHtml(line){
 }
 function adHtml(a,i){
   var lv=D.levelInfo(i.level), age=D.agePhrase(i), flagged=D.lines(i), rest=Math.max(0,(i.lineCount||0)-flagged.length);
-  return '<li class="cc-ad"><div class="cc-ad-h"><span class="bi-lv '+lv.tone+'">'+esc(lv.label)+'</span><b>'+esc(D.kindText(i.kind))+'</b> <span class="bi-sub">'+esc(i.campaign||"Whole account")+(i.adGroup?" / "+esc(i.adGroup):"")+(age?" · "+esc(age):"")+'</span></div>'+
+  return '<li class="cc-ad"><div class="cc-ad-h"><span class="bi-lv '+lv.tone+'">'+esc(lv.label)+'</span><b class="cc-camp">'+esc(i.campaign||"Whole account")+'</b></div>'+
+    '<div class="cc-ad-s"><span class="cc-kind">'+esc(D.kindText(i.kind))+'</span>'+(i.adGroup?'<span class="cc-grp">Ad group: '+esc(i.adGroup)+'</span>':"")+(age?'<span class="cc-age">'+esc(age)+'</span>':"")+'</div>'+
     '<ul class="cc-lines">'+flagged.map(function(l){
       return '<li><span class="cc-slot">'+esc(D.slotText(l.slot))+'</span><span class="cc-text">'+textHtml(l)+'</span><ul class="cc-why">'+l.findings.map(function(f){
         var fl=D.levelInfo(f.level);
@@ -155,11 +156,28 @@ function adHtml(a,i){
       }).join("")+'</ul></li>';
     }).join("")+'</ul>'+(rest?'<p class="bs-note">'+rest+' other line'+(rest===1?"":"s")+' of this ad '+(rest===1?"has":"have")+' nothing wrong.</p>':"")+'</li>';
 }
+function fltOf(id){return S.flt[id]||(S.flt[id]={camp:"",kind:""});}
+function distinct(items,get){var seen={},out=[]; items.forEach(function(i){var k=get(i); if(k&&!seen[k]){seen[k]=1; out.push(k);}}); return out.sort(function(x,y){return x.toLowerCase()<y.toLowerCase()?-1:1;});}
+/* two dropdowns over the ads with something to look at: the campaign and the kind of ad (campaign type). Each lists only what is in the ads, with how many. */
+function filtersHtml(a){
+  var f=fltOf(a.id), camps=distinct(a.items,function(i){return i.campaign||"";}), kinds=distinct(a.items,function(i){return i.kind||"";});
+  if(camps.length<2&&kinds.length<2) return "";
+  function opts(vals,label,get,cur,text){
+    return '<option value="">'+label+' ('+vals.length+')</option>'+vals.map(function(v){
+      var n=a.items.filter(function(i){return get(i)===v;}).length;
+      return '<option value="'+esc(v)+'"'+(v===cur?" selected":"")+'>'+esc(text(v))+' ('+n+')</option>';}).join("");
+  }
+  return '<div class="cc-flt"><label><span>Campaign</span><select data-flt="camp" data-account="'+esc(a.id)+'">'+opts(camps,"All campaigns",function(i){return i.campaign||"";},f.camp,function(v){return v;})+'</select></label>'+
+    '<label><span>Campaign type</span><select data-flt="kind" data-account="'+esc(a.id)+'">'+opts(kinds,"All types",function(i){return i.kind||"";},f.kind,D.kindText)+'</select></label>'+
+    ((f.camp||f.kind)?'<button type="button" class="cc-flt-x" data-account="'+esc(a.id)+'">Clear</button>':"")+'</div>';
+}
 function adsHtml(a){
   if(!a.items.length) return "";
-  var n=S.shown[a.id]||SHOWN_ADS, list=a.items.slice(0,n);
-  return '<h4>The ads <span class="dim">('+D.plural(a.items.length,"ad")+' with something to look at, worst first)</span></h4><ul class="cc-ads">'+list.map(function(i){return adHtml(a,i);}).join("")+'</ul>'+
-    (a.items.length>n?'<p class="bs-note">The first '+n+' of '+a.items.length+'; <button type="button" class="cc-more" data-account="'+esc(a.id)+'">show '+Math.min(MORE,a.items.length-n)+' more</button>. The CSV has all.</p>':"");
+  var f=fltOf(a.id), items=a.items.filter(function(i){return (!f.camp||(i.campaign||"")===f.camp)&&(!f.kind||i.kind===f.kind);});
+  var n=S.shown[a.id]||SHOWN_ADS, list=items.slice(0,n);
+  return '<h4>The ads <span class="dim">('+D.plural(items.length,"ad")+(items.length===a.items.length?"":" of "+a.items.length)+' with something to look at, worst first)</span></h4>'+filtersHtml(a)+
+    (items.length?'<ul class="cc-ads">'+list.map(function(i){return adHtml(a,i);}).join("")+'</ul>':'<p class="bi-sub">No ad with something to look at in this campaign and type.</p>')+
+    (items.length>n?'<p class="bs-note">The first '+n+' of '+items.length+'; <button type="button" class="cc-more" data-account="'+esc(a.id)+'">show '+Math.min(MORE,items.length-n)+' more</button>. The CSV has all.</p>':"");
 }
 function grammarHtml(a){
   var g=S.gram[a.id];
@@ -199,11 +217,18 @@ $("#list").addEventListener("click",function(e){
   if(ok){ ok.disabled=true; allowWord(ok.dataset.account,ok.dataset.name,ok.dataset.word,ok); return; }
   var gram=e.target.closest(".cc-gram");
   if(gram){ readGrammar(gram.dataset.account); return; }
+  var clr=e.target.closest(".cc-flt-x");
+  if(clr){ S.flt[clr.dataset.account]={camp:"",kind:""}; S.shown[clr.dataset.account]=0; paintList(); return; }
   var more=e.target.closest(".cc-more");
   if(more){ S.shown[more.dataset.account]=(S.shown[more.dataset.account]||SHOWN_ADS)+MORE; paintList(); return; }
   var head=e.target.closest(".bi-head"); if(head){
     var art=head.closest(".bi-row"), id=art.dataset.id; S.open[id]=!S.open[id]; paintList();
   }
+});
+
+$("#list").addEventListener("change",function(e){
+  var sel=e.target.closest&&e.target.closest("select[data-flt]"); if(!sel) return;
+  fltOf(sel.dataset.account)[sel.dataset.flt]=sel.value; S.shown[sel.dataset.account]=0; paintList();
 });
 
 /* ── Claude's read of the grammar ────────────────────────── */

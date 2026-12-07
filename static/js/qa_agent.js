@@ -665,7 +665,7 @@ function mark(text,start,end){
 /* Which text it is: "Headline 3", "Sitelink description", "Callout" (the names come from the server with the answer), and where it sits. */
 function fieldOf(j,f){var n=(j.slots||{})[f.slot]||String(f.slot||"text"); return f.n?n+" "+f.n:n;}
 function fieldKind(j,slot){return (j.slots||{})[slot]||String(slot||"Text");}
-function copyWhere(j,it){return [(j.kinds||{})[it.kind]||"",it.campaign||"Whole account",it.adGroup||""].filter(Boolean).join(" · ");}
+function copyWhere(j,it){return [(j.kinds||{})[it.kind]||"",it.adGroup||""].filter(Boolean).join(" · ");}
 function filterOf(id){return S.copyF[id]||(S.copyF[id]={sev:"all",fld:"all"});}
 /* every finding of the account as one list: [{level, slot, item, f}], and Claude's grammar findings as [{slots, i}] */
 function flatFindings(j){var out=[]; (j.items||[]).forEach(function(it){(it.findings||[]).forEach(function(f){out.push({level:f.level,slot:f.slot,it:it,f:f});});}); return out;}
@@ -675,7 +675,7 @@ function tile(id,key,n,label,sub,on,tone){
 }
 function findingCard(j,x,labels){
   var f=x.f;
-  return '<article class="qc-card lv-'+esc(f.level)+'"><div class="qc-top"><span class="qc-lv '+esc(f.level)+'">'+esc(f.level)+'</span><b class="qc-field">'+esc(fieldOf(j,f))+'</b><span class="qc-rule">'+esc(labels[f.rule]||f.rule)+"</span></div>"+
+  return '<article class="qc-card lv-'+esc(f.level)+'"><div class="qc-camp">'+esc(x.it.campaign||"Whole account")+(x.it.adGroup?'<span class="qc-grp">'+esc(x.it.adGroup)+"</span>":"")+'</div><div class="qc-top"><span class="qc-lv '+esc(f.level)+'">'+esc(f.level)+'</span><b class="qc-field">'+esc(fieldOf(j,f))+'</b><span class="qc-rule">'+esc(labels[f.rule]||f.rule)+"</span></div>"+
     '<div class="qc-text">'+mark(f.text,f.start,f.end)+'</div><div class="qc-why">'+esc(f.message)+(f.suggestion?'<span class="qc-fix"><span class="qc-fixk">Fix</span><b>'+esc(f.suggestion)+"</b></span>":"")+"</div>"+
     '<div class="qc-loc">'+esc(copyWhere(j,x.it))+"</div></article>";
 }
