@@ -66,7 +66,7 @@ let current = "generic", orb = null, lastResult = null;
 const files = { terms: null, keywords: null, negs: null }, meta = { terms: null, keywords: null, negs: null };
 const PRESETS = [{id:"last7",label:"Last 7 days"},{id:"last14",label:"Last 14 days"},{id:"last30",label:"Last 30 days"},{id:"last90",label:"Last 90 days"}];
 const MAX_DAYS = 92;
-const ACCT_HINT = { riccobene: "Dental · 20 locations", oia: "Imaging · 12 facilities", eventgroove: "Event printing",
+const ACCT_HINT = { riccobene: "Dental · 20 locations", oia: "Imaging · 13 facilities", eventgroove: "Event printing",
   gentledental_42north: "Dental", mchale: "Landscaping · DC metro", beta_bionics: "Medical device · type 1 diabetes, US only", generic: "Works for any account, learns it from its Google Ads data" };
 const ACCT_HUE = { riccobene: 190, oia: 255, eventgroove: 320, gentledental_42north: 160, mchale: 120, beta_bionics: 280, generic: 220 };
 

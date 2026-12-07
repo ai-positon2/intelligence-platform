@@ -293,7 +293,7 @@ def read_group(store, group, start, end, *, force=False, notes=None, stamps=None
 
 # ── Which rules judge which account ─────────────────────────────────────────
 
-OIA_FACILITIES = {"ami", "cpic", "ft. jesse", "heartland", "holmdel-nj", "idi-fl", "nhi", "odc-al", "oic-culpeper", "smi", "ud", "wolf river"}
+OIA_FACILITIES = {"ami", "cpic", "ft. jesse", "heartland", "holmdel-nj", "idi-fl", "nhi", "odc-al", "oic-culpeper", "piedmont", "smi", "ud", "wolf river"}
 
 
 def suggest_ruleset(name):

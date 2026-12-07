@@ -218,7 +218,7 @@ def test_the_daily_allowance_spent_stops_the_read(monkeypatch):
 # ── Which rules judge which account ─────────────────────────────────────────
 
 @pytest.mark.parametrize("name,expected", [
-    ("Riccobene", "riccobene"), ("AMI", "oia"), ("Ft. Jesse", "oia"), ("Wolf River", "oia"), ("OIC-Culpeper", "oia"), ("UD", "oia"),
+    ("Riccobene", "riccobene"), ("AMI", "oia"), ("Ft. Jesse", "oia"), ("Wolf River", "oia"), ("OIC-Culpeper", "oia"), ("UD", "oia"), ("Piedmont", "oia"),
     ("US - Eventgroove Products", "eventgroove"), ("UK - Eventgroove Products", "eventgroove"), ("Eventgroove Events", "eventgroove"),
     ("Eventgroove Fundraising", "generic"),
     ("Gentle Dental", "gentledental_42north"), ("Great Hill Dental", "gentledental_42north"), ("Great Lakes", "gentledental_42north"),
@@ -463,3 +463,9 @@ def test_the_data_route_reads_an_mcc_and_picks_the_rules_from_its_name(routes, m
     assert j["ruleset"]["id"] == "oia" and sorted(x[0] for x in routes) == ["1111111111", "2222222222", "3333333333"] and j["accounts"] == ["AMI", "Heartland", "NHI"]
     bad = client_as(STAFF).get("/p2/paid-marketing/api/sqr/data?account=mcc-9999999999&start=%s&end=%s" % (START, END))
     assert bad.status_code == 400 and "not one of" in bad.get_json()["error"]
+
+
+def test_every_one_of_the_thirteen_oia_mcc_accounts_is_judged_by_the_oia_rules():
+    mcc = ["AMI", "CPIC", "Ft. Jesse", "Heartland", "Holmdel-NJ", "IDI-FL", "NHI", "ODC-AL", "OIC-Culpeper", "Piedmont", "SMI", "UD", "Wolf River"]
+    assert len(mcc) == 13 and all(D.suggest_ruleset(n)[0] == "oia" for n in mcc) and len(D.OIA_FACILITIES) == 13
+    assert "13 facilities" in open("static/js/sqr_agent.js", encoding="utf-8").read() and "12 facilities" not in open("static/js/sqr_agent.js", encoding="utf-8").read()
