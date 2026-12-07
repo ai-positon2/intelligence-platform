@@ -170,15 +170,12 @@ def test_headlines_that_end_with_a_full_stop_or_comma_are_found():
     assert [f for f in r.check_ad(ad(("headline", "Visit Dr."), ("headline", "Book Today")), ctx()) if f["rule"] == "ending"] == []
 
 
-def test_descriptions_of_one_ad_that_do_not_agree_on_the_full_stop_name_the_odd_one_out():
-    got = [f for f in r.check_ad(ad(("description", "We offer implants."), ("description", "Book your visit today."), ("description", "Call now")), ctx()) if f["rule"] == "ending"]
-    assert [f["text"] for f in got] == ["Call now"] and "do not" not in got[0]["message"].split(";")[0] and "this one does not" in got[0]["message"]
-    got = [f for f in r.check_ad(ad(("description", "We offer implants"), ("description", "Book your visit today"), ("description", "Call now.")), ctx()) if f["rule"] == "ending"]
-    assert [f["text"] for f in got] == ["Call now."] and "this one does." in got[0]["message"]
-    assert [f for f in r.check_ad(ad(("description", "We offer implants."), ("description", "Call now.")), ctx()) if f["rule"] == "ending"] == []
-    assert [f for f in r.check_ad(ad(("primary", "We offer implants."), ("primary", "Call now")), ctx()) if f["rule"] == "ending"] == []              # a primary text is free-form
-    tie = [f for f in r.check_ad(ad(("description", "We offer implants."), ("description", "Call now")), ctx()) if f["rule"] == "ending"]
-    assert [f["text"] for f in tie] == ["We offer implants."]                                                                                       # one against one: the one with the full stop is named
+def test_a_full_stop_on_a_long_headline_or_a_description_is_not_a_finding_whether_or_not_the_others_have_one():
+    for pairs in ((("description", "We offer implants."), ("description", "Book your visit today."), ("description", "Call now")),
+                  (("description", "We offer implants"), ("description", "Call now.")),
+                  (("primary", "We offer implants."), ("primary", "Call now")),
+                  (("longheadline", "Quality dental care for the whole family."), ("headline", "Book Today"))):
+        assert [f for f in r.check_ad(ad(*pairs), ctx()) if f["rule"] == "ending"] == []
 
 
 def test_headlines_that_mix_title_case_and_sentence_case_name_the_minority():
@@ -276,5 +273,3 @@ def test_a_headline_that_ends_with_a_full_stop_is_a_medium_finding_so_the_weekly
     from tracker import paid_copycheck_weekly as w
     got = [f for f in r.check_ad(ad(("headline", "Great Dental Care."), ("headline", "Book Today")), ctx()) if f["rule"] == "ending"]
     assert len(got) == 1 and got[0]["level"] in w.LEVELS
-    low = [f for f in r.check_ad(ad(("description", "We offer implants."), ("description", "Book your visit today.")), ctx()) if f["rule"] == "ending"]
-    assert low == []

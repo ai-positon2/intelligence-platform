@@ -52,7 +52,7 @@ def test_only_low_findings_make_the_account_check_and_not_fix():
 
 def test_the_rules_are_ranked_by_level_then_by_the_ads_they_touch_with_a_few_examples():
     ads = [ad(i, ("headline", "Dentst near you"), ("description", "We offer implants.")) for i in range(1, 3)] + [ad(3, ("headline", "Quality Care"), ("description", "Call now!! Book now!!"))] + \
-          [ad(i, ("headline", "Quality Care"), ("description", "Book now"), ("description", "We offer implants.")) for i in range(4, 9)]
+          [ad(i, ("headline", "Quality Care."), ("headline", "Book Today"), ("description", "We offer implants")) for i in range(4, 9)]
     r = run(ads)
     got = [(b["rule"], b["ads"], b["findings"]) for b in r["byRule"]]
     assert got == [("spelling", 2, 2), ("punct", 1, 2), ("ending", 5, 5)]
@@ -182,7 +182,7 @@ def test_the_accounts_own_words_choose_the_correction():
 def test_an_ad_with_findings_is_sent_without_its_texts_but_with_how_many_lines_it_holds():
     r = run([ad(1, ("headline", "Dentst near you"), ("headline", "Quality Dental Care"), ("description", "We offer implants."), ("description", "Book now"))])
     it = r["items"][0]
-    assert "texts" not in it and it["lineCount"] == 4 and {f["text"] for f in it["findings"]} == {"Dentst near you", "We offer implants."}
+    assert "texts" not in it and it["lineCount"] == 4 and {f["text"] for f in it["findings"]} == {"Dentst near you"}
     assert all("slot" in f and "text" in f for f in it["findings"])
 
 
