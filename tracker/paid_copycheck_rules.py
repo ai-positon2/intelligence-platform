@@ -13,7 +13,7 @@ Every rule here is a plain function of the text and what the team told us, so a 
   caps_word        one word in capitals that is not an acronym or a brand
   lower_start      a line that starts with a small letter (unless it is a brand written that way)
   odd_caps         a capital inside a word (DenTist) that is not a brand
-  ending           descriptions of one ad that do not agree on whether they end with a full stop, and a headline that ends in one
+  ending           a headline that ends in a full stop or comma (a long headline and the descriptions may end with one: that is not checked)
   style            headlines of one ad that mix Title Case and sentence case
   phone            a phone number that is not on the account's list (when the team saved one), or an account whose ads carry several numbers (when it did not)
   place            a place the team saved for another account
@@ -51,7 +51,7 @@ RULES = {
     "brand": {"level": "medium", "label": "Brand spelling", "fix": "Write the brand the same way everywhere, the way the client writes it."},
     "caps_word": {"level": "low", "label": "Word in capitals", "fix": "Write it in normal case unless it is an acronym or the brand."},
     "odd_caps": {"level": "low", "label": "Capital inside a word", "fix": "Check the word. Brands written that way go in the allowed words."},
-    "ending": {"level": "low", "label": "Inconsistent ending", "fix": "End all descriptions of an ad the same way (all with a full stop, or none)."},
+    "ending": {"level": "low", "label": "Headline ends with a full stop", "fix": "Take the full stop or comma off the end of the headline."},
     "style": {"level": "low", "label": "Mixed capitalisation", "fix": "Use Title Case for every headline of the ad or sentence case for every one."},
     "vocab": {"level": "low", "label": "Unknown word used often", "fix": "If it is right (a product or a name), add it to the allowed words so it is not doubted again."},
 }
@@ -405,19 +405,9 @@ def check_ad(ad, ctx):
             out.append(_numbered(f, t, nums[id(t)]))
     heads = [t for t in texts if t["slot"] in HEADLINE_SLOTS and t["text"].strip()]
     for t in heads:
-        if t["text"].rstrip().endswith((".", ",")) and not t["text"].rstrip().endswith(("..", "etc.", "Inc.", "Ltd.", "Dr.")):
+        if t["slot"] != "longheadline" and t["text"].rstrip().endswith((".", ",")) and not t["text"].rstrip().endswith(("..", "etc.", "Inc.", "Ltd.", "Dr.")):
             end = len(t["text"].rstrip())
             out.append(_numbered(_f("ending", t["text"], end - 1, end, "The headline ends with \"%s\"." % t["text"].rstrip()[-1], "", "medium"), t, nums[id(t)]))      # medium: it goes into the weekly alert
-    descs = [t for t in texts if t["slot"] in DESCRIPTION_SLOTS and t["slot"] != "primary" and t["text"].strip()]
-    if len(descs) >= 2:
-        ends = [t["text"].rstrip().endswith(".") for t in descs]
-        if any(ends) and not all(ends):
-            majority = ends.count(True) > ends.count(False)
-            for t, e in zip(descs, ends):
-                if e != majority:
-                    end = len(t["text"].rstrip())
-                    msg = ("The other descriptions of this ad end with a full stop; this one does not." if majority else "The other descriptions of this ad do not end with a full stop; this one does.")
-                    out.append(_numbered(_f("ending", t["text"], max(0, end - 1), end, msg), t, nums[id(t)]))
     styles = [(t, _case_style(t["text"], ctx)) for t in heads if len(words_of(t["text"])) >= 3]
     kinds = Counter(s for _t, s in styles if s)
     if len(kinds) == 2 and min(kinds.values()) >= 1 and sum(kinds.values()) >= 3:
