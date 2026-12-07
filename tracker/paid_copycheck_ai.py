@@ -22,7 +22,9 @@ MAX_LINES = 240                 # distinct lines read in one go
 CHUNK = 80                      # lines in one model call
 MAX_ISSUES = 60
 TTL_S = 30 * 60
-SKIP_SLOTS = {"path", "snippet", "sitelink", "callout"}      # a path, a value and a link label are not sentences
+SKIP_SLOTS = {"path"}                                        # a display path is not a sentence
+SHORT_OK = {"sitelink", "callout", "snippet"}                # a link label, a callout and a snippet value are short: two words are enough to read for a wrong word ("Fine a dealer")
+MAX_WHERE = 5                                                # campaigns named for one line
 
 SYSTEM = (
     "You proofread ad copy for a paid-media team. You are given numbered lines of live ad text (headlines, descriptions, primary texts of Google and Meta ads). Report only real errors of "
@@ -47,26 +49,32 @@ _DASH = re.compile(r"\s*[–—]\s*")
 
 
 def lines_of(raw_accounts):
-    """[{text, slots, ads}]: the distinct sentences of the ads read, in the order first met, with the slots they appear in and how many ads carry each. Paths, snippet values and link labels are left out."""
+    """[{text, slots, fields, ads, where, campaigns}]: the distinct sentences of the ads read, in the order first met, with the slots they appear in, which one of its kind each is in its ad
+    (`fields`: [[slot, n]], n is None when the ad has one of that kind: Headline 3, Description 1), how many ads carry each and the campaigns (the first MAX_WHERE are named, `campaigns` is how
+    many there are). Display paths are left out; sitelinks, callouts and snippet values are read from two words."""
+    from .paid_copycheck_rules import slot_numbers
     seen, out = {}, []
     for a in raw_accounts:
         for ad in a["ads"]:
-            for t in ad["texts"]:
-                if t["slot"] in SKIP_SLOTS or len(t["text"].split()) < 4:
+            for t, n in zip(ad["texts"], slot_numbers(ad["texts"])):
+                if t["slot"] in SKIP_SLOTS or len(t["text"].split()) < (2 if t["slot"] in SHORT_OK else 4):
                     continue
                 key = t["text"]
                 if key not in seen:
-                    seen[key] = {"text": key, "slots": [], "ads": set(), "where": []}
+                    seen[key] = {"text": key, "slots": [], "fields": [], "ads": set(), "where": [], "campaigns": set()}
                     out.append(seen[key])
                 row = seen[key]
                 if t["slot"] not in row["slots"]:
                     row["slots"].append(t["slot"])
+                if [t["slot"], n] not in row["fields"]:
+                    row["fields"].append([t["slot"], n])
                 row["ads"].add(ad["id"])
                 label = ad.get("campaign") or "Whole account"
-                if label not in row["where"] and len(row["where"]) < 3:
+                row["campaigns"].add(label)
+                if label not in row["where"] and len(row["where"]) < MAX_WHERE:
                     row["where"].append(label)
     for r in out:
-        r["ads"] = len(r["ads"])
+        r["ads"], r["campaigns"] = len(r["ads"]), len(r["campaigns"])
     return out
 
 
@@ -94,7 +102,7 @@ def clean(chunk, issues):
         if key in seen:
             continue
         seen.add(key)
-        out.append({"text": row["text"], "slots": row["slots"], "ads": row["ads"], "where": row["where"], "excerpt": excerpt, "fix": fix, "start": pos, "end": pos + len(excerpt),
+        out.append({"text": row["text"], "slots": row["slots"], "fields": row.get("fields") or [], "campaigns": row.get("campaigns") or len(row["where"]), "ads": row["ads"], "where": row["where"], "excerpt": excerpt, "fix": fix, "start": pos, "end": pos + len(excerpt),
                     "why": _DASH.sub(", ", str(i.get("why") or "").strip())[:240]})
     return out
 
