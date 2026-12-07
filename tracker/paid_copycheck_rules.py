@@ -407,7 +407,7 @@ def check_ad(ad, ctx):
     for t in heads:
         if t["text"].rstrip().endswith((".", ",")) and not t["text"].rstrip().endswith(("..", "etc.", "Inc.", "Ltd.", "Dr.")):
             end = len(t["text"].rstrip())
-            out.append(_numbered(_f("ending", t["text"], end - 1, end, "The headline ends with \"%s\"." % t["text"].rstrip()[-1]), t, nums[id(t)]))
+            out.append(_numbered(_f("ending", t["text"], end - 1, end, "The headline ends with \"%s\"." % t["text"].rstrip()[-1], "", "medium"), t, nums[id(t)]))      # medium: it goes into the weekly alert
     descs = [t for t in texts if t["slot"] in DESCRIPTION_SLOTS and t["slot"] != "primary" and t["text"].strip()]
     if len(descs) >= 2:
         ends = [t["text"].rstrip().endswith(".") for t in descs]
