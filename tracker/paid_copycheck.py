@@ -27,7 +27,9 @@ BadRequest = seg.BadRequest
 MAX_MEMBERS = seg.MAX_MEMBERS
 MAX_TEXT = 600                      # characters kept of one text (a Meta primary text can be long)
 
-_ENABLED = "campaign.status = ENABLED AND ad_group.status = ENABLED AND ad_group_ad.status = ENABLED"
+# Enabled is not live: a campaign whose end date has passed, that has not started or that is suspended is still ENABLED but is not in the "enabled" view of the Google Ads screen and shows no ads.
+_SERVING = "campaign.serving_status = SERVING"
+_ENABLED = "campaign.status = ENABLED AND " + _SERVING + " AND ad_group.status = ENABLED AND ad_group_ad.status = ENABLED"
 GAQL_SEARCH = ("SELECT campaign.id, campaign.name, ad_group.id, ad_group.name, ad_group_ad.ad.id, ad_group_ad.ad.type, ad_group_ad.ad.final_urls, "
                "ad_group_ad.ad.responsive_search_ad.headlines, ad_group_ad.ad.responsive_search_ad.descriptions, ad_group_ad.ad.responsive_search_ad.path1, ad_group_ad.ad.responsive_search_ad.path2, "
                "ad_group_ad.ad.expanded_text_ad.headline_part1, ad_group_ad.ad.expanded_text_ad.headline_part2, ad_group_ad.ad.expanded_text_ad.headline_part3, "
@@ -40,12 +42,12 @@ GAQL_DISPLAY = ("SELECT campaign.id, campaign.name, ad_group.id, ad_group.name, 
                 "ad_group_ad.ad.responsive_display_ad.long_headline, ad_group_ad.ad.responsive_display_ad.descriptions FROM ad_group_ad "
                 "WHERE %s AND ad_group_ad.ad.type = 'RESPONSIVE_DISPLAY_AD'" % _ENABLED)
 GAQL_PMAX = ("SELECT campaign.id, campaign.name, asset_group.id, asset_group.name, asset_group_asset.field_type, asset.id, asset.text_asset.text FROM asset_group_asset "
-             "WHERE campaign.status = ENABLED AND asset_group.status = ENABLED AND asset_group_asset.status = ENABLED "
+             "WHERE campaign.status = ENABLED AND " + _SERVING + " AND asset_group.status = ENABLED AND asset_group_asset.status = ENABLED "
              "AND asset_group_asset.field_type IN ('HEADLINE', 'LONG_HEADLINE', 'DESCRIPTION')")
 _ASSET_FIELDS = ("asset.id, asset.type, asset.sitelink_asset.link_text, asset.sitelink_asset.description1, asset.sitelink_asset.description2, asset.callout_asset.callout_text, "
                  "asset.structured_snippet_asset.header, asset.structured_snippet_asset.values")
-GAQL_CAMPAIGN_ASSETS = ("SELECT campaign.id, campaign.name, campaign.status, campaign_asset.status, campaign_asset.field_type, %s FROM campaign_asset WHERE campaign.status = ENABLED AND campaign_asset.status = ENABLED "
-                        "AND campaign_asset.field_type IN ('SITELINK', 'CALLOUT', 'STRUCTURED_SNIPPET')" % _ASSET_FIELDS)
+GAQL_CAMPAIGN_ASSETS = ("SELECT campaign.id, campaign.name, campaign.status, campaign_asset.status, campaign_asset.field_type, %s FROM campaign_asset WHERE campaign.status = ENABLED AND %s AND campaign_asset.status = ENABLED "
+                        "AND campaign_asset.field_type IN ('SITELINK', 'CALLOUT', 'STRUCTURED_SNIPPET')" % (_ASSET_FIELDS, _SERVING))
 GAQL_CUSTOMER_ASSETS = ("SELECT customer_asset.status, customer_asset.field_type, %s FROM customer_asset WHERE customer_asset.status = ENABLED "
                         "AND customer_asset.field_type IN ('SITELINK', 'CALLOUT', 'STRUCTURED_SNIPPET')" % _ASSET_FIELDS)
 
@@ -316,7 +318,7 @@ def load_raw(account_id, *, accounts_fn=None, groups_fn=None, search_fn=None, no
         raw, stale = paid_geo._cached("copycheck", act, "ads", day, day, lambda: meta_raw(act, pages_fn=pages, account_fn=acct_fn), force=force, store=store, now=now)
     else:
         account = seg.resolve_target(account_id, accounts_fn=accounts_fn, groups_fn=groups_fn)
-        raw, stale = paid_geo._cached("copycheck", account["id"], "ads", day, day, lambda: google_raw(account, search_fn=search_fn), force=force, store=store, now=now)
+        raw, stale = paid_geo._cached("copycheck", account["id"], "ads-live", day, day, lambda: google_raw(account, search_fn=search_fn), force=force, store=store, now=now)
     return raw, stale, account
 
 

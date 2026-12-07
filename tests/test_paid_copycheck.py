@@ -94,6 +94,11 @@ def test_the_search_query_asks_for_enabled_ads_and_the_plain_one_leaves_the_old_
     assert "expanded_text_ad" not in p and "RESPONSIVE_SEARCH_AD" in p and "responsive_search_ad.descriptions" in p
 
 
+def test_every_google_query_reads_only_campaigns_that_are_serving_not_just_enabled():
+    for q in (cc.GAQL_SEARCH, cc.GAQL_SEARCH_PLAIN, cc.GAQL_DISPLAY, cc.GAQL_PMAX, cc.GAQL_CAMPAIGN_ASSETS):
+        assert "campaign.serving_status = SERVING" in q and "campaign.status = ENABLED" in q
+
+
 def test_display_ads_pmax_text_and_assets_are_read_into_the_same_shape():
     d = cc.read_display_ads([{"campaign": {"id": "6", "name": "Display"}, "adGroup": {"id": "20", "name": "G"}, "adGroupAd": {"ad": {"id": "7", "finalUrls": ["https://a.example"],
                              "responsiveDisplayAd": {"headlines": [{"text": "Short one"}], "longHeadline": {"text": "A longer headline here"}, "descriptions": [{"text": "Desc"}]}}}}])[0]
