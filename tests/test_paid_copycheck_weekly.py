@@ -210,3 +210,16 @@ def test_a_section_too_long_for_slack_drops_whole_errors_and_says_how_many_are_l
     res = [{"account": {"id": "1", "name": "Acme", "platform": "google"}, "errors": errs, "small": 0, "ads": 9, "grammar": "ok"}]
     block = [b for b in w.messages(res, [], dt.datetime(2026, 11, 2, 5, tzinfo=dt.timezone.utc), "https://p/x")[0][1] if b["type"] == "section" and "to fix" in b["text"]["text"]][0]["text"]["text"]
     assert len(block) <= 2990 and block.count("•") < 6 and "more on the Ad Copy Checker page" in block and block.rstrip().endswith("_") and "…" not in block.split("\n")[-2]
+
+
+def test_the_alert_reads_live_ads_only_so_paused_ones_are_never_checked(monkeypatch, store):
+    from tracker import paid_copycheck as cc
+    seen = {}
+    raw = {"accounts": [{"id": A["id"], "ads": [{"id": "1", "status": "active", "texts": []}, {"id": "2", "status": "paused", "texts": []}]}]}
+    monkeypatch.setattr(app_module, "_mon_inventory", lambda: ([A], [], []))
+    monkeypatch.setattr(app_module, "_mon_deliver", lambda: "deliver")
+    monkeypatch.setattr(gads, "list_accounts", lambda: [dict(A, currency="USD")])
+    monkeypatch.setattr(cc, "google_raw", lambda *a, **k: raw)
+    monkeypatch.setattr(w, "run", lambda st, deliver, **k: seen.update(k))
+    app_module._ccw_run("platform timer", "https://p.example")
+    assert [x["id"] for x in seen["read_fn"](A)["accounts"][0]["ads"]] == ["1"]
