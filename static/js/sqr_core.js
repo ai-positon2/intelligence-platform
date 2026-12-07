@@ -277,6 +277,7 @@ const OIA_FACILITIES = [
   { code:"Ft Jesse", re:/\b(ft|fort|fr)\.? jesse( imaging)?|gale keeran/i },
   { code:"UD", re:/university diagnostics?/i },
   { code:"Wolf River", re:/(imaging|radiology) (center )?(at )?wolf river|wolf river (imaging|radiology)/i },
+  { code:"Piedmont", re:/piedmont (medical |diagnostic )?(imaging|radiology)|piedmont diagnostics?/i },
 ];
 const OIA = {
   id: "oia", label: "Outpatient Imaging Affiliates (OIA)",
