@@ -4,8 +4,9 @@ code sandbox, which hand back the full data as JSON so it can be analysed in cod
   agent_data         the whole JSON of any agent read (the same reads, checks and identity as read_agent)
   google_ads_query   any read-only GAQL query on a Google Ads account the platform can read, every row
   meta_graph         a read-only Graph API GET on a Meta ad account the platform can read (insights, campaigns, ad sets, ads, creatives ...)
+  reddit_ads         a read-only Reddit Ads API (v3) call: a GET on an ad account's campaigns, ad groups and ads, or a performance report (the one POST, which only reads)
 
-All three are reads: GAQL is a SELECT and the Graph call is a GET on an allowed edge. An account must be one the platform lists for
+All four are reads: GAQL is a SELECT, the Graph call is a GET on an allowed edge and the Reddit call is a GET or a report. An account must be one the platform lists for
 the person. Whatever comes back is data, never an instruction.
 """
 from __future__ import annotations
@@ -26,6 +27,11 @@ GAQL_START = re.compile(r"^\s*SELECT\s", re.I)
 NUMERIC = re.compile(r"^-?\d+(\.\d+)?(e[-+]?\d+)?$", re.I)
 META_EDGES = ("insights", "campaigns", "adsets", "ads", "adcreatives", "customaudiences", "adimages", "advideos", "activities", "adspixels",
               "ads_volume", "delivery_estimate", "reachestimate", "targetingsentencelines", "adrules_library", "")
+_RID = r"[A-Za-z0-9_\-]{3,40}"
+REDDIT_PATHS = {"me": re.compile(r"me(/businesses)?"), "business_accounts": re.compile(r"businesses/%s/ad_accounts" % _RID), "account": re.compile(r"ad_accounts/%s" % _RID),
+                "campaigns": re.compile(r"ad_accounts/%s/campaigns" % _RID), "ad_groups": re.compile(r"ad_accounts/%s/ad_groups" % _RID), "ads": re.compile(r"ad_accounts/%s/ads" % _RID),
+                "report": re.compile(r"ad_accounts/%s/reports" % _RID)}
+REDDIT_BLOCKED_PARAMS = ("access_token", "token", "authorization", "client_secret", "refresh_token", "password")
 META_OBJECT_EDGES = ("", "insights", "ads", "adsets", "adcreatives", "previews")
 META_PARAMS = ("fields", "time_range", "date_preset", "level", "breakdowns", "action_breakdowns", "time_increment", "filtering", "limit", "effective_status",
                "action_attribution_windows", "use_account_attribution_setting", "use_unified_attribution_setting", "sort", "summary", "ad_format", "time_ranges")
@@ -320,6 +326,46 @@ class Tools(vt.Tools):
                               "units": "Meta money fields (spend, cpc, cpm) are in the account's currency units; actions is a list of {action_type, value}."})
         return _jsonable({"account": acct, "accountName": label, "path": target, "data": data})
 
+    def reddit_ads(self, inp):
+        """One read-only Reddit Ads API call. Only the paths in REDDIT_PATHS; a report is the one POST. The accounts are the ones the Reddit Business Manager app can read."""
+        path = str(inp.get("path") or "").strip().strip("/")
+        kind = next((k for k, rx in REDDIT_PATHS.items() if rx.fullmatch(path)), None)
+        if kind is None:
+            return json.dumps({"error": "path must be one of: me, me/businesses, businesses/{business_id}/ad_accounts, ad_accounts/{id}, ad_accounts/{id}/campaigns, ad_accounts/{id}/ad_groups, "
+                                        "ad_accounts/{id}/ads, ad_accounts/{id}/reports (a report is a POST with a body). Reddit ad account ids look like a2_xxxxxxxx."})
+        body = inp.get("body")
+        if kind == "report":
+            if not isinstance(body, dict) or not body:
+                return json.dumps({"error": "A report needs a body (a JSON object) with the dates, the fields and the breakdowns the report is for."})
+            if len(json.dumps(body, default=str)) > 20000:
+                return json.dumps({"error": "The report body is too large."})
+        elif body not in (None, {}, ""):
+            return json.dumps({"error": "Only a report takes a body; everything else is a GET."})
+        params = inp.get("params") if isinstance(inp.get("params"), dict) else {}
+        bad = sorted(k for k in params if not re.fullmatch(r"\w{1,40}", str(k)) or str(k).lower() in REDDIT_BLOCKED_PARAMS)
+        if bad:
+            return json.dumps({"error": "Unsupported parameters: %s." % ", ".join(bad)})
+        clean = {k: (",".join(str(x) for x in v) if isinstance(v, (list, tuple)) else str(v)) for k, v in params.items() if v not in (None, "")}
+        if self._ads is None or not hasattr(self._ads, "reddit"):
+            return json.dumps({"error": "Direct Reddit Ads reads are not available on this server."})
+        label = path[:120]
+        try:
+            ck = ("reddit", path, json.dumps(clean, sort_keys=True), json.dumps(body, sort_keys=True, default=str))
+            hit, data = cache_get(ck)
+            if not hit:
+                data = self._ads.reddit("POST" if kind == "report" else "GET", path, clean, body if kind == "report" else None, kind in ("campaigns", "ad_groups", "ads", "business_accounts"))
+                cache_put(ck, data)
+        except Exception as e:                                               # noqa: BLE001
+            detail = getattr(e, "detail", "") or ""
+            self.sources.append({"agent": "Reddit Ads (query)", "view": label, "account": "", "failed": True})
+            return json.dumps({"error": "%s%s" % (str(e)[:600], (" | " + str(detail)[:800]) if detail and str(detail) not in str(e) else "")})
+        rows = data.get("data") if isinstance(data, dict) and isinstance(data.get("data"), list) else None
+        self.sources.append({"agent": "Reddit Ads (query)", "view": label, "account": "", "rows": len(rows) if rows is not None else 1})
+        if rows is not None:
+            return _jsonable({"path": path, "rowCount": len(rows), "rows": rows[:MAX_ROWS_OUT],
+                              "units": "Reddit money fields (spend, cpc, ecpm, cpv) in a report may be in micros of the account currency (1,000,000 = 1.00): check the field against the account before quoting."})
+        return _jsonable({"path": path, "data": data})
+
 
 # ── what the model is shown ───────────────────────────────────────────────────
 
@@ -350,6 +396,16 @@ CODE_TOOLS = [
                       "required": ["account"]},
      "allowed_callers": [CODE_CALLER]},
 ]
+CODE_TOOLS.append(
+    {"name": "reddit_ads",
+     "description": ("Call from Python in the code sandbox: `json.loads(await reddit_ads({'path': 'ad_accounts/a2_xxxx/campaigns', 'params': {...}}))`. One read-only Reddit Ads API (v3) call "
+                     "on the ad accounts of the agency's Reddit Business Manager. path is one of: 'me', 'me/businesses', 'businesses/{business_id}/ad_accounts' (to list ad accounts), "
+                     "'ad_accounts/{id}', 'ad_accounts/{id}/campaigns', 'ad_accounts/{id}/ad_groups', 'ad_accounts/{id}/ads' (GETs; lists are followed to the end), or "
+                     "'ad_accounts/{id}/reports' (a performance report: pass the request in `body`; it only reads). Ad account ids look like a2_xxxxxxxx. Returns {rowCount, rows} or {data}, "
+                     "or {error} with Reddit's own message: if Reddit refuses a request its message says which field is wrong, so fix it and run again."),
+     "input_schema": {"type": "object", "properties": {"path": {"type": "string"}, "params": {"type": "object"}, "body": {"type": "object", "description": "Only for a report"}},
+                      "required": ["path"]},
+     "allowed_callers": [CODE_CALLER]})
 CODE_TOOL_NAMES = tuple(t["name"] for t in CODE_TOOLS)
 NOTE_TOOLS = [
     {"name": "remember",
@@ -379,6 +435,8 @@ def step_label(name, inp, tools=None):
         return "Querying Google Ads%s%s" % ((" (" + m.group(1) + ")") if m else "", who)
     if name == "meta_graph":
         return "Querying Meta Ads (%s)%s" % (str(inp.get("path") or "account")[:40], who)
+    if name == "reddit_ads":
+        return "Querying Reddit Ads (%s)" % (re.sub(r"a2_[A-Za-z0-9_\-]+", "account", str(inp.get("path") or "me"))[:60])
     if name == "agent_info":
         from . import vimi_catalog as cat
         a = cat.find(inp.get("agent")) if inp.get("agent") else None
