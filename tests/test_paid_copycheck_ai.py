@@ -174,3 +174,13 @@ def test_the_cache_keeps_sixty_four_accounts_and_forgets_the_oldest():
     for n in range(70):
         ai.cached_proofread("a%d" % n, rows_of(1), generated_at="t", now=n, call=lambda s, u: {"issues": []})
     assert len(ai._cache) == 64 and "a0" not in ai._cache and "a69" in ai._cache
+
+
+def test_a_fix_that_is_a_rewrite_an_instruction_or_two_choices_is_not_kept_but_a_correction_is():
+    chunk = [(1, {"text": "Cardinal Points Imaging Center is open. A MRI scan, Ccompassionate care", "slots": ["description"], "fields": [], "ads": 1, "where": ["Core"], "campaigns": 1})]
+    def kept(excerpt, fix):
+        return bool(ai.clean(chunk, [{"line": 1, "excerpt": excerpt, "fix": fix, "why": "w"}]))
+    assert not kept("Cardinal Points Imaging Center", "Nebraska Health Imaging")                  # a different name
+    assert not kept("Cardinal Points Imaging Center is open.", "Remove this sentence or change the ad to MRI")     # an instruction with two choices
+    assert not kept("A MRI", "Add an article or use An MRI")
+    assert kept("A MRI", "An MRI") and kept("Ccompassionate", "compassionate")
