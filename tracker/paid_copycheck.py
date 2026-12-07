@@ -28,28 +28,58 @@ MAX_MEMBERS = seg.MAX_MEMBERS
 MAX_TEXT = 600                      # characters kept of one text (a Meta primary text can be long)
 
 # Enabled is not live: a campaign whose end date has passed, that has not started or that is suspended is still ENABLED but is not in the "enabled" view of the Google Ads screen and shows no ads.
-_SERVING = "campaign.serving_status = SERVING"
-_ENABLED = "campaign.status = ENABLED AND " + _SERVING + " AND ad_group.status = ENABLED AND ad_group_ad.status = ENABLED"
-GAQL_SEARCH = ("SELECT campaign.id, campaign.name, campaign.serving_status, ad_group.id, ad_group.name, ad_group_ad.ad.id, ad_group_ad.ad.type, ad_group_ad.ad.final_urls, "
+# Paused ads are read too (the page's Status dropdown shows Active, Paused or All, Active by default). A campaign that has ended, not started or is suspended is left out in _campaign_state.
+_BOTH = "IN ('ENABLED', 'PAUSED')"
+_AD_STATE = "campaign.status, campaign.serving_status, ad_group.status, ad_group_ad.status"
+_AD_WHERE = "campaign.status %s AND ad_group.status %s AND ad_group_ad.status %s" % (_BOTH, _BOTH, _BOTH)
+GAQL_SEARCH = ("SELECT campaign.id, campaign.name, " + _AD_STATE + ", ad_group.id, ad_group.name, ad_group_ad.ad.id, ad_group_ad.ad.type, ad_group_ad.ad.final_urls, "
                "ad_group_ad.ad.responsive_search_ad.headlines, ad_group_ad.ad.responsive_search_ad.descriptions, ad_group_ad.ad.responsive_search_ad.path1, ad_group_ad.ad.responsive_search_ad.path2, "
                "ad_group_ad.ad.expanded_text_ad.headline_part1, ad_group_ad.ad.expanded_text_ad.headline_part2, ad_group_ad.ad.expanded_text_ad.headline_part3, "
                "ad_group_ad.ad.expanded_text_ad.description, ad_group_ad.ad.expanded_text_ad.description2, ad_group_ad.ad.expanded_text_ad.path1, ad_group_ad.ad.expanded_text_ad.path2 "
-               "FROM ad_group_ad WHERE %s AND ad_group_ad.ad.type IN ('RESPONSIVE_SEARCH_AD', 'EXPANDED_TEXT_AD')" % _ENABLED)
-GAQL_SEARCH_PLAIN = ("SELECT campaign.id, campaign.name, campaign.serving_status, ad_group.id, ad_group.name, ad_group_ad.ad.id, ad_group_ad.ad.type, ad_group_ad.ad.final_urls, "
+               "FROM ad_group_ad WHERE " + _AD_WHERE + " AND ad_group_ad.ad.type IN ('RESPONSIVE_SEARCH_AD', 'EXPANDED_TEXT_AD')")
+GAQL_SEARCH_PLAIN = ("SELECT campaign.id, campaign.name, " + _AD_STATE + ", ad_group.id, ad_group.name, ad_group_ad.ad.id, ad_group_ad.ad.type, ad_group_ad.ad.final_urls, "
                      "ad_group_ad.ad.responsive_search_ad.headlines, ad_group_ad.ad.responsive_search_ad.descriptions, ad_group_ad.ad.responsive_search_ad.path1, "
-                     "ad_group_ad.ad.responsive_search_ad.path2 FROM ad_group_ad WHERE %s AND ad_group_ad.ad.type = 'RESPONSIVE_SEARCH_AD'" % _ENABLED)
-GAQL_DISPLAY = ("SELECT campaign.id, campaign.name, campaign.serving_status, ad_group.id, ad_group.name, ad_group_ad.ad.id, ad_group_ad.ad.final_urls, ad_group_ad.ad.responsive_display_ad.headlines, "
+                     "ad_group_ad.ad.responsive_search_ad.path2 FROM ad_group_ad WHERE " + _AD_WHERE + " AND ad_group_ad.ad.type = 'RESPONSIVE_SEARCH_AD'")
+GAQL_DISPLAY = ("SELECT campaign.id, campaign.name, " + _AD_STATE + ", ad_group.id, ad_group.name, ad_group_ad.ad.id, ad_group_ad.ad.final_urls, ad_group_ad.ad.responsive_display_ad.headlines, "
                 "ad_group_ad.ad.responsive_display_ad.long_headline, ad_group_ad.ad.responsive_display_ad.descriptions FROM ad_group_ad "
-                "WHERE %s AND ad_group_ad.ad.type = 'RESPONSIVE_DISPLAY_AD'" % _ENABLED)
-GAQL_PMAX = ("SELECT campaign.id, campaign.name, campaign.serving_status, asset_group.id, asset_group.name, asset_group_asset.field_type, asset.id, asset.text_asset.text FROM asset_group_asset "
-             "WHERE campaign.status = ENABLED AND " + _SERVING + " AND asset_group.status = ENABLED AND asset_group_asset.status = ENABLED "
-             "AND asset_group_asset.field_type IN ('HEADLINE', 'LONG_HEADLINE', 'DESCRIPTION')")
+                "WHERE " + _AD_WHERE + " AND ad_group_ad.ad.type = 'RESPONSIVE_DISPLAY_AD'")
+GAQL_PMAX = ("SELECT campaign.id, campaign.name, campaign.status, campaign.serving_status, asset_group.id, asset_group.name, asset_group.status, asset_group_asset.field_type, asset.id, "
+             "asset.text_asset.text FROM asset_group_asset WHERE campaign.status %s AND asset_group.status %s AND asset_group_asset.status = ENABLED "
+             "AND asset_group_asset.field_type IN ('HEADLINE', 'LONG_HEADLINE', 'DESCRIPTION')" % (_BOTH, _BOTH))
 _ASSET_FIELDS = ("asset.id, asset.type, asset.sitelink_asset.link_text, asset.sitelink_asset.description1, asset.sitelink_asset.description2, asset.callout_asset.callout_text, "
                  "asset.structured_snippet_asset.header, asset.structured_snippet_asset.values")
-GAQL_CAMPAIGN_ASSETS = ("SELECT campaign.id, campaign.name, campaign.serving_status, campaign.status, campaign_asset.status, campaign_asset.field_type, %s FROM campaign_asset WHERE campaign.status = ENABLED AND %s AND campaign_asset.status = ENABLED "
-                        "AND campaign_asset.field_type IN ('SITELINK', 'CALLOUT', 'STRUCTURED_SNIPPET')" % (_ASSET_FIELDS, _SERVING))
-GAQL_CUSTOMER_ASSETS = ("SELECT customer_asset.status, customer_asset.field_type, %s FROM customer_asset WHERE customer_asset.status = ENABLED "
-                        "AND customer_asset.field_type IN ('SITELINK', 'CALLOUT', 'STRUCTURED_SNIPPET')" % _ASSET_FIELDS)
+GAQL_CAMPAIGN_ASSETS = ("SELECT campaign.id, campaign.name, campaign.status, campaign.serving_status, campaign_asset.status, campaign_asset.field_type, %s FROM campaign_asset "
+                        "WHERE campaign.status %s AND campaign_asset.status %s AND campaign_asset.field_type IN ('SITELINK', 'CALLOUT', 'STRUCTURED_SNIPPET')" % (_ASSET_FIELDS, _BOTH, _BOTH))
+GAQL_CUSTOMER_ASSETS = ("SELECT customer_asset.status, customer_asset.field_type, %s FROM customer_asset WHERE customer_asset.status %s "
+                        "AND customer_asset.field_type IN ('SITELINK', 'CALLOUT', 'STRUCTURED_SNIPPET')" % (_ASSET_FIELDS, _BOTH))
+
+STATUSES = ("active", "paused", "all")
+
+
+def _campaign_state(r):
+    """'active' for a campaign that is enabled and serving, 'paused' for a paused one, None for one that is enabled but not serving (ended, not started, suspended) or has ended: those show in neither
+    view. A row without the fields (an older saved read) is read as active."""
+    st, sv = str(_get(r, "campaign", "status", default="ENABLED") or "ENABLED"), str(_get(r, "campaign", "servingStatus", default="SERVING") or "SERVING")
+    if st == "PAUSED":
+        return None if sv == "ENDED" else "paused"
+    return "active" if st == "ENABLED" and sv == "SERVING" else None
+
+
+def _status_of(r, *paths):
+    """'active' when the campaign is live and every status named is ENABLED (or absent), 'paused' otherwise; None when the campaign is not to be shown at all."""
+    c = _campaign_state(r)
+    if c is None:
+        return None
+    return "paused" if c == "paused" or any(str(_get(r, *p, default="ENABLED") or "ENABLED") != "ENABLED" for p in paths) else "active"
+
+
+def with_status(raw, status):
+    """The saved read cut to the ads of one status: 'active' (the default, what a live ad is), 'paused' or 'all'."""
+    status = status if status in STATUSES else "active"
+    if status == "all":
+        return raw
+    return dict(raw, accounts=[dict(a, ads=[x for x in a.get("ads") or [] if (x.get("status") or "active") == status]) for a in raw.get("accounts") or []])
+
 
 META_ADS_FIELDS = ("id,name,effective_status,adset{id,name},campaign{id,name},creative{title,body,link_url,object_story_spec,asset_feed_spec}")
 
@@ -83,7 +113,8 @@ def read_search_ads(rows):
     for r in rows:
         ad = _get(r, "adGroupAd", "ad", default={}) or {}
         aid = str(ad.get("id") or "")
-        if not aid:
+        state = _status_of(r, ("adGroup", "status"), ("adGroupAd", "status"))
+        if not aid or state is None:
             continue
         texts = []
         rsa, eta = ad.get("responsiveSearchAd") or {}, ad.get("expandedTextAd") or {}
@@ -101,7 +132,7 @@ def read_search_ads(rows):
         if texts:
             out.append({"id": aid, "platform": "google", "kind": "eta" if eta and not rsa else "rsa", "campaignId": str(_get(r, "campaign", "id", default="") or ""),
                         "campaign": _get(r, "campaign", "name", default="") or "", "adGroupId": str(_get(r, "adGroup", "id", default="") or ""), "adGroup": _get(r, "adGroup", "name", default="") or "",
-                        "url": (ad.get("finalUrls") or [""])[0], "texts": texts})
+                        "url": (ad.get("finalUrls") or [""])[0], "status": state, "texts": texts})
     return out
 
 
@@ -110,14 +141,15 @@ def read_display_ads(rows):
     for r in rows:
         ad = _get(r, "adGroupAd", "ad", default={}) or {}
         aid, rda, texts = str(ad.get("id") or ""), ad.get("responsiveDisplayAd") or {}, []
+        state = _status_of(r, ("adGroup", "status"), ("adGroupAd", "status"))
         for h in _lines(rda.get("headlines")):
             _add(texts, "headline", h)
         _add(texts, "longheadline", (rda.get("longHeadline") or {}).get("text") if isinstance(rda.get("longHeadline"), dict) else rda.get("longHeadline"))
         for d in _lines(rda.get("descriptions")):
             _add(texts, "description", d)
-        if aid and texts:
+        if aid and texts and state is not None:
             out.append({"id": aid, "platform": "google", "kind": "display", "campaignId": str(_get(r, "campaign", "id", default="") or ""), "campaign": _get(r, "campaign", "name", default="") or "",
-                        "adGroupId": str(_get(r, "adGroup", "id", default="") or ""), "adGroup": _get(r, "adGroup", "name", default="") or "", "url": (ad.get("finalUrls") or [""])[0], "texts": texts})
+                        "adGroupId": str(_get(r, "adGroup", "id", default="") or ""), "adGroup": _get(r, "adGroup", "name", default="") or "", "url": (ad.get("finalUrls") or [""])[0], "status": state, "texts": texts})
     return out
 
 
@@ -130,10 +162,11 @@ def read_pmax_text(rows):
     for r in rows:
         gid = str(_get(r, "assetGroup", "id", default="") or "")
         slot = _PMAX_SLOT.get(str(_get(r, "assetGroupAsset", "fieldType", default="") or ""))
-        if not gid or not slot:
+        state = _status_of(r, ("assetGroup", "status"))
+        if not gid or not slot or state is None:
             continue
         g = by.setdefault(gid, {"id": "pmax:" + gid, "platform": "google", "kind": "pmax", "campaignId": str(_get(r, "campaign", "id", default="") or ""),
-                                "campaign": _get(r, "campaign", "name", default="") or "", "adGroupId": gid, "adGroup": _get(r, "assetGroup", "name", default="") or "Asset group %s" % gid, "url": "", "texts": []})
+                                "campaign": _get(r, "campaign", "name", default="") or "", "adGroupId": gid, "adGroup": _get(r, "assetGroup", "name", default="") or "Asset group %s" % gid, "url": "", "status": state, "texts": []})
         _add(g["texts"], slot, _get(r, "asset", "textAsset", "text", default=""))
     return [g for g in by.values() if g["texts"]]
 
@@ -144,7 +177,8 @@ def read_assets(rows):
     for r in rows:
         a = r.get("asset") or {}
         aid = str(a.get("id") or "")
-        if not aid or aid in out:
+        state = _status_of(r, ("campaignAsset", "status"), ("customerAsset", "status"))
+        if not aid or state is None or (aid in out and not (out[aid]["status"] == "paused" and state == "active")):          # an asset used by a live and a paused campaign is live
             continue
         texts, kind = [], str(a.get("type") or "").lower()
         sl, co, sn = a.get("sitelinkAsset") or {}, a.get("calloutAsset") or {}, a.get("structuredSnippetAsset") or {}
@@ -156,7 +190,7 @@ def read_assets(rows):
             _add(texts, "snippet", v)
         if texts:
             out[aid] = {"id": "asset:" + aid, "platform": "google", "kind": {"sitelink": "sitelink", "callout": "callout", "structured_snippet": "snippet"}.get(kind, kind or "asset"), "campaignId": str(_get(r, "campaign", "id", default="") or ""),
-                        "campaign": _get(r, "campaign", "name", default="") or "Whole account", "adGroupId": "", "adGroup": "", "url": "", "texts": texts}
+                        "campaign": _get(r, "campaign", "name", default="") or "Whole account", "adGroupId": "", "adGroup": "", "url": "", "status": state, "texts": texts}
     return list(out.values())
 
 
@@ -167,6 +201,7 @@ def read_meta_ads(rows):
     for r in rows:
         if not r.get("id"):
             continue
+        state = "active" if str(r.get("effective_status") or "ACTIVE") == "ACTIVE" else "paused"
         cr = r.get("creative") or {}
         story, feed = cr.get("object_story_spec") or {}, cr.get("asset_feed_spec") or {}
         link, video, photo = story.get("link_data") or {}, story.get("video_data") or {}, story.get("photo_data") or {}
@@ -184,12 +219,12 @@ def read_meta_ads(rows):
                 _add(texts, slot, item.get("text") if isinstance(item, dict) else item)
         if texts:
             out.append({"id": "meta:" + str(r["id"]), "platform": "meta", "kind": "meta", "campaignId": str((r.get("campaign") or {}).get("id") or ""), "campaign": (r.get("campaign") or {}).get("name") or "",
-                        "adGroupId": str((r.get("adset") or {}).get("id") or ""), "adGroup": (r.get("adset") or {}).get("name") or "", "url": cr.get("link_url") or link.get("link") or "", "texts": texts})
+                        "adGroupId": str((r.get("adset") or {}).get("id") or ""), "adGroup": (r.get("adset") or {}).get("name") or "", "url": cr.get("link_url") or link.get("link") or "", "status": state, "texts": texts})
     return out
 
 
 def meta_request(act):
-    return "/%s/ads" % act, {"fields": META_ADS_FIELDS, "effective_status": json.dumps(["ACTIVE"]), "limit": 100}
+    return "/%s/ads" % act, {"fields": META_ADS_FIELDS, "effective_status": json.dumps(["ACTIVE", "PAUSED", "CAMPAIGN_PAUSED", "ADSET_PAUSED"]), "limit": 100}
 
 
 # ── One account ─────────────────────────────────────────────────────────────
@@ -305,8 +340,9 @@ def assemble(raw, account, *, settings=None, brand_terms=None, speller=None, iss
     }
 
 
-def load_raw(account_id, *, accounts_fn=None, groups_fn=None, search_fn=None, now=None, force=False, store=None, today=None, meta_pages_fn=None, meta_account_fn=None):
-    """(raw, stale, account): the saved read of the ads of a Google Ads account, an MCC or a Meta ad account, read from the platform when there is none (or when `force`)."""
+def load_raw(account_id, *, accounts_fn=None, groups_fn=None, search_fn=None, now=None, force=False, store=None, today=None, meta_pages_fn=None, meta_account_fn=None, status="active"):
+    """(raw, stale, account): the saved read of the ads of a Google Ads account, an MCC or a Meta ad account, read from the platform when there is none (or when `force`). `status` is
+    'active' (the default: what other pages, the QA Agent and the weekly run use), 'paused' or 'all'."""
     from . import paid_geo, paid_meta, paid_store
     store = store or paid_store
     day = today or dt.date.today()
@@ -315,15 +351,15 @@ def load_raw(account_id, *, accounts_fn=None, groups_fn=None, search_fn=None, no
         pages = meta_pages_fn or (lambda path, params: paid_meta._pages(path, params, store))
         acct_fn = meta_account_fn or (lambda a: paid_meta.account_by_id(store, a) or {})
         account = {"id": act, "name": (acct_fn(act) or {}).get("name") or act, "currency": (acct_fn(act) or {}).get("currency") or "USD", "platform": "meta"}
-        raw, stale = paid_geo._cached("copycheck", act, "ads", day, day, lambda: meta_raw(act, pages_fn=pages, account_fn=acct_fn), force=force, store=store, now=now)
+        raw, stale = paid_geo._cached("copycheck", act, "ads-status", day, day, lambda: meta_raw(act, pages_fn=pages, account_fn=acct_fn), force=force, store=store, now=now)
     else:
         account = seg.resolve_target(account_id, accounts_fn=accounts_fn, groups_fn=groups_fn)
-        raw, stale = paid_geo._cached("copycheck", account["id"], "ads-live", day, day, lambda: google_raw(account, search_fn=search_fn), force=force, store=store, now=now)
-    return raw, stale, account
+        raw, stale = paid_geo._cached("copycheck", account["id"], "ads-status", day, day, lambda: google_raw(account, search_fn=search_fn), force=force, store=store, now=now)
+    return with_status(raw, status), stale, account
 
 
 def report_for(account_id, *, accounts_fn=None, groups_fn=None, search_fn=None, now=None, force=False, store=None, today=None, mon=None, meta_pages_fn=None, meta_account_fn=None,
-               asof=None, speller=None):
+               asof=None, speller=None, status="active"):
     """The Ad Copy Checker report for a Google Ads account or an MCC the root MCC holds, or for a Meta ad account (act_...). `force` (Refresh) skips the saved read, at most once per
     paid_gads.REFRESH_COOLDOWN_S for the account. `mon` is the monitors' store: with it the team's saved phone numbers, places, brand spellings and allowed words are applied and each
     open problem has its age."""
@@ -339,9 +375,10 @@ def report_for(account_id, *, accounts_fn=None, groups_fn=None, search_fn=None, 
         except Exception as e:                                                       # noqa: BLE001
             warnings.append("What the team saved (phone numbers, places, brand spellings) and the history could not be read (%s), so those checks were skipped." % e)
     raw, stale, account = load_raw(account_id, accounts_fn=accounts_fn, groups_fn=groups_fn, search_fn=search_fn, now=now, force=force, store=store, today=today,
-                                   meta_pages_fn=meta_pages_fn, meta_account_fn=meta_account_fn)
+                                   meta_pages_fn=meta_pages_fn, meta_account_fn=meta_account_fn, status=status)
     report = assemble(raw, account, settings=settings, brand_terms=brand_terms, speller=speller or rules.shared_speller(), issues=issues, now=stamp)
     report["warnings"] = warnings + report["warnings"]
+    report["status"] = status if status in STATUSES else "active"
     if raw.get("readAt"):
         report["readAt"] = raw["readAt"]
     return dict(report, stale=stale) if stale else report

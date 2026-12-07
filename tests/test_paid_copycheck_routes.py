@@ -51,11 +51,14 @@ def test_the_report_route_passes_what_the_page_sent_to_the_report(monkeypatch, s
     seen = []
     monkeypatch.setattr(cc, "report_for", lambda *x, **k: seen.append((x, {a: v for a, v in k.items() if a != "mon"}, k["mon"] is store)) or {"accounts": []})
     r = client_as(STAFF).get(API + "/report?account=1234567890&refresh=1")
-    assert r.status_code == 200 and r.get_json() == {"accounts": []} and seen[0] == (("1234567890",), {"force": True}, True)
+    assert r.status_code == 200 and r.get_json() == {"accounts": []} and seen[0] == (("1234567890",), {"force": True, "status": "active"}, True)
     seen.clear()
     client_as(STAFF).get(API + "/report?account=act_1234567")
     client_as(STAFF).get(API + "/report?account=1234567890&refresh=0")
-    assert seen == [(("act_1234567",), {}, True), (("1234567890",), {}, True)]                      # no refresh asked: no force
+    assert seen == [(("act_1234567",), {"status": "active"}, True), (("1234567890",), {"status": "active"}, True)]                      # no refresh asked: no force, and Active unless asked
+    seen.clear()
+    client_as(STAFF).get(API + "/report?account=1234567890&status=paused")
+    assert seen == [(("1234567890",), {"status": "paused"}, True)]
 
 
 @pytest.mark.parametrize("err, status, key", [

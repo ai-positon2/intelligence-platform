@@ -70,9 +70,9 @@ function getJson(url){
     return r.json().catch(function(){return {};}).then(function(j){return {ok:r.ok,status:r.status,j:j};});
   });
 }
-/* fetchReport(base, account, refresh): the same answer a single request gives ({ok, status, j}); a Both account is asked for once per platform and the answers merged. */
-function fetchReport(base,account,refresh){
-  function one(id){return getJson(base+"?account="+encodeURIComponent(id)+(refresh?"&refresh=1":""));}
+/* fetchReport(base, account, refresh, extra): `extra` is more query string ("status=paused"). The same answer a single request gives ({ok, status, j}); a Both account is asked for once per platform and the answers merged. */
+function fetchReport(base,account,refresh,extra){
+  function one(id){return getJson(base+"?account="+encodeURIComponent(id)+(refresh?"&refresh=1":"")+(extra?"&"+extra:""));}
   if(!isCombo(account)) return one(account);
   var ps=partsOf(account);
   return Promise.all(ps.map(one)).then(function(r){

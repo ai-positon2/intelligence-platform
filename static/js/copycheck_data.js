@@ -38,6 +38,7 @@ function tiles(report){
 
 /* which accounts a view shows, and how many each holds */
 var VIEWS = [["attention", "Needs a look"], ["all", "All"]];
+var STATUSES = ["active", "paused", "all"];
 function needsLook(a){ return a.status === "fix" || a.status === "check"; }
 function shown(report, key){ var list = report.accounts || []; return key === "all" ? list : list.filter(needsLook); }
 function viewCount(report, key){ return shown(report, key).length; }
@@ -130,7 +131,7 @@ function ruleLabel(report, rule){
   return r ? r.label : rule;
 }
 
-var api = {STATUS: STATUS, LEVEL: LEVEL, VIEWS: VIEWS, KIND: KIND, SLOT: SLOT, statusInfo: statusInfo, levelInfo: levelInfo, slotText: slotText, kindText: kindText, int: int, plural: plural, tiles: tiles, shown: shown,
+var api = {STATUS: STATUS, LEVEL: LEVEL, VIEWS: VIEWS, STATUSES: STATUSES, KIND: KIND, SLOT: SLOT, statusInfo: statusInfo, levelInfo: levelInfo, slotText: slotText, kindText: kindText, int: int, plural: plural, tiles: tiles, shown: shown,
   viewCount: viewCount, firstView: firstView, needsLook: needsLook, query: query, segments: segments, lines: lines, ofText: ofText, canAllow: canAllow, wordOf: wordOf, agePhrase: agePhrase, insights: insights, grammarNote: grammarNote,
   csvRows: csvRows, ruleLabel: ruleLabel, HEAD: HEAD};
 if (typeof module !== "undefined" && module.exports) module.exports = api; else root.CCData = api;

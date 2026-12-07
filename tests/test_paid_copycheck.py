@@ -70,7 +70,7 @@ def searcher(search=None, display=None, pmax=None, camp_assets=None, cust_assets
 
 def test_a_responsive_search_ad_is_read_with_its_headlines_descriptions_and_paths():
     a = cc.read_search_ads([rsa()])[0]
-    assert a == {"id": "1", "platform": "google", "kind": "rsa", "campaignId": "5", "campaign": "Core Search", "adGroupId": "10", "adGroup": "Group 10", "url": "https://acme.example/a",
+    assert a == {"id": "1", "platform": "google", "kind": "rsa", "campaignId": "5", "campaign": "Core Search", "adGroupId": "10", "adGroup": "Group 10", "url": "https://acme.example/a", "status": "active",
                  "texts": [{"slot": "headline", "text": "Quality Dental Care"}, {"slot": "headline", "text": "Book Today"}, {"slot": "description", "text": "We offer implants."},
                            {"slot": "path", "text": "dentist"}, {"slot": "path", "text": "implants"}]}
 
@@ -90,14 +90,17 @@ def test_an_ad_without_an_id_or_without_any_text_is_dropped():
 
 def test_the_search_query_asks_for_enabled_ads_and_the_plain_one_leaves_the_old_kind_out():
     q, p = cc.GAQL_SEARCH, cc.GAQL_SEARCH_PLAIN
-    assert "ad_group_ad.status = ENABLED" in q and "campaign.status = ENABLED" in q and "ad_group.status = ENABLED" in q and "EXPANDED_TEXT_AD" in q and "expanded_text_ad.headline_part1" in q
+    assert "ad_group_ad.status IN ('ENABLED', 'PAUSED')" in q and "campaign.status IN ('ENABLED', 'PAUSED')" in q and "ad_group.status IN ('ENABLED', 'PAUSED')" in q and "EXPANDED_TEXT_AD" in q and "expanded_text_ad.headline_part1" in q
     assert "expanded_text_ad" not in p and "RESPONSIVE_SEARCH_AD" in p and "responsive_search_ad.descriptions" in p
 
 
-def test_every_google_query_reads_only_campaigns_that_are_serving_not_just_enabled():
+def test_every_google_query_reads_enabled_and_paused_and_selects_every_status_it_filters_on():
     for q in (cc.GAQL_SEARCH, cc.GAQL_SEARCH_PLAIN, cc.GAQL_DISPLAY, cc.GAQL_PMAX, cc.GAQL_CAMPAIGN_ASSETS):
-        assert "campaign.serving_status = SERVING" in q and "campaign.status = ENABLED" in q
-        assert "campaign.serving_status," in q.split(" FROM ")[0]          # Google answers 400 when a field is filtered on but not selected
+        head = q.split(" FROM ")[0]
+        assert "campaign.status IN ('ENABLED', 'PAUSED')" in q and "campaign.status," in head and "campaign.serving_status," in head      # Google answers 400 when a field is filtered on but not selected
+    for q in (cc.GAQL_SEARCH, cc.GAQL_SEARCH_PLAIN, cc.GAQL_DISPLAY):
+        assert "ad_group.status," in q and "ad_group_ad.status," in q
+    assert "asset_group.status," in cc.GAQL_PMAX and "campaign_asset.status," in cc.GAQL_CAMPAIGN_ASSETS
 
 
 def test_display_ads_pmax_text_and_assets_are_read_into_the_same_shape():
@@ -141,7 +144,7 @@ def test_a_meta_ad_is_read_from_every_place_meta_keeps_its_text():
 
 def test_the_meta_request_asks_for_active_ads_and_the_creative_text():
     path, params = cc.meta_request("act_123")
-    assert path == "/act_123/ads" and params["effective_status"] == '["ACTIVE"]' and "creative{" in params["fields"] and "object_story_spec" in params["fields"] and "asset_feed_spec" in params["fields"]
+    assert path == "/act_123/ads" and params["effective_status"] == '["ACTIVE", "PAUSED", "CAMPAIGN_PAUSED", "ADSET_PAUSED"]' and "creative{" in params["fields"] and "object_story_spec" in params["fields"] and "asset_feed_spec" in params["fields"]
 
 
 # ── One account, an MCC ─────────────────────────────────────────────────────
@@ -187,7 +190,7 @@ def test_a_meta_account_is_read_with_the_request_and_named():
         asked.append((path, params["effective_status"]))
         return [meta_ad("1", body="Hello")]
     raw = cc.meta_raw("act_123", pages_fn=pages, account_fn=lambda a: {"name": "Beta Meta", "currency": "EUR"})
-    assert asked == [("/act_123/ads", '["ACTIVE"]')] and raw["accounts"][0]["name"] == "Beta Meta" and raw["accounts"][0]["platform"] == "meta" and raw["accounts"][0]["ads"][0]["id"] == "meta:1"
+    assert asked == [("/act_123/ads", '["ACTIVE", "PAUSED", "CAMPAIGN_PAUSED", "ADSET_PAUSED"]')] and raw["accounts"][0]["name"] == "Beta Meta" and raw["accounts"][0]["platform"] == "meta" and raw["accounts"][0]["ads"][0]["id"] == "meta:1"
 
 
 # ── The report and its cache ────────────────────────────────────────────────
@@ -327,3 +330,56 @@ def test_a_long_text_is_cut_where_a_word_ends_so_no_half_word_is_read_as_a_missp
     exact = []
     cc._add(exact, "primary", "y" * cc.MAX_TEXT + " more")
     assert exact[0]["text"] == "y" * cc.MAX_TEXT
+
+
+# ── Active and paused ───────────────────────────────────────────────────────
+
+def with_state(row, campaign="ENABLED", serving="SERVING", group="ENABLED", ad="ENABLED"):
+    row = dict(row)
+    row["campaign"] = dict(row.get("campaign") or {}, status=campaign, servingStatus=serving)
+    row["adGroup"] = dict(row.get("adGroup") or {}, status=group)
+    row["adGroupAd"] = dict(row.get("adGroupAd") or {}, status=ad)
+    return row
+
+
+def test_an_ad_is_active_only_when_its_campaign_ad_group_and_ad_are_all_enabled_and_the_campaign_is_serving():
+    got = {k: cc.read_search_ads([with_state(rsa(), **kw)]) for k, kw in {"live": {}, "camp": {"campaign": "PAUSED"}, "group": {"group": "PAUSED"}, "ad": {"ad": "PAUSED"},
+                                                                          "ended": {"serving": "ENDED"}, "pending": {"serving": "PENDING"}, "pausedEnded": {"campaign": "PAUSED", "serving": "ENDED"}}.items()}
+    assert [a["status"] for a in got["live"]] == ["active"] and [a["status"] for a in got["camp"]] == ["paused"] and [a["status"] for a in got["group"]] == ["paused"] and [a["status"] for a in got["ad"]] == ["paused"]
+    assert got["ended"] == [] and got["pending"] == [] and got["pausedEnded"] == []                  # not serving (ended, not started) is in neither view
+    assert cc.read_search_ads([rsa()])[0]["status"] == "active"                                      # an older saved read with no status fields is read as active
+
+
+def test_a_paused_sitelink_campaign_or_account_asset_is_paused_and_an_asset_live_anywhere_is_live():
+    def asset(aid, camp="ENABLED", own="ENABLED", serving="SERVING"):
+        return {"campaign": {"id": "5", "name": "C", "status": camp, "servingStatus": serving}, "campaignAsset": {"status": own}, "asset": {"id": aid, "type": "SITELINK", "sitelinkAsset": {"linkText": "Book"}}}
+    got = {a["id"]: a["status"] for a in cc.read_assets([asset("1"), asset("2", camp="PAUSED"), asset("3", own="PAUSED"), asset("4", serving="ENDED")])}
+    assert got == {"asset:1": "active", "asset:2": "paused", "asset:3": "paused"}
+    both = cc.read_assets([asset("7", camp="PAUSED"), asset("7")])
+    assert len(both) == 1 and both[0]["status"] == "active"
+    account_level = cc.read_assets([{"customerAsset": {"status": "PAUSED"}, "asset": {"id": "9", "type": "CALLOUT", "calloutAsset": {"calloutText": "Free quote"}}}])
+    assert account_level[0]["status"] == "paused"
+
+
+def test_a_pmax_group_and_a_meta_ad_carry_their_status():
+    pm = {"campaign": {"id": "5", "name": "P", "status": "PAUSED", "servingStatus": "SERVING"}, "assetGroup": {"id": "8", "name": "G", "status": "ENABLED"}, "assetGroupAsset": {"fieldType": "HEADLINE"}, "asset": {"textAsset": {"text": "Hi"}}}
+    assert cc.read_pmax_text([pm])[0]["status"] == "paused"
+    assert cc.read_meta_ads([dict(meta_ad("1", body="Hello"), effective_status="ADSET_PAUSED")])[0]["status"] == "paused"
+    assert cc.read_meta_ads([dict(meta_ad("2", body="Hello"), effective_status="ACTIVE")])[0]["status"] == "active"
+
+
+def test_the_saved_read_is_cut_to_active_by_default_so_other_pages_see_live_ads_only_and_paused_or_all_on_request():
+    raw = {"accounts": [{"id": "1", "ads": [{"id": "a", "status": "active"}, {"id": "b", "status": "paused"}, {"id": "c"}]}], "warnings": []}
+    ids = lambda st: [x["id"] for x in cc.with_status(raw, st)["accounts"][0]["ads"]]
+    assert ids("active") == ["a", "c"] and ids("paused") == ["b"] and ids("all") == ["a", "b", "c"] and ids("nonsense") == ["a", "c"] and ids(None) == ["a", "c"]
+
+
+def test_the_report_is_of_active_ads_by_default_and_of_paused_or_all_ads_from_the_same_saved_read(cache):
+    paused = with_state(rsa(ad="2", heads=("Affordble Dentst", "Quality Dental Care")), campaign="PAUSED")
+    live = with_state(rsa(ad="1"))
+    log = []
+    s = searcher(search={ACCT["id"]: [live, paused]}, log=log)
+    got = {st: report(s, status=st) if st else report(s) for st in (None, "paused", "all")}
+    assert [got[k]["accounts"][0]["ads"] for k in (None, "paused", "all")] == [1, 1, 2] and got[None]["status"] == "active" and got["paused"]["status"] == "paused" and got["all"]["status"] == "all"
+    assert got["paused"]["accounts"][0]["items"][0]["status"] == "paused" and got[None]["accounts"][0]["items"] == []
+    assert len([q for _c, q in log if "FROM ad_group_ad" in q and "RESPONSIVE_SEARCH_AD', 'EXPANDED" in q]) == 1             # one read from Google serves all three

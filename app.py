@@ -6671,7 +6671,7 @@ def paid_copycheck_report():
     src = request.args
     try:
         extra = {"force": True} if str(src.get("refresh") or "") in ("1", "true") else {}      # the Refresh button
-        return jsonify(paid_copycheck.report_for(src.get("account"), mon=_mon_store(), **extra))
+        return jsonify(paid_copycheck.report_for(src.get("account"), mon=_mon_store(), status=str(src.get("status") or "active"), **extra))
     except paid_copycheck.BadRequest as e:
         return jsonify(error=str(e)), 400
     except paid_gads_base.RefreshTooSoon as e:
