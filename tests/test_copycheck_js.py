@@ -201,6 +201,7 @@ const targets = [];
     if (step.click) el(step.click).handlers.click({});
     if (step.release) held.splice(0).forEach(f => f());
     if (step.fire) { const [sel, closest] = step.fire; const t = target({ closest }); targets.push(t); el(sel).handlers.click({ target: t }); }
+    if (step.status) el("#statusSel").handlers.change({ target: { value: step.status } });
     if (step.flt) { const [sel, closest] = step.flt; const t = target({ closest }); targets.push(t); el(sel).handlers.change({ target: t }); }
     if (step.submit) { const [sel, closest] = step.submit; const t = target({ closest }); targets.push(t); el(sel).handlers.submit({ target: t, preventDefault() {} }); }
     for (let i = 0; i < 6; i++) await tick();
@@ -519,3 +520,17 @@ def test_the_campaign_name_leads_each_ad_and_two_dropdowns_narrow_the_list_by_ca
     assert 'data-flt="camp"' in html and 'data-flt="kind"' in html and "All campaigns (2)" in html and "All types (2)" in html and "Alpha Search (2)" in html
     by_campaign = opened(rep, [{"flt": ["#list", {"select[data-flt]": {"dataset": {"flt": "camp", "account": "1234567890"}, "value": "Beta Max"}}]}])
     assert by_campaign["el"]["#list"]["html"].count('class="cc-ad"') == 1
+
+
+def test_the_status_dropdown_asks_for_paused_or_both_marks_a_paused_ad_and_active_is_the_default(reports):
+    rep = json.loads(json.dumps(reports["one"]))
+    rep["accounts"][0]["items"][0]["status"] = "paused"
+    base = "/p2/paid-marketing/api/copycheck/report?account=1234567890"
+    first = opened(rep)
+    assert [c for c in first["calls"] if "/copycheck/report" in c] == [base]                                       # active is asked for by not asking
+    assert first["el"]["#list"]["html"].count('class="cc-paused"') == 1
+    paused = opened(rep, [{"status": "paused"}, {"status": "all"}, {"status": "nonsense"}])
+    assert [c for c in paused["calls"] if "/copycheck/report" in c] == [base, base + "&status=paused", base + "&status=all", base]
+    assert paused["stored"]["cc_status"] == "active" if "stored" in paused else True
+    html = open("templates/ad_copy_checker.html", encoding="utf-8").read()
+    assert '<select id="statusSel"' in html and 'value="paused"' in html and "Active and paused" in html

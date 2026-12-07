@@ -210,7 +210,7 @@ def analyse(ads, *, account, config=None, brand_terms=(), speller=None, ages=Non
             continue
         fs = sorted(fs, key=lambda f: (_level_key(f["level"]), rules.ORDER.index(f["rule"]), f["start"]))
         item = {"id": ad["id"], "platform": ad.get("platform") or "google", "kind": ad.get("kind") or "ad", "campaignId": ad.get("campaignId") or "", "campaign": ad.get("campaign") or "",
-                "adGroupId": ad.get("adGroupId") or "", "adGroup": ad.get("adGroup") or "", "url": ad.get("url") or "", "level": rules.level_of(fs), "lineCount": len(ad["texts"]), "findings": fs,
+                "adGroupId": ad.get("adGroupId") or "", "adGroup": ad.get("adGroup") or "", "url": ad.get("url") or "", "status": ad.get("status") or "active", "level": rules.level_of(fs), "lineCount": len(ad["texts"]), "findings": fs,
                 "fingerprint": fingerprint(account["id"], ad["id"])}
         a = (ages or {}).get(item["fingerprint"])
         if a and now is not None:

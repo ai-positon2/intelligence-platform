@@ -19,7 +19,7 @@ function ago(iso){
 }
 function store(k,v){try{if(v===undefined)return localStorage.getItem(k)||"";localStorage.setItem(k,v);}catch(e){return "";}}
 
-var S = {accounts:[], groups:[], account:"", report:null, seq:0, view:"attention", open:{}, meta:[], settings:{accounts:{},allow:[]}, shown:{}, gram:{}, flt:{}};
+var S = {accounts:[], groups:[], account:"", report:null, seq:0, view:"attention", open:{}, meta:[], settings:{accounts:{},allow:[]}, shown:{}, gram:{}, flt:{}, status:"active"};
 
 var scope = null;
 function groupOf(id){return scope?scope.groupOf(id):null;}
@@ -42,7 +42,7 @@ function run(refresh,keep){
   try{history.replaceState(null,"",location.pathname+"?account="+encodeURIComponent(S.account));}catch(e){}
   setMsg(both?"Reading Google Ads and Meta Ads together. This takes a little longer.":g?"Reading all "+g.accountIds.length+" accounts of "+esc(g.name)+" together. This takes a little longer, about 10 to 30 seconds.":"",(both||g)?"pm-note":"");
   if(!keep) show("skel");
-  window.PMScope.fetchReport(API+"/report",S.account,refresh===true).then(function(r){
+  window.PMScope.fetchReport(API+"/report",S.account,refresh===true,S.status==="active"?"":"status="+encodeURIComponent(S.status)).then(function(r){
     if(seq!==S.seq) return;
     if(g||both) setMsg("");
     if(!r.ok){
@@ -148,7 +148,7 @@ function textHtml(line){
 function adHtml(a,i){
   var lv=D.levelInfo(i.level), age=D.agePhrase(i), flagged=D.lines(i), rest=Math.max(0,(i.lineCount||0)-flagged.length);
   return '<li class="cc-ad"><div class="cc-ad-h"><span class="bi-lv '+lv.tone+'">'+esc(lv.label)+'</span><b class="cc-camp">'+esc(i.campaign||"Whole account")+'</b></div>'+
-    '<div class="cc-ad-s"><span class="cc-kind">'+esc(D.kindText(i.kind))+'</span>'+(i.adGroup?'<span class="cc-grp">Ad group: '+esc(i.adGroup)+'</span>':"")+(age?'<span class="cc-age">'+esc(age)+'</span>':"")+'</div>'+
+    '<div class="cc-ad-s"><span class="cc-kind">'+esc(D.kindText(i.kind))+'</span>'+(i.status==="paused"?'<span class="cc-paused">Paused</span>':"")+(i.adGroup?'<span class="cc-grp">Ad group: '+esc(i.adGroup)+'</span>':"")+(age?'<span class="cc-age">'+esc(age)+'</span>':"")+'</div>'+
     '<ul class="cc-lines">'+flagged.map(function(l){
       return '<li><span class="cc-slot">'+esc(D.slotText(l.slot))+'</span><span class="cc-text">'+textHtml(l)+'</span><ul class="cc-why">'+l.findings.map(function(f){
         var fl=D.levelInfo(f.level);
@@ -283,8 +283,14 @@ $("#exportBtn").addEventListener("click",function(){
   document.body.appendChild(a); a.click(); setTimeout(function(){URL.revokeObjectURL(a.href);a.remove();},500);
 });
 
+/* The Status dropdown: Active (the default), Paused, or both. The server cuts the saved read, so changing it does not read the ad account again. */
+$("#statusSel").addEventListener("change",function(e){
+  var v=e.target.value; S.status=D.STATUSES.indexOf(v)>=0?v:"active"; store("cc_status",S.status); run();
+});
+
 /* ── Start ────────────────────────────────────────────────── */
 (function start(){
+  S.status=D.STATUSES.indexOf(store("cc_status"))>=0?store("cc_status"):"active"; $("#statusSel").value=S.status;
   var want=new URLSearchParams(location.search).get("account")||store("cc_account")||"";
   if(window.MonitorPanel&&$("#monPanel")) window.MonitorPanel.mount($("#monPanel"),{agent:"copycheck",label:"Ad Copy Checker"});
   S.account="";
