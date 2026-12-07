@@ -270,3 +270,11 @@ def test_each_finding_says_which_field_it_is_in_and_which_of_its_kind_when_the_a
     assert one and one[0]["slot"] == "callout" and "n" not in one[0]                                       # a callout is one text: no number
     assert r.slot_numbers(ad["texts"]) == [1, 2, None, 1, 2]
     assert r.SLOT_LABELS["sitelinkdesc"] == "Sitelink description" and r.KIND_LABELS["rsa"] == "Responsive search ad" and set(r.SLOT_LABELS) >= {"headline", "description", "callout", "sitelink", "path"}
+
+
+def test_a_headline_that_ends_with_a_full_stop_is_a_medium_finding_so_the_weekly_alert_lists_it():
+    from tracker import paid_copycheck_weekly as w
+    got = [f for f in r.check_ad(ad(("headline", "Great Dental Care."), ("headline", "Book Today")), ctx()) if f["rule"] == "ending"]
+    assert len(got) == 1 and got[0]["level"] in w.LEVELS
+    low = [f for f in r.check_ad(ad(("description", "We offer implants."), ("description", "Book your visit today.")), ctx()) if f["rule"] == "ending"]
+    assert low == []
