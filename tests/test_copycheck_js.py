@@ -201,7 +201,7 @@ const targets = [];
     if (step.click) el(step.click).handlers.click({});
     if (step.release) held.splice(0).forEach(f => f());
     if (step.fire) { const [sel, closest] = step.fire; const t = target({ closest }); targets.push(t); el(sel).handlers.click({ target: t }); }
-    if (step.change) { const [sel, closest] = step.change; const t = target({ closest }); targets.push(t); el(sel).handlers.change({ target: t }); }
+    if (step.flt) { const [sel, closest] = step.flt; const t = target({ closest }); targets.push(t); el(sel).handlers.change({ target: t }); }
     if (step.submit) { const [sel, closest] = step.submit; const t = target({ closest }); targets.push(t); el(sel).handlers.submit({ target: t, preventDefault() {} }); }
     for (let i = 0; i < 6; i++) await tick();
   }
@@ -517,5 +517,5 @@ def test_the_campaign_name_leads_each_ad_and_two_dropdowns_narrow_the_list_by_ca
     html = opened(rep)["el"]["#list"]["html"]
     assert html.count('class="cc-camp"') == 3 and '<b class="cc-camp">Alpha Search</b>' in html
     assert 'data-flt="camp"' in html and 'data-flt="kind"' in html and "All campaigns (2)" in html and "All types (2)" in html and "Alpha Search (2)" in html
-    by_campaign = opened(rep, [{"change": ["#list", {"select[data-flt]": {"dataset": {"flt": "camp", "account": "1234567890"}, "value": "Beta Max"}}]}])
+    by_campaign = opened(rep, [{"flt": ["#list", {"select[data-flt]": {"dataset": {"flt": "camp", "account": "1234567890"}, "value": "Beta Max"}}]}])
     assert by_campaign["el"]["#list"]["html"].count('class="cc-ad"') == 1
