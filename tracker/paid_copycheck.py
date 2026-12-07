@@ -30,23 +30,23 @@ MAX_TEXT = 600                      # characters kept of one text (a Meta primar
 # Enabled is not live: a campaign whose end date has passed, that has not started or that is suspended is still ENABLED but is not in the "enabled" view of the Google Ads screen and shows no ads.
 _SERVING = "campaign.serving_status = SERVING"
 _ENABLED = "campaign.status = ENABLED AND " + _SERVING + " AND ad_group.status = ENABLED AND ad_group_ad.status = ENABLED"
-GAQL_SEARCH = ("SELECT campaign.id, campaign.name, ad_group.id, ad_group.name, ad_group_ad.ad.id, ad_group_ad.ad.type, ad_group_ad.ad.final_urls, "
+GAQL_SEARCH = ("SELECT campaign.id, campaign.name, campaign.serving_status, ad_group.id, ad_group.name, ad_group_ad.ad.id, ad_group_ad.ad.type, ad_group_ad.ad.final_urls, "
                "ad_group_ad.ad.responsive_search_ad.headlines, ad_group_ad.ad.responsive_search_ad.descriptions, ad_group_ad.ad.responsive_search_ad.path1, ad_group_ad.ad.responsive_search_ad.path2, "
                "ad_group_ad.ad.expanded_text_ad.headline_part1, ad_group_ad.ad.expanded_text_ad.headline_part2, ad_group_ad.ad.expanded_text_ad.headline_part3, "
                "ad_group_ad.ad.expanded_text_ad.description, ad_group_ad.ad.expanded_text_ad.description2, ad_group_ad.ad.expanded_text_ad.path1, ad_group_ad.ad.expanded_text_ad.path2 "
                "FROM ad_group_ad WHERE %s AND ad_group_ad.ad.type IN ('RESPONSIVE_SEARCH_AD', 'EXPANDED_TEXT_AD')" % _ENABLED)
-GAQL_SEARCH_PLAIN = ("SELECT campaign.id, campaign.name, ad_group.id, ad_group.name, ad_group_ad.ad.id, ad_group_ad.ad.type, ad_group_ad.ad.final_urls, "
+GAQL_SEARCH_PLAIN = ("SELECT campaign.id, campaign.name, campaign.serving_status, ad_group.id, ad_group.name, ad_group_ad.ad.id, ad_group_ad.ad.type, ad_group_ad.ad.final_urls, "
                      "ad_group_ad.ad.responsive_search_ad.headlines, ad_group_ad.ad.responsive_search_ad.descriptions, ad_group_ad.ad.responsive_search_ad.path1, "
                      "ad_group_ad.ad.responsive_search_ad.path2 FROM ad_group_ad WHERE %s AND ad_group_ad.ad.type = 'RESPONSIVE_SEARCH_AD'" % _ENABLED)
-GAQL_DISPLAY = ("SELECT campaign.id, campaign.name, ad_group.id, ad_group.name, ad_group_ad.ad.id, ad_group_ad.ad.final_urls, ad_group_ad.ad.responsive_display_ad.headlines, "
+GAQL_DISPLAY = ("SELECT campaign.id, campaign.name, campaign.serving_status, ad_group.id, ad_group.name, ad_group_ad.ad.id, ad_group_ad.ad.final_urls, ad_group_ad.ad.responsive_display_ad.headlines, "
                 "ad_group_ad.ad.responsive_display_ad.long_headline, ad_group_ad.ad.responsive_display_ad.descriptions FROM ad_group_ad "
                 "WHERE %s AND ad_group_ad.ad.type = 'RESPONSIVE_DISPLAY_AD'" % _ENABLED)
-GAQL_PMAX = ("SELECT campaign.id, campaign.name, asset_group.id, asset_group.name, asset_group_asset.field_type, asset.id, asset.text_asset.text FROM asset_group_asset "
+GAQL_PMAX = ("SELECT campaign.id, campaign.name, campaign.serving_status, asset_group.id, asset_group.name, asset_group_asset.field_type, asset.id, asset.text_asset.text FROM asset_group_asset "
              "WHERE campaign.status = ENABLED AND " + _SERVING + " AND asset_group.status = ENABLED AND asset_group_asset.status = ENABLED "
              "AND asset_group_asset.field_type IN ('HEADLINE', 'LONG_HEADLINE', 'DESCRIPTION')")
 _ASSET_FIELDS = ("asset.id, asset.type, asset.sitelink_asset.link_text, asset.sitelink_asset.description1, asset.sitelink_asset.description2, asset.callout_asset.callout_text, "
                  "asset.structured_snippet_asset.header, asset.structured_snippet_asset.values")
-GAQL_CAMPAIGN_ASSETS = ("SELECT campaign.id, campaign.name, campaign.status, campaign_asset.status, campaign_asset.field_type, %s FROM campaign_asset WHERE campaign.status = ENABLED AND %s AND campaign_asset.status = ENABLED "
+GAQL_CAMPAIGN_ASSETS = ("SELECT campaign.id, campaign.name, campaign.serving_status, campaign.status, campaign_asset.status, campaign_asset.field_type, %s FROM campaign_asset WHERE campaign.status = ENABLED AND %s AND campaign_asset.status = ENABLED "
                         "AND campaign_asset.field_type IN ('SITELINK', 'CALLOUT', 'STRUCTURED_SNIPPET')" % (_ASSET_FIELDS, _SERVING))
 GAQL_CUSTOMER_ASSETS = ("SELECT customer_asset.status, customer_asset.field_type, %s FROM customer_asset WHERE customer_asset.status = ENABLED "
                         "AND customer_asset.field_type IN ('SITELINK', 'CALLOUT', 'STRUCTURED_SNIPPET')" % _ASSET_FIELDS)

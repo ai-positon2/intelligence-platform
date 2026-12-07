@@ -326,3 +326,4 @@ def test_a_long_text_is_cut_where_a_word_ends_so_no_half_word_is_read_as_a_missp
     exact = []
     cc._add(exact, "primary", "y" * cc.MAX_TEXT + " more")
     assert exact[0]["text"] == "y" * cc.MAX_TEXT
+        assert "campaign.serving_status," in q.split(" FROM ")[0]          # Google answers 400 when a field is filtered on but not selected
