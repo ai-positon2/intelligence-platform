@@ -97,6 +97,7 @@ def test_the_search_query_asks_for_enabled_ads_and_the_plain_one_leaves_the_old_
 def test_every_google_query_reads_only_campaigns_that_are_serving_not_just_enabled():
     for q in (cc.GAQL_SEARCH, cc.GAQL_SEARCH_PLAIN, cc.GAQL_DISPLAY, cc.GAQL_PMAX, cc.GAQL_CAMPAIGN_ASSETS):
         assert "campaign.serving_status = SERVING" in q and "campaign.status = ENABLED" in q
+        assert "campaign.serving_status," in q.split(" FROM ")[0]          # Google answers 400 when a field is filtered on but not selected
 
 
 def test_display_ads_pmax_text_and_assets_are_read_into_the_same_shape():
@@ -326,4 +327,3 @@ def test_a_long_text_is_cut_where_a_word_ends_so_no_half_word_is_read_as_a_missp
     exact = []
     cc._add(exact, "primary", "y" * cc.MAX_TEXT + " more")
     assert exact[0]["text"] == "y" * cc.MAX_TEXT
-        assert "campaign.serving_status," in q.split(" FROM ")[0]          # Google answers 400 when a field is filtered on but not selected
