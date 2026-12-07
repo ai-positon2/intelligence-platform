@@ -7074,6 +7074,12 @@ class _MasterAds:
             return paid_meta._pages(path, params, paid_store, cap=60000)
         return paid_meta._get(path, params, paid_store)
 
+    def reddit(self, method, path, params, body, paged):
+        from tracker import paid_reddit
+        if method == "POST":
+            return paid_reddit.post_report(path, body)
+        return paid_reddit.get(path, params, paged=paged)
+
 
 class _MasterNotes:
     """What the team asked the agent to remember (tracker/master_store.py), as the tools use it."""

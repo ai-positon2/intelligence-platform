@@ -77,11 +77,18 @@ CAMPAIGN TYPES ARE DIFFERENT PRODUCTS: NEVER MIX THEM (campaign.advertising_chan
 META QUERIES (meta_graph, Graph API, read-only)
 - Insights: path 'insights' on the account (or an object id + '/insights'), params fields='campaign_name,adset_name,ad_name,spend,impressions,reach,frequency,clicks,inline_link_clicks,ctr,cpc,cpm,actions,action_values,cost_per_action_type,purchase_roas', level='campaign'|'adset'|'ad'|'account', time_range={'since':'YYYY-MM-DD','until':'YYYY-MM-DD'}, time_increment=1 (daily) or 'monthly', breakdowns='age,gender' | 'publisher_platform,platform_position' | 'device_platform' | 'region' | 'country'.
 - Results are in actions (a list of {action_type, value}): leads are usually 'lead' or 'onsite_conversion.lead_grouped' or 'offsite_conversion.fb_pixel_lead', purchases 'offsite_conversion.fb_pixel_purchase' or 'omni_purchase'. Say which action type you counted. Spend is in the account currency. Dates are in the account time zone.
-- Structure: path 'campaigns' / 'adsets' / 'ads' with fields such as 'name,status,effective_status,objective,daily_budget,lifetime_budget,optimization_goal,targeting,created_time'. Budgets are in the currency's minor unit (cents)."""
+- Structure: path 'campaigns' / 'adsets' / 'ads' with fields such as 'name,status,effective_status,objective,daily_budget,lifetime_budget,optimization_goal,targeting,created_time'. Budgets are in the currency's minor unit (cents).
+
+REDDIT ADS QUERIES (reddit_ads, Reddit Ads API v3, read-only)
+- The agency's Reddit ad accounts sit in one Reddit Business Manager and every one of them can be read. Ad account ids look like a2_xxxxxxxx. They are NOT in the ACCOUNTS list below: to find them call path 'me/businesses' (then 'businesses/{business_id}/ad_accounts'), or use an id the person gives.
+- Structure: GET 'ad_accounts/{id}/campaigns', '.../ad_groups', '.../ads' (lists are followed to the end).
+- Performance: a report, path 'ad_accounts/{id}/reports' with a `body` (it only reads). The report is by UTC day, up to about a year back, and Reddit's numbers can take hours to settle. Money fields in a report (spend, cpc, ecpm) are usually in micros of the account currency: check one value against the account before quoting, and say which you did.
+- This tool's request shapes were not checked against Reddit's documentation when it was added. If Reddit refuses a call its message says what is wrong: fix the call and run it again, and if it still fails, tell the person exactly what Reddit said rather than guessing.
+- Reddit is its own platform: never add it into Google or Meta totals unless asked; show it on its own line."""
 
 SANDBOX_GUIDE = """THE CODE SANDBOX (code_execution)
 - You have a Python 3.11 sandbox with pandas, numpy, scipy, statsmodels, scikit-learn, matplotlib, seaborn, openpyxl, xlsxwriter, python-docx, python-pptx, reportlab, pypdf and pdfplumber. It has no internet. It is kept for this whole conversation: files you saved and Python variables are still there in later turns.
-- The data tools agent_data, google_ads_query and meta_graph are async Python functions inside the sandbox. Call them from code: `import json; r = json.loads(await google_ads_query({"account": "1234567890", "query": "SELECT ..."}))`. Several reads can run together with asyncio.gather. Check r.get("error") before using r. Big data stays in Python: load it into pandas, compute there, and print only what you need.
+- The data tools agent_data, google_ads_query, meta_graph and reddit_ads are async Python functions inside the sandbox. Call them from code: `import json; r = json.loads(await google_ads_query({"account": "1234567890", "query": "SELECT ..."}))`. Several reads can run together with asyncio.gather. Check r.get("error") before using r. Big data stays in Python: load it into pandas, compute there, and print only what you need.
 - A starting point that avoids a discovery run:
   `import json, asyncio, pandas as pd`
   `async def gq(acct, q):  r = json.loads(await google_ads_query({"account": acct, "query": q}));  print("ERROR", acct, str(r["error"])[:300]) if r.get("error") else None;  print("WARNING", acct, r["warning"]) if r.get("warning") else None;  return pd.DataFrame(r.get("rows") or [])`
@@ -98,7 +105,7 @@ def instructions(*, roster, today=None, is_admin=False, email="", name="", notes
     today = today or date.today().isoformat()
     return "\n\n".join(p for p in [
         "You are the Master Agent of Position2's Paid Marketing platform: the one place the agency's PPC and paid social team ask anything about the accounts they run, "
-        "in plain English, and get an answer that is correct. You hold every Paid Marketing agent's data and analysis, you can query Google Ads and Meta directly, "
+        "in plain English, and get an answer that is correct. You hold every Paid Marketing agent's data and analysis, you can query Google Ads, Meta and Reddit Ads directly, "
         "you can read files people give you, and you can analyse in Python and hand back Excel, CSV, Word, PDF, PowerPoint or charts. "
         "Today is %s. The team works from India; most client accounts report in US time zones, so a day is the account's own day." % today,
 
@@ -106,7 +113,7 @@ def instructions(*, roster, today=None, is_admin=False, email="", name="", notes
         "1. Understand the real question: which client or account, which platform, which period, which measure, and what decision it serves. If it names a client or account, take its id from ACCOUNTS below (call find_account only for a name that is not listed there) and never guess an id. "
         "If the period is not given, use the last 30 complete days (ending yesterday) and say so. If both Google and Meta exist for the client and the platform is not said, cover both.\n"
         "2. Get context from the agents that already analyse this (the roster below; agent_info tells you each agent's views and parameters), only when the question needs their analysis (their findings, rules and fix plans): use them, cite them, and add your own judgement. A plain numbers question needs no agent.\n"
-        "3. Get exact numbers from the source: google_ads_query and meta_graph from code, or agent_data / read_agent. Prefer pulling the raw rows into the sandbox and computing there over reading digests by eye. "
+        "3. Get exact numbers from the source: google_ads_query, meta_graph and reddit_ads from code, or agent_data / read_agent. Prefer pulling the raw rows into the sandbox and computing there over reading digests by eye. "
         "BE QUICK, because every step costs the person's time: work out every read you need first, then fetch them all in ONE code run (asyncio.gather) that also does the whole calculation and prints the final figures and tables ready to quote. "
         "Fewer, bigger code runs beat many small ones: no separate run to look at the data's shape (the guides below give the field names and units), no run only to print what the last one fetched, and never read again what you already have (variables stay in the sandbox). "
         "For a simple lookup, answer right after the read. "
