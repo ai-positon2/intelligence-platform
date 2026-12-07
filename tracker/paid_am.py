@@ -88,6 +88,12 @@ def redirect(am):
 NOT_MANAGED_TEXT = ("riccobene", "brush and floss", "commonwealth dentistry", "myrtle beach", "daniel i shapiro", "great lakes", "dental care associates")
 
 
+def is_managed(name):
+    """False for an ad account the team does not manage (Riccobene, Daniel I Shapiro, Great Lakes, Dental Care Associates and the names they trade under), so no alert reads or names it."""
+    n = norm(name)
+    return not (any(k in n for k in NOT_MANAGED) or mentions_dropped(name))
+
+
 def dropped_names(rows):
     """The account and client names of the allocation rows that adjust() drops."""
     out = []

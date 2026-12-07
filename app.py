@@ -6139,8 +6139,11 @@ def _mon_spawn(fn):
 
 
 def _mon_inventory():
-    from tracker import paid_domains_scan, paid_store
-    return paid_domains_scan.inventory(paid_store)
+    from tracker import paid_am, paid_domains_scan, paid_store
+    accounts, groups, problems = paid_domains_scan.inventory(paid_store)
+    kept = [a for a in accounts if paid_am.is_managed(a.get("name"))]                      # an account the team does not manage (Riccobene...) is in no alert, whichever monitor asks
+    gone = {a["id"] for a in accounts} - {a["id"] for a in kept}
+    return kept, [dict(g, accountIds=[i for i in g.get("accountIds") or [] if i not in gone]) for g in groups], problems
 
 
 def _mon_base():
