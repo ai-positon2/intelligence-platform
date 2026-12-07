@@ -1,201 +1,201 @@
 rank,company,domain,industry,total_score,signal_types,top_signal,top_signal_date
-1,Partners Health Management,http://www.partnersbhm.org,hospital & health care,2805.0,C-Suite Join,Brian Ingraham — Appointed as Chief Executive Officer,2027-01-01
-2,Thyme Care,http://www.thymecare.com,hospital & health care,1683.0,C-Suite Join,"Brad Diephuis, M.D. — Appointed as Chief Executive Officer",2026-09-01
-3,Duke Cancer Institute,http://www.dukecancerinstitute.org,hospital & health care,1543.5,C-Suite Exit + C-Suite Join,"David Tuveson, MD, PhD — Appointed as Executive Director, Duke Cancer Institute",2026-10-31
-4,Ohana Health Plan,http://www.ohanahealthplan.com,hospital & health care,1111.5,C-Suite Exit + C-Suite Join,Chris Neczypor — Appointed as Executive Vice President and Chief Financial Officer,2027-01-01
-5,Sutter Shared Services,http://www.sutterphysicianservices.org,hospital & health care,1090.5,C-Suite Exit + C-Suite Join,Brad Goodson — Appointed as President,2026-11-02
-6,Lane Regional Medical Center,http://www.lanermc.org,hospital & health care,1089.0,C-Suite Exit + C-Suite Join,Allyson Bennett — Promoted as Chief Nursing Officer,Unknown
-7,"St. Joseph Regional Medical Center, Inc.",http://www.sjrmc.org,hospital & health care,1072.5,C-Suite Exit + C-Suite Join,Ed Freysinger — Retired as Chief Executive Officer,2026-11-30
-8,"Grady Memorial Hospital, Oklahoma",http://www.gradymem.org,hospital & health care,1018.5,C-Suite Exit + C-Suite Join,Anthony Saul — Appointed as President and Chief Executive Officer,2027-01-01
-9,Doctors Hospital of Laredo,http://www.doctorshosplaredo.com,hospital & health care,984.0,C-Suite Exit + C-Suite Join,"Robert Omar Mariscal, Jr. — Appointed as Chief Financial Officer",Unknown
-10,UMass Memorial Health - Harrington,http://www.harringtonhospital.org,hospital & health care,951.0,C-Suite Exit + C-Suite Join,Robin Sodano — Retired as Senior Vice President of Information Services and Chief Information Officer,2026-09-01
-11,IHI,http://www.ihi.org,hospital & health care,945.0,C-Suite Join,Amar Shah — Appointed as Chief Scientific Officer,2026-09-23
-12,Omada Health,http://www.omadahealth.com,hospital & health care,810.0,C-Suite Join,Wei-Li Shao — Appointed as Chief Executive Officer,2027-01-01
-13,Vista Health System,http://www.vistahealth.com,hospital & health care,796.5,C-Suite Exit + C-Suite Join,Kevin Spiegel — Interim appointment as Interim Chief Executive Officer,2026-10-12
-14,Mary Bridge Children's Hospital,http://www.marybridge.org,hospital & health care,747.0,C-Suite Join,William (Bill) Robertson — Retired as Chief Executive Officer,2026-12-31
-15,Strive Health,http://www.strivehealth.com,hospital & health care,747.0,C-Suite Join,Sarah Berry — Appointed as Chief Nursing Executive Officer,2026-10-01
-16,Knowtion Health,http://www.knowtionhealth.com,hospital & health care,735.0,C-Suite Exit + C-Suite Join,Sarah Sweeney — Appointed as Senior Vice President of Marketing and Communications,2026-09-10
-17,Mary Rutan Health,http://www.maryrutan.org,hospital & health care,732.0,C-Suite Join,Norm Mitry — Retired as President and Chief Executive Officer,2026-12-31
-18,Methodist McKinney Hospital,http://www.methodistmckinneyhospital.com,hospital & health care,714.0,C-Suite Join,Pam Stoyanoff — Retired as President and Chief Operating Officer,2026-12-31
-19,UNC Physicians Network,http://www.uncpn.com,hospital & health care,708.0,C-Suite Join,Tom Hughes — Promoted as President and Chief Operating Officer,2026-09-15
-20,Hippocratic AI,http://www.hippocraticai.com,hospital & health care,678.0,C-Suite Join,Dan Litwer — Appointed as Chief Operating Officer,2026-09-24
-21,Shields Health,http://www.shields.com,hospital & health care,675.0,C-Suite Join,"John Pan, MD, MPH, MBA — Appointed as Chief Medical Officer",2026-09-01
-22,GoodRx,http://www.goodrx.com,hospital & health care,674.0,C-Suite Exit + C-Suite Join + Product Launch,Jim Longley — exited as Senior Vice President and Head of Commercial,2026-09-14
-23,Hoag Medical Group,http://www.hoagmedicalgroup.com,medical practice,630.0,C-Suite Join,Teresa Conk — Appointed as President of Hoag Clinic,2026-09-28
-24,AngioDynamics,http://www.angiodynamics.com,medical devices,612.0,C-Suite Join,James C. Clemmer — Retired as President and Chief Executive Officer,2026-11-30 or upon successor appointment
-25,Portsmouth Regional Hospital - New Hampshire,http://www.portsmouthhospital.com,hospital & health care,606.0,C-Suite Exit + C-Suite Join,Michelle Dodd — Interim appointment as Interim Chief Executive Officer,2026-09-03
-26,Sunshine Health,http://www.sunshinehealth.com,hospital & health care,579.0,C-Suite Exit + C-Suite Join,Chris Neczypor — Appointed as Chief Financial Officer,2027-01-01
-27,Northeast Georgia Diagnostic Clinic,http://www.northsidediagnosticclinic.com,medical practice,564.0,C-Suite Exit + C-Suite Join,Barry Jenkins — Appointed as Chief Medical Officer,2026-10-06
-28,Mammoth Hospital,http://www.mammothhospital.org,hospital & health care,558.0,C-Suite Exit + C-Suite Join,Tom Parker — Retired as Chief Executive Officer,2026-10-02
-29,"ProgenyHealth, LLC",http://www.progenyhealth.com,hospital & health care,537.0,C-Suite Join,Alec DiDonato — Appointed as Chief Operating Officer,2026-09-28
-30,"Methodist Hospital of Henderson, Kentucky",http://www.methodisthospital.net,hospital & health care,528.0,C-Suite Join,Pam Stoyanoff — Retired as President and Chief Operating Officer,2026-12-31
-31,BJC Medical Group,,hospital & health care,516.0,C-Suite Join,Dave Braasch — Retired as President,2026-12-31
-32,Northwest Healthcare Tucson,http://www.healthiertucson.com,hospital & health care,513.0,C-Suite Exit + C-Suite Join,Andrew “Drew” Emery — Appointed as Market CEO,2026-09-08
-33,West Calcasieu Cameron Hospital,http://www.wcch.com,hospital & health care,507.0,C-Suite Exit + C-Suite Join,Tori Romo — Appointed as Chief Executive Officer,Unknown
-34,Cass Health,http://www.casshealth.org,hospital & health care,504.0,C-Suite Exit + C-Suite Join,Jonathan Moe — Appointed as Chief Executive Officer,2026-09-21
-35,Cass Regional Medical Center,http://www.cassregional.org,hospital & health care,495.0,C-Suite Join,Brett Altman — Retired as Chief Executive Officer,2027-01-01
-36,Lighthouse Guild,http://www.lighthouseguild.org,hospital & health care,490.5,C-Suite Join,"Diana ""Dee"" Falvo — Appointed as Chief Development Officer",2026-11-09
-37,ClearSky Health,http://www.clearskyhealth.com,hospital & health care,483.0,C-Suite Join,J. David Cross — Appointed as Chief Executive Officer,2026-10-08
-38,Clarion Hospital,http://www.clarionhospital.org,hospital & health care,483.0,C-Suite Join,Matthew Schnur — Appointed as President and Chief Executive Officer,2026-10-08
-39,WinnMed,http://www.winnmed.org,hospital & health care,459.0,C-Suite Join,Kathy Moritz — Retired as Chief Nursing Officer,2026-11-25
-40,Hill Country Memorial,http://www.hillcountrymemorial.org,hospital & health care,450.0,C-Suite Join,John Phillips — Promoted as Executive Vice President and Chief Operating Officer,2027-01-01
-41,American Hospital Association,http://www.aha.org,hospital & health care,432.0,C-Suite Exit + C-Suite Join,Steve Walsh — Appointed as President and Chief Executive Officer,Unknown
-42,Methodist Hospital for Surgery,http://www.methodisthospitalforsurgery.com,hospital & health care,420.0,C-Suite Join,John Phillips — Promoted as Executive Vice President and Chief Operating Officer,2027-01-01
-43,UAB Callahan Eye,http://www.uabcallahaneye.org,hospital & health care,420.0,C-Suite Join,Michelle Fortune — Interim appointment as Chief Executive Officer,2026-11-01
-44,Rehoboth McKinley Christian Health Care Services,http://www.rmch.org,hospital & health care,418.5,C-Suite Exit + C-Suite Join,Brian Dietz — Interim appointment as Interim Chief Executive Officer,2026-09-10
-45,UMass Memorial Medical Group (MRPG),http://www.milfordregionalphysicians.org,hospital & health care,405.0,C-Suite Join,Robin Sodano — Retired as Senior Vice President of Information Services and Chief Information Officer,2026-09-01
-46,PRCS,http://www.prcshealthcare.com,hospital & health care,399.0,C-Suite Exit + C-Suite Join,Brian Dietz — Interim appointment as Interim Hospital Chief Executive,2026-09-10
-47,Bothwell Regional Health Center,http://www.brhc.org,hospital & health care,394.5,C-Suite Exit + C-Suite Join,Carrie Scott — Appointed as Chief Financial Officer,2026-09-16
-48,Bosley,http://www.bosley.com,hospital & health care,384.0,C-Suite Join,Ahmad M. Wardak — Role change as Chief Executive Officer,2027-01-01
-49,Whitman Hospital and Medical Clinics,http://www.whmc.org,hospital & health care,378.0,C-Suite Join,Holly Shelden — Appointed as Chief Executive Officer,2026-09-17
-50,Presbyterian St Lukes,http://www.pslmc.com,hospital & health care,372.0,C-Suite Exit + C-Suite Join,"Holly Beeman, MD — exited as Chief Medical Officer",2026-09-08
-51,Royal Health Group,http://www.royalhealthgroup.com,hospital & health care,372.0,C-Suite Join,Alex Roe — Appointed as Chief Financial Officer,Unknown
-52,"Independent Living Systems, LLC",http://www.ilshealth.com,hospital & health care,369.0,C-Suite Join,"David Rombro — Appointed as President, Independent Living Pharmacy",2026-10-23
-53,Wood County Hospital,http://www.woodcountyhospital.org,hospital & health care,360.0,C-Suite Join,Stan Korducki — Retired as President,2026-12-31
-54,Cedar,http://www.cedar.com,hospital & health care,358.5,C-Suite Exit + C-Suite Join,Adrianna Hosford — Appointed as Head of Marketing,2026-11-19
-55,Midwest Transplant Network,http://www.mwtn.org,hospital & health care,345.0,C-Suite Join,Melissa Ott — Promoted as Vice President & Chief Clinical Officer,2026-09-14
-56,Cape Fear Valley Harnett Health,http://www.harnetthealth.org,hospital & health care,339.0,C-Suite Exit + C-Suite Join,Denver Mitchell — exited as Senior Vice President and Chief Human Resources Officer,2026-09-01
-57,"Community Health Care, Inc.",http://www.chcqca.org,hospital & health care,337.5,C-Suite Exit + C-Suite Join,Nikki Hendren — Interim appointment as Interim Chief Executive Officer,2026-10-03
-58,Southwestern Medical Center LLC,http://www.swmconline.com,hospital & health care,330.0,C-Suite Join,Judy Lathen — Appointed as Chief Nursing Officer,2026-09-30
-59,Permian Regional Medical Center,http://www.permianregional.com,hospital & health care,321.0,C-Suite Exit + C-Suite Join,Courtney Davis — Appointed as Chief Executive Officer,2026-11-23
-60,WIN,http://www.winfertility.com,hospital & health care,315.0,C-Suite Join,Diane Horsfield — Appointed as Chief Growth Officer,2026-10-14
-61,Baptist Memorial Hospital-Oktibbeha County,http://www.och.org,hospital & health care,306.0,C-Suite Join,Unknown — Appointed as Chief Operating Officer,2026-09-04
-62,Sharon Regional Health System,http://www.sharonregional.com,hospital & health care,303.0,C-Suite Exit + C-Suite Join,Todd Tamalunas — Appointed as Interim Chief Executive Officer,2026-09-08
-63,Beth Israel Lahey Health Behavioral Services,http://www.bilhbehavioral.org,hospital & health care,300.0,C-Suite Exit + C-Suite Join,Peter Shorett — Appointed as President and CEO,2026-10-08
-64,Montefiore,http://www.menorahpark.org,hospital & health care,300.0,C-Suite Join,Amit K. Verma — Appointed as Deputy Director,2026-10-15
-65,Eastern New Mexico Medical Center,http://www.enmmc.com,hospital & health care,295.5,C-Suite Exit + C-Suite Join,Bill Priest — exited as Chief Executive Officer,2026-09-10
-66,Horizon Health,http://www.horizonhealthcare.org,hospital & health care,294.6,C-Suite Exit + C-Suite Join,Dr. Lamar Koistinen — Promoted as Chief Dental Officer,2026-11-09
-67,Gifford,http://www.giffordhealthcare.org,hospital & health care,288.0,C-Suite Join,"Courtney Riley, MD, FAAP — Appointed as Chief Medical Officer",Unknown
-68,Saint Francis Hospital,http://www.stfrancishospital.com,hospital & health care,285.0,C-Suite Join,Michele Keeling — Retired as President,2026-10-01
-69,Sarah Cannon Cancer Network,http://www.sarahcannon.com,hospital & health care,285.0,C-Suite Join,Dr. Michael Schlosser — Promoted as Executive Vice President and Chief Clinical Officer,2026-09-01
-70,HealthSource Saginaw,http://www.healthsourcesaginaw.org,hospital & health care,283.5,C-Suite Exit + C-Suite Join,Joel Kincaid — exited as Chief Executive Officer,2026-09-18
-71,HCA Florida Lehigh Hospital,http://www.lehighregional.com,hospital & health care,282.0,C-Suite Join,Luke Henry — Role change as Chief Nursing Officer and Chief Operating Officer,Unknown
-72,NeueHealth,http://www.neuehealth.com,hospital & health care,279.4,C-Suite Exit + C-Suite Join,Patrick Rooney — Interim appointment as Interim Chief Executive Officer,2026-10-19
-73,Aspire Indiana Health,http://www.aspireindiana.org,hospital & health care,270.0,C-Suite Join,Barbara Scott — Retired as Chief Executive Officer,Unknown
-74,Bicycle Health Inc,http://www.bicyclehealth.com,hospital & health care,270.0,C-Suite Join,Dr. Travis Schamber — Promoted as Chief Medical Officer,Unknown
-75,"Tucson Orthopaedic Institute, P.C",http://www.tucsonortho.com,medical practice,268.5,C-Suite Exit + C-Suite Join,Alex Dashe — Appointed as Chief Executive Officer,2026-10-19
-76,Mahaska Health,http://www.mahaskahealth.org,hospital & health care,261.0,C-Suite Exit + C-Suite Join,Jeremy Alexander — Appointed as President and Chief Executive Officer,2026-09-14
-77,Kearney Regional Medical Center,http://www.kearneyregional.com,hospital & health care,260.5,C-Suite Exit + C-Suite Join + Partnership,"Scott Smith, MD — exited as Interim Chief Executive Officer",2026-09-14
-78,Saint Francis Healthcare Memphis-Bartlett,http://www.saintfrancishosp.com,hospital & health care,252.0,C-Suite Join, — Appointed,Unknown
-79,LifeLong Medical Care,http://www.lifelongmedical.org,hospital & health care,246.0,C-Suite Exit + C-Suite Join,Patricia Carson Sussman — exited as Former Chief Operating Officer,2026-12-31
-80,Mesa View Regional Hospital,http://www.mesaviewhospital.com,hospital & health care,246.0,C-Suite Join,Kelly Adams — Retired as CEO,Unknown
-81,DMC Huron Valley-Sinai Hospital,http://www.hvsh.org,hospital & health care,243.0,C-Suite Join,Daniel Lee — Appointed as Chief Executive Officer,2026-09-09
-82,TAREEN DERMATOLOGY,http://www.tareendermatology.com,hospital & health care,240.0,C-Suite Join,Cheryl Davis — Appointed as Chief Executive Officer,2026-09-22
-83,Memorial Hospital and Manor,http://www.mh-m.org,hospital & health care,237.0,C-Suite Join,Mandy Thompson — Appointed as Chief Nursing Officer,2026-10-07
-84,Klickitat Valley Health,http://www.kvhealth.net,hospital & health care,237.0,C-Suite Exit + C-Suite Join,Holly Shelden — Appointed as Chief Executive Officer,2026-09-17
-85,Perry County Memorial Hospital,http://www.pchospital.org,hospital & health care,234.0,C-Suite Join,Kelly Mahan — Appointed as Chief Executive Officer,2026-09-15
-86,UP Health System – Bell,http://www.bellhospital.org,hospital & health care,232.5,C-Suite Exit,Tonya Darner — exited as Market Chief Executive Officer,2026-09-18
-87,DECA DENTAL GROUP,http://www.decadental.com,hospital & health care,228.0,C-Suite Join,Doug Simpson — Appointed as Chief Financial Officer,2026-09-17
-88,Cody Regional Health,http://www.codyregionalhealth.org,hospital & health care,227.0,C-Suite Join + Product Launch,In the news: Cody High School and Cody Regional Health launch CNA Career Pathway Program,2026-09-24T17:15:00Z
-89,Halifax Regional,http://www.halifaxregional.org,hospital & health care,222.0,C-Suite Join,Nicole Dockery — Promoted as President,Unknown
-90,Lakeland Regional Health,http://www.spectrumhealthlakeland.org,hospital & health care,216.0,C-Suite Join,Cheryl Kennison — Appointed as Senior Vice President and Chief Marketing Officer,Unknown
-91,Aspen Valley Health,http://www.aspenvalleyhealth.org,hospital & health care,216.0,C-Suite Join,Michelle Gelroth — Promoted as Chief Transformation Officer,Unknown
-92,Esperanza Health Centers,http://www.esperanzachicago.org,hospital & health care,216.0,C-Suite Exit + C-Suite Join,Ryan Gadia — Interim appointment as Interim Chief Executive Officer,Unknown
-93,Littleton Regional Healthcare,http://www.littletonhealthcare.org,hospital & health care,216.0,C-Suite Join,Dr. Richard McKenzie — Promoted as Chief Medical Officer,Unknown
-94,LifeLink Foundation,http://www.lifelinkfoundation.org,hospital & health care,216.0,C-Suite Join,Dr. Clark Kensinger — Appointed as Chief Medical Officer,Unknown
-95,Clinical Ink Inc,http://www.clinicalink.com,pharmaceuticals,216.0,C-Suite Join,Christian Born Djurhuus — Appointed as Chief Science Officer,Unknown
-96,"Outset Medical, Inc.",http://www.outsetmedical.com,medical devices,213.0,C-Suite Exit + C-Suite Join,Clay Ritchey — Appointed as Chief Executive Officer,2026-09-08
-97,TRI,http://www.tech-res.com,pharmaceuticals,210.0,C-Suite Join,Jeff Goater — Appointed as Chief Executive Officer,2026-10-01
-98,Health Management Associates,http://www.healthmanagement.com,hospital & health care,205.5,C-Suite Exit + C-Suite Join,Brian Meyer — Appointed as Principal,2026-11-10
-99,CCMH,http://www.ccmh.com,hospital & health care,199.5,C-Suite Exit + C-Suite Join,Nikki Hendren — Interim appointment as Interim Chief Executive Officer,2026-10-03
-100,Lakewood Ranch Medical Center,http://www.lakewoodranchmedicalcenter.com,hospital & health care,198.0,C-Suite Exit + C-Suite Join,Philip Reber — Interim appointment as Interim Chief Executive Officer,Unknown
-101,Aria Care Partners,http://www.ariacarepartners.com,hospital & health care,195.0,C-Suite Join,Brian Brown — Appointed as Vice President of Clinical Operations,2026-11-09
-102,Sampson Regional Medical Center,http://www.sampsonrmc.org,hospital & health care,195.0,C-Suite Exit + C-Suite Join,Mike Ostrander — Appointed as Chief Financial Officer,2026-10-22
-103,Cabinet Peaks Medical Center,http://www.cabinetpeaks.org,hospital & health care,192.0,C-Suite Exit + C-Suite Join,April Bennett — Retired as Chief Executive Officer,October 2026
-104,West Valley Medical Center,http://www.westvalleymedctr.com,hospital & health care,189.0,C-Suite Join,Wendy McClain — Appointed as Chief Executive Officer,2026-09-07
-105,eventuswh.com,http://www.eventuswholehealth.com,hospital & health care,189.0,C-Suite Join,Fletcher Gregory IV — Appointed as Chief Growth Officer,2026-09-08
-106,Legent Health,http://www.legenthealth.com,hospital & health care,189.0,C-Suite Join,Minesh Mistry — Appointed as Chief Financial Officer,2026-10-19
-107,BeneCard PBF,http://www.benecardpbf.com,hospital & health care,189.0,C-Suite Join,"Jason Perlman — Appointed as Executive Vice President, General Manager and Chief of Business Performance",2026-10-08
-108,La Porte Hospital,http://www.nwhealthlaporte.com,hospital & health care,184.5,C-Suite Exit + C-Suite Join,"Ashley Dickinson, FACHE — Appointed as Chief Executive Officer",2026-11-01
-109,Providence Medical Center,http://www.providencekc.com,hospital & health care,183.0,C-Suite Join,Kevin Smith — Appointed as Chief Financial Officer,2026-10-26
-110,Barstow Community Hospital,http://www.barstowhospital.com,hospital & health care,183.0,C-Suite Join,Mike Hoyt — Appointed as Chief Executive Officer,2026-09-14
-111,Los Alamos Medical Center,http://www.losalamosmedicalcenter.com,hospital & health care,180.0,C-Suite Join,Bob Singletary — Interim appointment as Interim Chief Executive Officer,Unknown
-112,Baltimore Medical System,http://www.bmsi.org,hospital & health care,180.0,C-Suite Join,"Ursula McClymont, MD — Interim appointment as Interim President & Chief Executive Officer",Unknown
-113,Weiss Memorial Hospital,http://www.weisshospital.com,hospital & health care,180.0,C-Suite Exit + C-Suite Join,"Manoj Prasad, MD, PhD — Role change as Chief Executive Officer",Unknown
-114,AdCare Hospital,http://www.adcare.com,hospital & health care,180.0,C-Suite Join,Lilly Cabral — Promoted as Clinical Director,2026-09-16
-115,Warm Springs - a subsidiary of Post Acute Medical,http://www.warmsprings.org,hospital & health care,180.0,C-Suite Join,Katy Welkie — Interim appointment as Chief Executive Officer,2026-11-30
-116,TriStar StoneCrest Medical Center,http://www.tristarstonecrest.com,hospital & health care,177.0,C-Suite Join,"Lori Feltner, MSN — Appointed as Chief Nursing Officer",2026-09-09
-117,Premier Healthcare Services,http://www.premier-homehealth.com,hospital & health care,177.0,C-Suite Join,Florian Quarré — Appointed as Chief AI and Analytics Officer,2026-09-21
-118,Navarro Regional Hospital,http://www.navarrohospital.com,hospital & health care,174.0,C-Suite Join,Fallon Phillips — Role change as Assistant Chief Executive Officer,Unknown
-119,Kline Galland,http://www.klinegalland.org,hospital & health care,174.0,C-Suite Join,"Megan Gillum, MD — Appointed as Medical Director",Unknown
-120,Correctional Healthcare Companies,http://www.correctioncare.com,hospital & health care,171.0,C-Suite Exit + C-Suite Join,Lucibeth N. Mayberry — Appointed as President and Chief Executive Officer,2026-09-25
-121,SSM Health Physical Therapy,http://www.ssmphysicaltherapy.com,hospital & health care,168.0,C-Suite Exit + C-Suite Join,Joe Hodges — Promoted as Chief Operations Executive,2026-09-02
-122,Clinton Memorial Hospital,http://www.cmhregional.com,hospital & health care,163.5,C-Suite Exit + C-Suite Join,Lance Beus — Appointed as President and Chief Executive Officer,2026-10-26
-123,Special Tree Rehabilitation System,http://www.specialtree.com,hospital & health care,162.0,C-Suite Join,Joseph J. Richert II — Appointed as Chief Executive Officer,Unknown
-124,Cancer Care Northwest,http://www.cancercarenorthwest.com,medical practice,162.0,C-Suite Join,"Elizabeth ""Beth"" Passmore — Appointed as Executive Director",Unknown
-125,Touchette Regional Hospital,http://www.touchette.org,hospital & health care,162.0,C-Suite Join,Unknown — Appointed as Chief Executive Officer,Unknown
-126,RefleXion Medical,http://www.reflexion.com,medical devices,162.0,C-Suite Join,Todd Powell — Appointed as President and Chief Executive Officer,Unknown
-127,Minnesota Masonic Home,http://www.mnmasonichomes.org,hospital & health care,162.0,C-Suite Join,Unknown — Promoted as Chief Executive Officer,Unknown
-128,TRIA Orthopedics,http://www.tria.com,medical practice,162.0,C-Suite Join,Blake Berquist — Appointed as Executive Vice President and Chief Financial Officer,Unknown
-129,Lakeside Behavioral Health System,http://www.lakesidebhs.com,hospital & health care,162.0,C-Suite Join,Kristie Greer-Ellis — Promoted as Chief Operating Officer,2026-09-01
-130,Mad River Community Hospital,http://www.madriverhospital.com,hospital & health care,162.0,C-Suite Join, — Retired,Unknown
-131,"Biodesix, Inc.",http://www.biodesix.com,hospital & health care,157.2,C-Suite Exit + C-Suite Join,Kieran O’Kane — exited as Chief Commercial Officer,2026-11-02
-132,San Ramon Regional Medical Center,http://www.sanramonmedctr.com,hospital & health care,156.0,C-Suite Join,Unknown — Retired as Chief Financial Officer,Unknown
-133,Northeast Regional Medical Center,http://www.nermc.com,hospital & health care,150.0,C-Suite Exit + C-Suite Join,Marilyn Blickhan — Promoted as Director of Human Resources,Unknown
-134,Wilson Medical Center,http://www.wilsonmedical.com,hospital & health care,150.0,C-Suite Join,Jason Kimbrell — Appointed as Chief Executive Officer,2026-09-25
-135,SSTAR,http://www.sstar.org,hospital & health care,146.1,C-Suite Exit + C-Suite Join,Rey Spadoni — Interim appointment as Interim Chief Executive Officer,2026-10-31
-136,Graham Health System,http://www.grahamhealthsystem.org,hospital & health care,144.0,C-Suite Join,Allison Sours — Appointed as President and CEO,2026-09-08
-137,Sharon Hospital,http://www.sharonhospital.com,hospital & health care,144.0,C-Suite Join,"H. Janelle Carr, DNP — Appointed as Chief Nursing Officer and Vice President of Patient Care Services",Unknown
-138,Civitas Senior Living,http://www.civitasseniorliving.com,hospital & health care,144.0,C-Suite Join,Anthony Ormsbee-Hale — Promoted as Executive Vice President of Operations,2026-10-02
-139,HIS,http://www.healthinfoservice.com,hospital & health care,142.5,C-Suite Exit + C-Suite Join,Michelle Puhlick — Interim appointment as Interim Executive Director and Chief Operating Officer,2026-10-23
-140,ST ALPHONSUS REGIONAL MEDICAL CENTER INC,http://www.saintalphonsus.com,hospital & health care,141.0,C-Suite Exit + C-Suite Join,Boyd Davis — Appointed as Chief Executive Officer,Unknown
-141,Huntsville Memorial Hospital,http://www.huntsvillememorial.com,hospital & health care,135.0,C-Suite Exit + C-Suite Join,Terry Scoggin — Interim appointment as Interim Chief Executive Officer,Unknown
-142,Redington-Fairview General Hospital,http://www.rfgh.net,hospital & health care,135.0,C-Suite Exit + C-Suite Join,Tiffany Comis — Appointed as Chief Executive Officer,Unknown
-143,Laurel Ridge Treatment Center,http://www.laurelridgetc.com,mental health care,135.0,C-Suite Exit + C-Suite Join,Chris Barela — Interim appointment as Acting Chief Executive Officer,Unknown
-144,CENTRAL MONTANA MEDICAL CENTER,http://www.cmmc.health,hospital & health care,135.0,C-Suite Exit + C-Suite Join,Shawn Barnett — Appointed as Chief Executive Officer,Unknown
-145,Children's Healthcare of Atlanta Cardiology,http://www.kidsheart.com,hospital & health care,135.0,C-Suite Exit + C-Suite Join,"William Mahle, MD — Appointed as Chief of Cardiology",Unknown
-146,San Jose Medical Group,http://www.sanjosemed.com,hospital & health care,135.0,C-Suite Join,Michael Masterman — Appointed as Assistant Chief Financial Officer,2026-10-06
-147,MedXM,http://www.medxm1.com,hospital & health care,135.0,C-Suite Join,Greer Rios — Appointed as Chief Operating Officer,2026-09-15
-148,WellDyne,http://www.welldyne.com,hospital & health care,133.5,C-Suite Exit + C-Suite Join,"David Skomo — exited as Chief Operating Officer and Division President, HealthDyne",2026-10-29
-149,Karyopharm Therapeutics Inc.,http://www.karyopharm.com,pharmaceuticals,129.0,C-Suite Join,"Michael Mano — Appointed as Executive Vice President, Chief Legal Officer and Secretary",2026-09-11
-150,Residential Home Health and Residential Hospice,http://www.residentialhealthcaregroup.com,hospital & health care,129.0,C-Suite Join,"Teresa McDaniel — Promoted as Chief Operating Officer, Home Health",2026-09-28
-151,Sonoma Valley Hospital,http://www.sonomavalleyhospital.org,hospital & health care,126.0,C-Suite Join,Benjamin J. Armfield — Interim appointment as Interim Chief Executive Officer,Unknown
-152,El Paso Children's Hospital,http://www.elpasochildrens.org,hospital & health care,123.6,C-Suite Exit + C-Suite Join,Unknown — exited as Chief Financial Officer,2026-11-13
-153,Accuray,http://www.accuray.com,medical devices,120.0,C-Suite Join,Paul Miele — Appointed as Chief Commercial Officer,Unknown
-154,GSPP Rehabilitation,http://www.pennrehab.org,hospital & health care,120.0,C-Suite Join,Julia Puchtler — Promoted as Executive Vice President and Chief Financial Officer,2026-09-10
-155,Twin County Regional Healthcare - Duke LifePoint Healthcare,http://www.tcrh.org,hospital & health care,117.0,C-Suite Exit + C-Suite Join,Marty Bonick — Appointed as Chief Executive Officer,Unknown
-156,Kindbody,http://www.kindbody.com,hospital & health care,114.6,C-Suite Exit + C-Suite Join,David Stern — exited as Chief Executive Officer,2026-11-10
-157,Collective Health Inc,http://www.collectivehealth.com,hospital & health care,114.0,C-Suite Join,Srikrishnan Srinivasa — Appointed as Chief Operating Officer,2026-10-27
-158,Chesapeake Urology Associates,http://www.unitedurology.com,hospital & health care,112.5,C-Suite Exit + C-Suite Join,Justin Starzyk — exited as President,2026-09-18
-159,Viz.AI,http://www.viz.ai,hospital & health care,111.0,C-Suite Exit + C-Suite Join,Jieun Choe — exited as Chief Operating Officer,2026-09-15
-160,Home Care Delivered Inc,http://www.hcd.com,hospital & health care,108.0,C-Suite Join,Frank Segura — Appointed as Senior Vice President of Payer Strategy and Access,Unknown
-161,Stellar Health Group,http://www.stellarnursinghomes.com,hospital & health care,108.0,C-Suite Join,Falko Buttler — Appointed as Chief Technology Officer,Unknown
-162,Freedom Fertility | VFP Pharmacy Group by Evernorth,http://www.freedomfertility.com,hospital & health care,108.0,C-Suite Join,Boris Kapeller — Appointed as Chief Risk Officer,Unknown
-163,Kittitas Valley Healthcare,http://www.kvhealthcare.org,hospital & health care,108.0,C-Suite Join,Unknown — Retired as Chief Executive Officer,Unknown
-164,ComplexCare Solutions,http://www.complexcaresolutions.com,hospital & health care,108.0,C-Suite Join,Virgil Wong — Appointed as Chief Product Officer,Unknown
-165,Ottumwa Regional Health Center,http://www.ottumwaregionalhealth.com,hospital & health care,108.0,C-Suite Join,Unknown — Appointed as Chief Executive Officer,Unknown
-166,Tennessee Oncology,http://www.tnoncology.com,hospital & health care,108.0,C-Suite Join,Dr. Johnetta Blakely — Appointed as Chief Medical Officer,Unknown
-167,Center for Family Health,http://www.centerforfamilyhealth.org,hospital & health care,108.0,C-Suite Join,Sara Benedetto — Appointed as Chief Executive Officer,Unknown
-168,Taiho Oncology Inc,http://www.taihooncology.com,pharmaceuticals,108.0,C-Suite Join, — Appointed,Unknown
-169,YAKIMA NEIGHBORHOOD HEALTH SERVICES,http://www.ynhs.org,hospital & health care,108.0,C-Suite Join,Dr. Daniel Dunbar — Appointed as Chief Medical Officer,Unknown
-170,Orange City Area Health System,http://www.ochealthsystem.org,hospital & health care,108.0,C-Suite Join,Marty Guthmiller — Retired as Chief Executive Officer,Unknown
-171,La Rabida Children's Hospital,http://www.larabida.org,hospital & health care,108.0,C-Suite Join,Rolla T. Sweis — Appointed as President and Chief Executive Officer,Unknown
-172,"Private Home Care Services, LLC",http://www.privatehomecareservices.com,hospital & health care,108.0,C-Suite Join,Nick Evans — Appointed as Chief Financial Officer,Unknown
-173,Intellivo,http://www.intellivo.com,hospital & health care,108.0,C-Suite Join,J.P. Fingado — Appointed as Chief Executive Officer,Unknown
-174,CenterPointe Hospital,http://www.centerpointehospital.com,hospital & health care,108.0,C-Suite Join,Mary Williamson — Appointed as Chief Financial Officer,Unknown
-175,"Integrated Home Care Services, Inc.",http://www.ihcscorp.com,hospital & health care,108.0,C-Suite Join,Ashish V. Shah — Promoted as Chief Product & Technology Officer,Unknown
-176,Monarch Healthcare Management,http://www.monarchmn.com,hospital & health care,108.0,C-Suite Join,Anna Lohrfink — Appointed as Chief Executive Officer,Unknown
-177,"Orthopedic Associates of Lancaster, LTD.",http://www.fixbones.com,hospital & health care,108.0,C-Suite Join,Ryan Albrecht — Appointed as Chief Executive Officer,Unknown
-178,Kosciusko Community Hospital,http://www.lutherankosciuskohospital.com,hospital & health care,106.5,C-Suite Exit + C-Suite Join,Chad Towner — exited as Chief Executive Officer,2026-10-06
-179,"Providence Medical Group, Dayton, OH",http://www.provmedgroup.com,medical practice,105.0,C-Suite Join,Kevin Smith — Appointed as Chief Financial Officer,2026-10-26
-180,welldocinc.com,http://www.welldoc.com,hospital & health care,105.0,C-Suite Join,Michael Acker — Appointed as Chief Growth Officer,2026-10-01
-181,Hoboken UMC,http://www.hobokenumc.com,hospital & health care,105.0,C-Suite Join,Ashwani Rajput — Appointed as Chief Medical Officer,2026-09-08
-182,Welldoc Inc,http://www.welldoc.com,hospital & health care,105.0,C-Suite Join,Michael Acker — Appointed as Chief Growth Officer,2026-10-01
-183,"Indiana Health Centers, Inc.",http://www.indianahealthonline.org,hospital & health care,105.0,C-Suite Join,Ed Simcox — Appointed as Executive Vice President and Chief Digital Technology Officer,2026-10-02
-184,Memorial Community Hospital & Health System,http://www.mchhs.org,hospital & health care,105.0,C-Suite Join,Shane Strum — Appointed as President & Chief Executive Officer,2026-09-03
-185,Columbus Community Hospital,http://www.columbushosp.org,hospital & health care,105.0,C-Suite Join,Rebecca Bleich — Appointed as Chief Clinical Officer,2026-10-05
-186,"Home Care Network, Inc.",http://www.homecarenetwork.com,hospital & health care,105.0,C-Suite Join,Bobby Kelley — Promoted as Chief Development Officer,2026-09-15
-187,Emergent Medical Associates,http://www.ema.us,hospital & health care,105.0,C-Suite Join,"Daniel C. Fitzpatrick, MD — Appointed as Chief Medical Officer",2026-10-12
-188,Seton Medical Center Harker Heights,http://www.setonharkerheights.net,hospital & health care,102.0,C-Suite Join,Mandy Shaiffer — Appointed as Chief Executive Officer,Unknown
-189,North Okaloosa Medical Center,http://www.northokaloosa.com,hospital & health care,102.0,C-Suite Join,Keith Newton — Retired as Chief Executive Officer,Unknown
-190,Consensus Health,http://www.consensushealth.com,hospital & health care,102.0,C-Suite Join,Katy Preedy — Appointed as Chief Operating Officer,Unknown
-191,Titus Regional Medical Center,http://www.titusregional.com,hospital & health care,102.0,C-Suite Join,Terry Scoggin — Appointed as Chief Executive Officer,Unknown
-192,Loxo@Lilly,http://www.loxooncology.com,pharmaceuticals,102.0,C-Suite Join,"Ilya Yuffa — Appointed as Executive Vice President and President, Lilly Global Markets",2027-01-01
-193,LifeCare Medical Center,http://www.lifecaremedicalcenter.org,hospital & health care,99.0,C-Suite Exit + C-Suite Join,Shannon Carlson — Appointed as President/Chief Executive Officer,Unknown
-194,SuperCare Health (USA),http://www.supercarehealth.com,hospital & health care,99.0,C-Suite Exit + C-Suite Join,Unknown — Appointed as Unknown,2026-10-07
-195,Centre for Neuro Skills,http://www.neuroskills.com,hospital & health care,96.0,C-Suite Join,David Harrington — Appointed as Chief Executive Officer,Unknown
-196,Buchanan County Health Center,http://www.bchealth.org,hospital & health care,96.0,C-Suite Join,Tony Fortmann — Appointed as Chief Financial Officer,Unknown
-197,Sierra View Medical Center,http://www.sierra-view.com,hospital & health care,96.0,C-Suite Join,Roger Larsen — Appointed as Chief Financial Officer,2026-10-29
-198,Santa Rosa Medical Center,http://www.srmcfl.com,hospital & health care,91.5,C-Suite Exit + C-Suite Join,Scott Ciesielski — Promoted as Chief Executive,2026-11-13
-199,Nevada Regional Medical Center,http://www.nrmchealth.com,hospital & health care,90.0,C-Suite Join,Unknown — Appointed as Chief Financial Officer,2026-09-05
-200,MedReview Inc.,http://www.medreview.us,hospital & health care,90.0,C-Suite Join,Caryn Van Buskirk — Appointed as Chief Human Resources Officer,Unknown
+1,Partners Health Management,http://www.partnersbhm.org,hospital & health care,3150.0,C-Suite Join,Brian Ingraham — Appointed as Chief Executive Officer,2027-01-01
+2,Duke Cancer Institute,http://www.dukecancerinstitute.org,hospital & health care,1371.0,C-Suite Exit + C-Suite Join,Amanda Todorovich — Appointed as Senior Vice President and Chief Marketing Officer,2026-11-16
+3,"St. Joseph Regional Medical Center, Inc.",http://www.sjrmc.org,hospital & health care,1266.0,C-Suite Exit + C-Suite Join,Ed Freysinger — Retired as Chief Executive Officer,2026-11-30
+4,Ohana Health Plan,http://www.ohanahealthplan.com,hospital & health care,1239.0,C-Suite Exit + C-Suite Join,Chris Neczypor — Appointed as Executive Vice President and Chief Financial Officer,2027-01-01
+5,Sutter Shared Services,http://www.sutterphysicianservices.org,hospital & health care,1239.0,C-Suite Exit + C-Suite Join,Tara Overmiller — Appointed as Chief Executive Officer,2026-11-16
+6,Lane Regional Medical Center,http://www.lanermc.org,hospital & health care,1212.0,C-Suite Exit + C-Suite Join,Allyson Bennett — Promoted as Chief Nursing Officer,Unknown
+7,"Grady Memorial Hospital, Oklahoma",http://www.gradymem.org,hospital & health care,1113.0,C-Suite Exit + C-Suite Join,Anthony Saul — Appointed as President and Chief Executive Officer,2027-01-01
+8,Doctors Hospital of Laredo,http://www.doctorshosplaredo.com,hospital & health care,1098.0,C-Suite Exit + C-Suite Join,"Robert Omar Mariscal, Jr. — Appointed as Chief Financial Officer",Unknown
+9,IHI,http://www.ihi.org,hospital & health care,1086.0,C-Suite Join,Amar Shah — Appointed as Chief Scientific Officer,2026-09-23
+10,Vista Health System,http://www.vistahealth.com,hospital & health care,985.5,C-Suite Exit + C-Suite Join,Kevin Spiegel — Interim appointment as Interim Chief Executive Officer,2026-10-12
+11,Omada Health,http://www.omadahealth.com,hospital & health care,930.0,C-Suite Join,Wei-Li Shao — Appointed as Chief Executive Officer,2027-01-01
+12,Knowtion Health,http://www.knowtionhealth.com,hospital & health care,864.0,C-Suite Exit + C-Suite Join,Sarah Sweeney — Appointed as Senior Vice President of Marketing and Communications,2026-09-10
+13,Strive Health,http://www.strivehealth.com,hospital & health care,852.0,C-Suite Join,Sarah Berry — Appointed as Chief Nursing Executive Officer,2026-10-01
+14,Mary Bridge Children's Hospital,http://www.marybridge.org,hospital & health care,834.0,C-Suite Join,William (Bill) Robertson — Retired as Chief Executive Officer,2026-12-31
+15,UNC Physicians Network,http://www.uncpn.com,hospital & health care,825.0,C-Suite Join,Tom Hughes — Promoted as President and Chief Operating Officer,2026-09-15
+16,Mary Rutan Health,http://www.maryrutan.org,hospital & health care,810.0,C-Suite Join,Norm Mitry — Retired as President and Chief Executive Officer,2026-12-31
+17,Methodist McKinney Hospital,http://www.methodistmckinneyhospital.com,hospital & health care,810.0,C-Suite Join,Pam Stoyanoff — Retired as President and Chief Operating Officer,2026-12-31
+18,Hippocratic AI,http://www.hippocraticai.com,hospital & health care,783.0,C-Suite Join,Dan Litwer — Appointed as Chief Operating Officer,2026-09-24
+19,GoodRx,http://www.goodrx.com,hospital & health care,761.0,C-Suite Exit + C-Suite Join + Product Launch,Jim Longley — exited as Senior Vice President and Head of Commercial,2026-09-14
+20,Hoag Medical Group,http://www.hoagmedicalgroup.com,medical practice,735.0,C-Suite Join,Teresa Conk — Appointed as President of Hoag Clinic,2026-09-28
+21,Lighthouse Guild,http://www.lighthouseguild.org,hospital & health care,699.0,C-Suite Join,"Diana ""Dee"" Falvo — Appointed as Chief Development Officer",2026-11-09
+22,Northeast Georgia Diagnostic Clinic,http://www.northsidediagnosticclinic.com,medical practice,682.5,C-Suite Exit + C-Suite Join,Barry Jenkins — Appointed as Chief Medical Officer,2026-10-06
+23,Mammoth Hospital,http://www.mammothhospital.org,hospital & health care,645.0,C-Suite Exit + C-Suite Join,Tom Parker — Retired as Chief Executive Officer,2026-10-02
+24,Sunshine Health,http://www.sunshinehealth.com,hospital & health care,636.0,C-Suite Exit + C-Suite Join,Chris Neczypor — Appointed as Chief Financial Officer,2027-01-01
+25,"Methodist Hospital of Henderson, Kentucky",http://www.methodisthospital.net,hospital & health care,612.0,C-Suite Join,Pam Stoyanoff — Retired as President and Chief Operating Officer,2026-12-31
+26,"ProgenyHealth, LLC",http://www.progenyhealth.com,hospital & health care,600.0,C-Suite Join,Alec DiDonato — Appointed as Chief Operating Officer,2026-09-28
+27,BJC Medical Group,,hospital & health care,597.0,C-Suite Join,Dave Braasch — Retired as President,2026-12-31
+28,Clarion Hospital,http://www.clarionhospital.org,hospital & health care,591.0,C-Suite Join,Matthew Schnur — Appointed as President and Chief Executive Officer,2026-10-08
+29,AngioDynamics,http://www.angiodynamics.com,medical devices,573.0,C-Suite Join,James C. Clemmer — Retired as President and Chief Executive Officer,2026-11-30 or upon successor appointment
+30,West Calcasieu Cameron Hospital,http://www.wcch.com,hospital & health care,570.0,C-Suite Exit + C-Suite Join,Tori Romo — Appointed as Chief Executive Officer,Unknown
+31,ClearSky Health,http://www.clearskyhealth.com,hospital & health care,561.0,C-Suite Join,J. David Cross — Appointed as Chief Executive Officer,2026-10-08
+32,Cass Health,http://www.casshealth.org,hospital & health care,558.0,C-Suite Exit + C-Suite Join,Jonathan Moe — Appointed as Chief Executive Officer,2026-09-21
+33,Cass Regional Medical Center,http://www.cassregional.org,hospital & health care,540.0,C-Suite Join,Brett Altman — Retired as Chief Executive Officer,2027-01-01
+34,Northwest Healthcare Tucson,http://www.healthiertucson.com,hospital & health care,540.0,C-Suite Exit + C-Suite Join,Andrew “Drew” Emery — Appointed as Market CEO,2026-09-08
+35,Hill Country Memorial,http://www.hillcountrymemorial.org,hospital & health care,540.0,C-Suite Join,John Phillips — Promoted as Executive Vice President and Chief Operating Officer,2027-01-01
+36,Wood County Hospital,http://www.woodcountyhospital.org,hospital & health care,510.0,C-Suite Join,Stan Korducki — Retired as President,2026-12-31
+37,American Hospital Association,http://www.aha.org,hospital & health care,492.0,C-Suite Exit + C-Suite Join,Steve Walsh — Appointed as President and Chief Executive Officer,Unknown
+38,Cedar,http://www.cedar.com,hospital & health care,492.0,C-Suite Exit + C-Suite Join,Adrianna Hosford — Appointed as Head of Marketing,2026-11-19
+39,Methodist Hospital for Surgery,http://www.methodisthospitalforsurgery.com,hospital & health care,480.0,C-Suite Join,John Phillips — Promoted as Executive Vice President and Chief Operating Officer,2027-01-01
+40,Rehoboth McKinley Christian Health Care Services,http://www.rmch.org,hospital & health care,465.0,C-Suite Exit + C-Suite Join,Brian Dietz — Interim appointment as Interim Chief Executive Officer,2026-09-10
+41,Bothwell Regional Health Center,http://www.brhc.org,hospital & health care,459.0,C-Suite Exit + C-Suite Join,Carrie Scott — Appointed as Chief Financial Officer,2026-09-16
+42,PRCS,http://www.prcshealthcare.com,hospital & health care,456.0,C-Suite Exit + C-Suite Join,Brian Dietz — Interim appointment as Interim Hospital Chief Executive,2026-09-10
+43,Bosley,http://www.bosley.com,hospital & health care,456.0,C-Suite Join,Ahmad M. Wardak — Role change as Chief Executive Officer,2027-01-01
+44,UAB Callahan Eye,http://www.uabcallahaneye.org,hospital & health care,456.0,C-Suite Join,Terri Couts — Appointed as Chief Digital and Information Officer,2027-01-11
+45,WinnMed,http://www.winnmed.org,hospital & health care,441.0,C-Suite Join,Kathy Moritz — Retired as Chief Nursing Officer,2026-11-25
+46,"Independent Living Systems, LLC",http://www.ilshealth.com,hospital & health care,438.0,C-Suite Join,"David Rombro — Appointed as President, Independent Living Pharmacy",2026-10-23
+47,Presbyterian St Lukes,http://www.pslmc.com,hospital & health care,426.0,C-Suite Exit + C-Suite Join,"Minal Shah, MD — Appointed as Chief Medical Information Officer",2026-10-06
+48,Royal Health Group,http://www.royalhealthgroup.com,hospital & health care,426.0,C-Suite Join,Alex Roe — Appointed as Chief Financial Officer,Unknown
+49,Whitman Hospital and Medical Clinics,http://www.whmc.org,hospital & health care,420.0,C-Suite Join,Holly Shelden — Appointed as Chief Executive Officer,2026-09-17
+50,Midwest Transplant Network,http://www.mwtn.org,hospital & health care,402.0,C-Suite Join,Melissa Ott — Promoted as Vice President & Chief Clinical Officer,2026-09-14
+51,Southwestern Medical Center LLC,http://www.swmconline.com,hospital & health care,390.0,C-Suite Join,Judy Lathen — Appointed as Chief Nursing Officer,2026-09-30
+52,WIN,http://www.winfertility.com,hospital & health care,378.0,C-Suite Join,Diane Horsfield — Appointed as Chief Growth Officer,2026-10-14
+53,Horizon Health,http://www.horizonhealthcare.org,hospital & health care,377.8,C-Suite Exit + C-Suite Join,Dr. Lamar Koistinen — Promoted as Chief Dental Officer,2026-11-09
+54,"Community Health Care, Inc.",http://www.chcqca.org,hospital & health care,375.0,C-Suite Exit + C-Suite Join,Nikki Hendren — Interim appointment as Interim Chief Executive Officer,2026-10-03
+55,Beth Israel Lahey Health Behavioral Services,http://www.bilhbehavioral.org,hospital & health care,360.0,C-Suite Exit + C-Suite Join,Peter Shorett — Appointed as President and CEO,2026-10-08
+56,Montefiore,http://www.menorahpark.org,hospital & health care,360.0,C-Suite Join,Amit K. Verma — Appointed as Deputy Director,2026-10-15
+57,Saint Francis Hospital,http://www.stfrancishospital.com,hospital & health care,339.0,C-Suite Join,Michele Keeling — Retired as President,2026-10-01
+58,Eastern New Mexico Medical Center,http://www.enmmc.com,hospital & health care,339.0,C-Suite Exit + C-Suite Join,Bill Priest — exited as Chief Executive Officer,2026-09-10
+59,Permian Regional Medical Center,http://www.permianregional.com,hospital & health care,337.5,C-Suite Exit + C-Suite Join,Courtney Davis — Appointed as Chief Executive Officer,2026-11-23
+60,Sharon Regional Health System,http://www.sharonregional.com,hospital & health care,336.0,C-Suite Exit + C-Suite Join,Todd Tamalunas — Appointed as Interim Chief Executive Officer,2026-09-08
+61,Gifford,http://www.giffordhealthcare.org,hospital & health care,324.0,C-Suite Join,"Courtney Riley, MD, FAAP — Appointed as Chief Medical Officer",Unknown
+62,HCA Florida Lehigh Hospital,http://www.lehighregional.com,hospital & health care,318.0,C-Suite Join,Luke Henry — Role change as Chief Nursing Officer and Chief Operating Officer,Unknown
+63,HealthSource Saginaw,http://www.healthsourcesaginaw.org,hospital & health care,315.0,C-Suite Exit + C-Suite Join,Joel Kincaid — exited as Chief Executive Officer,2026-09-18
+64,"Tucson Orthopaedic Institute, P.C",http://www.tucsonortho.com,medical practice,315.0,C-Suite Exit + C-Suite Join,Alex Dashe — Appointed as Chief Executive Officer,2026-10-19
+65,Mahaska Health,http://www.mahaskahealth.org,hospital & health care,312.0,C-Suite Exit + C-Suite Join,Jeremy Alexander — Appointed as President and Chief Executive Officer,2026-09-14
+66,LifeLong Medical Care,http://www.lifelongmedical.org,hospital & health care,306.0,C-Suite Exit + C-Suite Join,Patricia Carson Sussman — exited as Former Chief Operating Officer,2026-12-31
+67,Aspire Indiana Health,http://www.aspireindiana.org,hospital & health care,300.0,C-Suite Join,Barbara Scott — Retired as Chief Executive Officer,Unknown
+68,Bicycle Health Inc,http://www.bicyclehealth.com,hospital & health care,300.0,C-Suite Join,Dr. Travis Schamber — Promoted as Chief Medical Officer,Unknown
+69,NeueHealth,http://www.neuehealth.com,hospital & health care,300.0,C-Suite Exit + C-Suite Join,Patrick Rooney — Interim appointment as Interim Chief Executive Officer,2026-10-19
+70,Kearney Regional Medical Center,http://www.kearneyregional.com,hospital & health care,295.0,C-Suite Exit + C-Suite Join + Partnership,"Scott Smith, MD — exited as Interim Chief Executive Officer",2026-09-14
+71,Saint Francis Healthcare Memphis-Bartlett,http://www.saintfrancishosp.com,hospital & health care,294.0,C-Suite Join, — Appointed,Unknown
+72,Shields Health,http://www.shields.com,hospital & health care,294.0,C-Suite Join,Dr. Steve Sweriduk — Retired as Medical Director,2026-09-22
+73,Memorial Hospital and Manor,http://www.mh-m.org,hospital & health care,282.0,C-Suite Join,Mandy Thompson — Appointed as Chief Nursing Officer,2026-10-07
+74,Aria Care Partners,http://www.ariacarepartners.com,hospital & health care,277.5,C-Suite Join,Brian Brown — Appointed as Vice President of Clinical Operations,2026-11-09
+75,DMC Huron Valley-Sinai Hospital,http://www.hvsh.org,hospital & health care,276.0,C-Suite Join,Daniel Lee — Appointed as Chief Executive Officer,2026-09-09
+76,Mesa View Regional Hospital,http://www.mesaviewhospital.com,hospital & health care,276.0,C-Suite Join,Kelly Adams — Retired as CEO,Unknown
+77,Cody Regional Health,http://www.codyregionalhealth.org,hospital & health care,273.0,C-Suite Join + Product Launch,In the news: Cody High School and Cody Regional Health launch CNA Career Pathway Program,2026-09-24T17:15:00Z
+78,Perry County Memorial Hospital,http://www.pchospital.org,hospital & health care,270.0,C-Suite Join,Kelly Mahan — Appointed as Chief Executive Officer,2026-09-15
+79,Klickitat Valley Health,http://www.kvhealth.net,hospital & health care,270.0,C-Suite Exit + C-Suite Join,Holly Shelden — Appointed as Chief Executive Officer,2026-09-17
+80,Clinical Ink Inc,http://www.clinicalink.com,pharmaceuticals,270.0,C-Suite Join,Kim Rejndrup — Appointed as Chief Technology Officer,2026-12-01
+81,TAREEN DERMATOLOGY,http://www.tareendermatology.com,hospital & health care,270.0,C-Suite Join,Cheryl Davis — Appointed as Chief Executive Officer,2026-09-22
+82,DECA DENTAL GROUP,http://www.decadental.com,hospital & health care,270.0,C-Suite Join,Doug Simpson — Appointed as Chief Financial Officer,2026-09-17
+83,BeneCard PBF,http://www.benecardpbf.com,hospital & health care,270.0,C-Suite Join,"Jason Perlman — Appointed as Executive Vice President, General Manager and Chief of Business Performance",2026-10-08
+84,Halifax Regional,http://www.halifaxregional.org,hospital & health care,264.0,C-Suite Join,Nicole Dockery — Promoted as President,Unknown
+85,UP Health System – Bell,http://www.bellhospital.org,hospital & health care,262.5,C-Suite Exit,Tonya Darner — exited as Market Chief Executive Officer,2026-09-18
+86,Health Management Associates,http://www.healthmanagement.com,hospital & health care,246.0,C-Suite Exit + C-Suite Join,Brian Meyer — Appointed as Principal,2026-11-10
+87,Sampson Regional Medical Center,http://www.sampsonrmc.org,hospital & health care,246.0,C-Suite Exit + C-Suite Join,Mike Ostrander — Appointed as Chief Financial Officer,2026-10-22
+88,Lakeland Regional Health,http://www.spectrumhealthlakeland.org,hospital & health care,240.0,C-Suite Join,Cheryl Kennison — Appointed as Senior Vice President and Chief Marketing Officer,Unknown
+89,Aspen Valley Health,http://www.aspenvalleyhealth.org,hospital & health care,240.0,C-Suite Join,Michelle Gelroth — Promoted as Chief Transformation Officer,Unknown
+90,Esperanza Health Centers,http://www.esperanzachicago.org,hospital & health care,240.0,C-Suite Exit + C-Suite Join,Ryan Gadia — Interim appointment as Interim Chief Executive Officer,Unknown
+91,Littleton Regional Healthcare,http://www.littletonhealthcare.org,hospital & health care,240.0,C-Suite Join,Dr. Richard McKenzie — Promoted as Chief Medical Officer,Unknown
+92,LifeLink Foundation,http://www.lifelinkfoundation.org,hospital & health care,240.0,C-Suite Join,Dr. Clark Kensinger — Appointed as Chief Medical Officer,Unknown
+93,TRI,http://www.tech-res.com,pharmaceuticals,240.0,C-Suite Join,Jeff Goater — Appointed as Chief Executive Officer,2026-10-01
+94,Warm Springs - a subsidiary of Post Acute Medical,http://www.warmsprings.org,hospital & health care,240.0,C-Suite Join,Katy Welkie — Interim appointment as Chief Executive Officer,2026-11-30
+95,Thyme Care,http://www.thymecare.com,hospital & health care,237.0,C-Suite Join,"Carolyn Starrett — Appointed as Executive Vice President, New Ventures",2026-09-29
+96,Premier Healthcare Services,http://www.premier-homehealth.com,hospital & health care,234.0,C-Suite Join,Florian Quarré — Appointed as Chief AI and Analytics Officer,2026-09-21
+97,"Outset Medical, Inc.",http://www.outsetmedical.com,medical devices,232.5,C-Suite Exit + C-Suite Join,Clay Ritchey — Appointed as Chief Executive Officer,2026-09-08
+98,Lakewood Ranch Medical Center,http://www.lakewoodranchmedicalcenter.com,hospital & health care,231.0,C-Suite Exit + C-Suite Join,Philip Reber — Interim appointment as Interim Chief Executive Officer,Unknown
+99,CCMH,http://www.ccmh.com,hospital & health care,228.0,C-Suite Exit + C-Suite Join,Nikki Hendren — Interim appointment as Interim Chief Executive Officer,2026-10-03
+100,Legent Health,http://www.legenthealth.com,hospital & health care,225.0,C-Suite Join,Minesh Mistry — Appointed as Chief Financial Officer,2026-10-19
+101,Cape Fear Valley Harnett Health,http://www.harnetthealth.org,hospital & health care,222.0,C-Suite Join,Daniel Weatherly — Appointed as Chief Executive Officer,Unknown
+102,Baptist Memorial Hospital-Oktibbeha County,http://www.och.org,hospital & health care,216.0,C-Suite Join, — Appointed as Chief Operating Officer,Unknown
+103,Cabinet Peaks Medical Center,http://www.cabinetpeaks.org,hospital & health care,216.0,C-Suite Exit + C-Suite Join,April Bennett — Retired as Chief Executive Officer,October 2026
+104,TriStar StoneCrest Medical Center,http://www.tristarstonecrest.com,hospital & health care,216.0,C-Suite Join,"Lori Feltner, MSN — Appointed as Chief Nursing Officer",2026-09-09
+105,Providence Medical Center,http://www.providencekc.com,hospital & health care,210.0,C-Suite Join,Kevin Smith — Appointed as Chief Financial Officer,2026-10-26
+106,Baltimore Medical System,http://www.bmsi.org,hospital & health care,210.0,C-Suite Join,"Ursula McClymont, MD — Interim appointment as Interim President & Chief Executive Officer",Unknown
+107,Barstow Community Hospital,http://www.barstowhospital.com,hospital & health care,210.0,C-Suite Join,Mike Hoyt — Appointed as Chief Executive Officer,2026-09-14
+108,AdCare Hospital,http://www.adcare.com,hospital & health care,210.0,C-Suite Join,Lilly Cabral — Promoted as Clinical Director,2026-09-16
+109,Los Alamos Medical Center,http://www.losalamosmedicalcenter.com,hospital & health care,204.0,C-Suite Join,Bob Singletary — Interim appointment as Interim Chief Executive Officer,Unknown
+110,La Porte Hospital,http://www.nwhealthlaporte.com,hospital & health care,204.0,C-Suite Exit + C-Suite Join,"Ashley Dickinson, FACHE — Appointed as Chief Executive Officer",2026-11-01
+111,Weiss Memorial Hospital,http://www.weisshospital.com,hospital & health care,204.0,C-Suite Exit + C-Suite Join,"Manoj Prasad, MD, PhD — Role change as Chief Executive Officer",Unknown
+112,Kline Galland,http://www.klinegalland.org,hospital & health care,204.0,C-Suite Join,"Megan Gillum, MD — Appointed as Medical Director",Unknown
+113,Correctional Healthcare Companies,http://www.correctioncare.com,hospital & health care,199.5,C-Suite Exit + C-Suite Join,Lucibeth N. Mayberry — Appointed as President and Chief Executive Officer,2026-09-25
+114,Navarro Regional Hospital,http://www.navarrohospital.com,hospital & health care,198.0,C-Suite Join,Fallon Phillips — Role change as Assistant Chief Executive Officer,Unknown
+115,eventuswh.com,http://www.eventuswholehealth.com,hospital & health care,195.0,C-Suite Join,Fletcher Gregory IV — Appointed as Chief Growth Officer,2026-09-08
+116,Clinton Memorial Hospital,http://www.cmhregional.com,hospital & health care,192.0,C-Suite Exit + C-Suite Join,Lance Beus — Appointed as President and Chief Executive Officer,2026-10-26
+117,Loxo@Lilly,http://www.loxooncology.com,pharmaceuticals,189.0,C-Suite Join,"Ilya Yuffa — Appointed as Executive Vice President and President, Lilly Global Markets",2027-01-01
+118,Portsmouth Regional Hospital - New Hampshire,http://www.portsmouthhospital.com,hospital & health care,183.0,C-Suite Exit + C-Suite Join,Greg White — exited as Chief Executive Officer,2026-09-10
+119,"Biodesix, Inc.",http://www.biodesix.com,hospital & health care,183.0,C-Suite Exit + C-Suite Join,Kieran O’Kane — Appointed as Chief Commercial Officer,2026-11-02
+120,Special Tree Rehabilitation System,http://www.specialtree.com,hospital & health care,180.0,C-Suite Join,Joseph J. Richert II — Appointed as Chief Executive Officer,Unknown
+121,Cancer Care Northwest,http://www.cancercarenorthwest.com,medical practice,180.0,C-Suite Join,"Elizabeth ""Beth"" Passmore — Appointed as Executive Director",Unknown
+122,Touchette Regional Hospital,http://www.touchette.org,hospital & health care,180.0,C-Suite Join,Unknown — Appointed as Chief Executive Officer,Unknown
+123,RefleXion Medical,http://www.reflexion.com,medical devices,180.0,C-Suite Join,Todd Powell — Appointed as President and Chief Executive Officer,Unknown
+124,Minnesota Masonic Home,http://www.mnmasonichomes.org,hospital & health care,180.0,C-Suite Join,Unknown — Promoted as Chief Executive Officer,Unknown
+125,TRIA Orthopedics,http://www.tria.com,medical practice,180.0,C-Suite Join,Blake Berquist — Appointed as Executive Vice President and Chief Financial Officer,Unknown
+126,Mad River Community Hospital,http://www.madriverhospital.com,hospital & health care,180.0,C-Suite Join, — Retired,Unknown
+127,Wilson Medical Center,http://www.wilsonmedical.com,hospital & health care,180.0,C-Suite Join,Jason Kimbrell — Appointed as Chief Executive Officer,2026-09-25
+128,MedXM,http://www.medxm1.com,hospital & health care,180.0,C-Suite Join,Greer Rios — Appointed as Chief Operating Officer,2026-09-15
+129,WellDyne,http://www.welldyne.com,hospital & health care,174.0,C-Suite Exit + C-Suite Join,"David Skomo — exited as Chief Operating Officer and Division President, HealthDyne",2026-10-29
+130,Sharon Hospital,http://www.sharonhospital.com,hospital & health care,174.0,C-Suite Join,"H. Janelle Carr, DNP — Appointed as Chief Nursing Officer and Vice President of Patient Care Services",Unknown
+131,San Ramon Regional Medical Center,http://www.sanramonmedctr.com,hospital & health care,174.0,C-Suite Join,Unknown — Retired as Chief Financial Officer,Unknown
+132,UMass Memorial Medical Group (MRPG),http://www.milfordregionalphysicians.org,hospital & health care,174.0,C-Suite Join,Sergio Melgar — Retired as Chief Financial Officer,2027-01
+133,Northeast Regional Medical Center,http://www.nermc.com,hospital & health care,174.0,C-Suite Exit + C-Suite Join,Marilyn Blickhan — Promoted as Director of Human Resources,Unknown
+134,HIS,http://www.healthinfoservice.com,hospital & health care,171.0,C-Suite Exit + C-Suite Join,Michelle Puhlick — Interim appointment as Interim Executive Director and Chief Operating Officer,2026-10-23
+135,Civitas Senior Living,http://www.civitasseniorliving.com,hospital & health care,165.0,C-Suite Join,Anthony Ormsbee-Hale — Promoted as Executive Vice President of Operations,2026-10-02
+136,San Jose Medical Group,http://www.sanjosemed.com,hospital & health care,165.0,C-Suite Join,Michael Masterman — Appointed as Assistant Chief Financial Officer,2026-10-06
+137,ST ALPHONSUS REGIONAL MEDICAL CENTER INC,http://www.saintalphonsus.com,hospital & health care,162.0,C-Suite Exit + C-Suite Join,Boyd Davis — Appointed as Chief Executive Officer,Unknown
+138,Huntsville Memorial Hospital,http://www.huntsvillememorial.com,hospital & health care,150.0,C-Suite Exit + C-Suite Join,Terry Scoggin — Interim appointment as Interim Chief Executive Officer,Unknown
+139,Redington-Fairview General Hospital,http://www.rfgh.net,hospital & health care,150.0,C-Suite Exit + C-Suite Join,Tiffany Comis — Appointed as Chief Executive Officer,Unknown
+140,Laurel Ridge Treatment Center,http://www.laurelridgetc.com,mental health care,150.0,C-Suite Exit + C-Suite Join,Chris Barela — Interim appointment as Acting Chief Executive Officer,Unknown
+141,Karyopharm Therapeutics Inc.,http://www.karyopharm.com,pharmaceuticals,150.0,C-Suite Join,"Michael Mano — Appointed as Executive Vice President, Chief Legal Officer and Secretary",2026-09-11
+142,Graham Health System,http://www.grahamhealthsystem.org,hospital & health care,150.0,C-Suite Join,Allison Sours — Appointed as President and CEO,2026-09-08
+143,CENTRAL MONTANA MEDICAL CENTER,http://www.cmmc.health,hospital & health care,150.0,C-Suite Exit + C-Suite Join,Shawn Barnett — Appointed as Chief Executive Officer,Unknown
+144,Children's Healthcare of Atlanta Cardiology,http://www.kidsheart.com,hospital & health care,150.0,C-Suite Exit + C-Suite Join,"William Mahle, MD — Appointed as Chief of Cardiology",Unknown
+145,Residential Home Health and Residential Hospice,http://www.residentialhealthcaregroup.com,hospital & health care,150.0,C-Suite Join,"Teresa McDaniel — Promoted as Chief Operating Officer, Home Health",2026-09-28
+146,GSPP Rehabilitation,http://www.pennrehab.org,hospital & health care,150.0,C-Suite Join,Julia Puchtler — Promoted as Executive Vice President and Chief Financial Officer,2026-09-10
+147,SSTAR,http://www.sstar.org,hospital & health care,150.0,C-Suite Exit + C-Suite Join,Rey Spadoni — Interim appointment as Interim Chief Executive Officer,2026-10-31
+148,El Paso Children's Hospital,http://www.elpasochildrens.org,hospital & health care,146.8,C-Suite Exit + C-Suite Join,Unknown — exited as Chief Financial Officer,2026-11-13
+149,Sonoma Valley Hospital,http://www.sonomavalleyhospital.org,hospital & health care,144.0,C-Suite Join,Benjamin J. Armfield — Interim appointment as Interim Chief Executive Officer,Unknown
+150,Accuray,http://www.accuray.com,medical devices,144.0,C-Suite Join,Paul Miele — Appointed as Chief Commercial Officer,Unknown
+151,Kindbody,http://www.kindbody.com,hospital & health care,137.8,C-Suite Exit + C-Suite Join,David Stern — exited as Chief Executive Officer,2026-11-10
+152,Collective Health Inc,http://www.collectivehealth.com,hospital & health care,135.0,C-Suite Join,Srikrishnan Srinivasa — Appointed as Chief Operating Officer,2026-10-27
+153,Community Health Group,http://www.chgsd.com,hospital & health care,135.0,C-Suite Join,Ed Simcox — Appointed as Executive Vice President and Chief Digital Technology Officer,2026-09-28
+154,Chesapeake Urology Associates,http://www.unitedurology.com,hospital & health care,132.0,C-Suite Exit + C-Suite Join,Justin Starzyk — exited as President,2026-09-18
+155,Twin County Regional Healthcare - Duke LifePoint Healthcare,http://www.tcrh.org,hospital & health care,132.0,C-Suite Exit + C-Suite Join,Marty Bonick — Appointed as Chief Executive Officer,Unknown
+156,UMass Memorial Health - Harrington,http://www.harringtonhospital.org,hospital & health care,132.0,C-Suite Join,Sergio Melgar — Retired as Chief Financial Officer,2027-01
+157,Wheel,http://www.wheel.com,hospital & health care,132.0,C-Suite Join,"Allon Mordel, MD — Appointed as Chief Medical Officer",2026-10-29
+158,Wheel Health Inc,http://www.wheel.com,hospital & health care,132.0,C-Suite Join,"Allon Mordel, MD — Appointed as Chief Medical Officer",2026-10-29
+159,SuperCare Health (USA),http://www.supercarehealth.com,hospital & health care,132.0,C-Suite Exit + C-Suite Join,Unknown — Appointed as Unknown,2026-10-07
+160,Viz.AI,http://www.viz.ai,hospital & health care,130.5,C-Suite Exit + C-Suite Join,Jieun Choe — exited as Chief Operating Officer,2026-09-15
+161,Santa Rosa Medical Center,http://www.srmcfl.com,hospital & health care,129.0,C-Suite Exit + C-Suite Join,Scott Ciesielski — Promoted as Chief Executive,2026-11-13
+162,Seton Medical Center Harker Heights,http://www.setonharkerheights.net,hospital & health care,126.0,C-Suite Join,Mandy Shaiffer — Appointed as Chief Executive Officer,Unknown
+163,"Providence Medical Group, Dayton, OH",http://www.provmedgroup.com,medical practice,126.0,C-Suite Join,Kevin Smith — Appointed as Chief Financial Officer,2026-10-26
+164,Kosciusko Community Hospital,http://www.lutherankosciuskohospital.com,hospital & health care,126.0,C-Suite Exit + C-Suite Join,Chad Towner — exited as Chief Executive Officer,2026-10-06
+165,Emergent Medical Associates,http://www.ema.us,hospital & health care,126.0,C-Suite Join,"Daniel C. Fitzpatrick, MD — Appointed as Chief Medical Officer",2026-10-12
+166,Sierra View Medical Center,http://www.sierra-view.com,hospital & health care,123.0,C-Suite Join,Roger Larsen — Appointed as Chief Financial Officer,2026-10-29
+167,Home Care Delivered Inc,http://www.hcd.com,hospital & health care,120.0,C-Suite Join,Frank Segura — Appointed as Senior Vice President of Payer Strategy and Access,Unknown
+168,Stellar Health Group,http://www.stellarnursinghomes.com,hospital & health care,120.0,C-Suite Join,Falko Buttler — Appointed as Chief Technology Officer,Unknown
+169,Freedom Fertility | VFP Pharmacy Group by Evernorth,http://www.freedomfertility.com,hospital & health care,120.0,C-Suite Join,Boris Kapeller — Appointed as Chief Risk Officer,Unknown
+170,Kittitas Valley Healthcare,http://www.kvhealthcare.org,hospital & health care,120.0,C-Suite Join,Unknown — Retired as Chief Executive Officer,Unknown
+171,ComplexCare Solutions,http://www.complexcaresolutions.com,hospital & health care,120.0,C-Suite Join,Virgil Wong — Appointed as Chief Product Officer,Unknown
+172,Ottumwa Regional Health Center,http://www.ottumwaregionalhealth.com,hospital & health care,120.0,C-Suite Join,Unknown — Appointed as Chief Executive Officer,Unknown
+173,Tennessee Oncology,http://www.tnoncology.com,hospital & health care,120.0,C-Suite Join,Dr. Johnetta Blakely — Appointed as Chief Medical Officer,Unknown
+174,Center for Family Health,http://www.centerforfamilyhealth.org,hospital & health care,120.0,C-Suite Join,Sara Benedetto — Appointed as Chief Executive Officer,Unknown
+175,Taiho Oncology Inc,http://www.taihooncology.com,pharmaceuticals,120.0,C-Suite Join, — Appointed,Unknown
+176,YAKIMA NEIGHBORHOOD HEALTH SERVICES,http://www.ynhs.org,hospital & health care,120.0,C-Suite Join,Dr. Daniel Dunbar — Appointed as Chief Medical Officer,Unknown
+177,Orange City Area Health System,http://www.ochealthsystem.org,hospital & health care,120.0,C-Suite Join,Marty Guthmiller — Retired as Chief Executive Officer,Unknown
+178,La Rabida Children's Hospital,http://www.larabida.org,hospital & health care,120.0,C-Suite Join,Rolla T. Sweis — Appointed as President and Chief Executive Officer,Unknown
+179,"Private Home Care Services, LLC",http://www.privatehomecareservices.com,hospital & health care,120.0,C-Suite Join,Nick Evans — Appointed as Chief Financial Officer,Unknown
+180,Intellivo,http://www.intellivo.com,hospital & health care,120.0,C-Suite Join,J.P. Fingado — Appointed as Chief Executive Officer,Unknown
+181,CenterPointe Hospital,http://www.centerpointehospital.com,hospital & health care,120.0,C-Suite Join,Mary Williamson — Appointed as Chief Financial Officer,Unknown
+182,"Integrated Home Care Services, Inc.",http://www.ihcscorp.com,hospital & health care,120.0,C-Suite Join,Ashish V. Shah — Promoted as Chief Product & Technology Officer,Unknown
+183,Monarch Healthcare Management,http://www.monarchmn.com,hospital & health care,120.0,C-Suite Join,Anna Lohrfink — Appointed as Chief Executive Officer,Unknown
+184,"Orthopedic Associates of Lancaster, LTD.",http://www.fixbones.com,hospital & health care,120.0,C-Suite Join,Ryan Albrecht — Appointed as Chief Executive Officer,Unknown
+185,Consensus Health,http://www.consensushealth.com,hospital & health care,120.0,C-Suite Join,Katy Preedy — Appointed as Chief Operating Officer,Unknown
+186,welldocinc.com,http://www.welldoc.com,hospital & health care,120.0,C-Suite Join,Michael Acker — Appointed as Chief Growth Officer,2026-10-01
+187,Welldoc Inc,http://www.welldoc.com,hospital & health care,120.0,C-Suite Join,Michael Acker — Appointed as Chief Growth Officer,2026-10-01
+188,"Indiana Health Centers, Inc.",http://www.indianahealthonline.org,hospital & health care,120.0,C-Suite Join,Ed Simcox — Appointed as Executive Vice President and Chief Digital Technology Officer,2026-10-02
+189,Columbus Community Hospital,http://www.columbushosp.org,hospital & health care,120.0,C-Suite Join,Rebecca Bleich — Appointed as Chief Clinical Officer,2026-10-05
+190,"Home Care Network, Inc.",http://www.homecarenetwork.com,hospital & health care,120.0,C-Suite Join,Bobby Kelley — Promoted as Chief Development Officer,2026-09-15
+191,Southern Scripts,http://www.liviniti.com,hospital & health care,120.0,C-Suite Join,Byron Mickle — Appointed as President & Chief Executive Officer,2026-10-01
+192,North Okaloosa Medical Center,http://www.northokaloosa.com,hospital & health care,114.0,C-Suite Join,Keith Newton — Retired as Chief Executive Officer,Unknown
+193,LifeCare Medical Center,http://www.lifecaremedicalcenter.org,hospital & health care,114.0,C-Suite Exit + C-Suite Join,Shannon Carlson — Appointed as President/Chief Executive Officer,Unknown
+194,Titus Regional Medical Center,http://www.titusregional.com,hospital & health care,114.0,C-Suite Join,Terry Scoggin — Appointed as Chief Executive Officer,Unknown
+195,Centre for Neuro Skills,http://www.neuroskills.com,hospital & health care,108.0,C-Suite Join,David Harrington — Appointed as Chief Executive Officer,Unknown
+196,Buchanan County Health Center,http://www.bchealth.org,hospital & health care,108.0,C-Suite Join,Tony Fortmann — Appointed as Chief Financial Officer,Unknown
+197,The Richland Hospital and Clinics,http://www.richlandhospital.com,hospital & health care,108.0,C-Suite Join,Bruce Roesler — Retired as President and Chief Executive Officer,April
+198,Nomad Health,http://www.nomadhealth.com,hospital & health care,108.0,C-Suite Join,Justin Lambert — Appointed as Chief Executive Officer,Unknown
+199,United Memorial Medical Center,http://www.ummc.org,hospital & health care,108.0,C-Suite Exit + C-Suite Join,Michael Rulffes — Promoted as President,2026-12-04
+200,American Health Imaging,http://www.americanhealthimaging.com,hospital & health care,106.5,C-Suite Exit + C-Suite Join,Dan Balentine — Retired as Division President,2026-10-07
