@@ -6428,11 +6428,13 @@ def _ccw_run(trigger, base, force=False):
         except Exception:                                                           # noqa: BLE001 (no saved lists: only the checks that need them are skipped)
             settings, brand_terms = st.empty(), {}
 
-        def read(a):
+        def read(a):                                                                # the alert checks live ads only: paused ones are on the Ad Copy Checker page's filter, not here
             if a.get("platform") == "meta":
-                return cc.meta_raw(a["id"], pages_fn=lambda path, params: paid_meta._pages(path, params, paid_store),
-                                   account_fn=lambda act: {"name": a["name"], "currency": "USD"})
-            return cc.google_raw({"id": a["id"], "name": a["name"], "currency": (listed.get(a["id"]) or {}).get("currency") or "USD"}, search_fn=g.search)
+                raw = cc.meta_raw(a["id"], pages_fn=lambda path, params: paid_meta._pages(path, params, paid_store),
+                                  account_fn=lambda act: {"name": a["name"], "currency": "USD"})
+            else:
+                raw = cc.google_raw({"id": a["id"], "name": a["name"], "currency": (listed.get(a["id"]) or {}).get("currency") or "USD"}, search_fn=g.search)
+            return cc.with_status(raw, "active")
         proofread = ai.proofread if os.environ.get("ANTHROPIC_API_KEY") else None
         ccw.run(store, _mon_deliver(), accounts=accounts, read_fn=read, settings=settings, brand_terms=brand_terms, proofread_fn=proofread,
                 channel=os.environ.get("COPYCHECK_WEEKLY_CHANNEL", "").strip() or ccw.DEFAULT_CHANNEL, link=base.rstrip("/") + ccw.PAGE, force=force)
