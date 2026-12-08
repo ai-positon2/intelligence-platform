@@ -226,7 +226,14 @@ def read_account(account_id, search):
         names.update(_soft(warnings, "The names of the places", lambda chunk=chunk: read_names(search(account_id, GAQL_NAMES % ", ".join("'%s'" % w for w in chunk))), {}))
     locations, missing = apply_names(locations, names)
     if missing:
-        warnings.append("%d of the %d targeted places have no name, so the place checks cover only the ones that do." % (missing, sum(1 for x in locations if x.get("kind") == "location")))
+        total = sum(1 for x in locations if x.get("kind") == "location")
+        unnamed = sorted({x["geoName"] for x in locations if x.get("kind") == "location" and not x.get("name")})
+        if names and len(unnamed) <= 10:                    # Google answered for the rest: these few are places it has no entry for (a retired one), not a failed read
+            warnings.append("%d targeted place%s %s not in Google's list of places (%s), %d of %d targeting rules, so the place checks skip %s." % (
+                len(unnamed), "" if len(unnamed) == 1 else "s", "is" if len(unnamed) == 1 else "are", ", ".join(u.split("/")[-1] for u in unnamed), missing, total,
+                "it" if len(unnamed) == 1 else "them"))
+        else:
+            warnings.append("%d of the %d targeted places have no name, so the place checks cover only the ones that do." % (missing, total))
     schedules = _soft(warnings, "The ad schedules", lambda: read_schedules(search(account_id, GAQL_SCHEDULES)), [])
     devices = _soft(warnings, "The device adjustments", lambda: read_devices(search(account_id, GAQL_DEVICES)), [])
     groups = _soft(warnings, "The ad group names", lambda: read_groups(search(account_id, GAQL_GROUPS)), [])
@@ -305,9 +312,10 @@ def assemble(raw, account, *, settings=None, copy_settings=None, issues=None, no
         cfg = dict(cfg, areas=cfg["areas"] + [p for p in own if p.lower() not in [x.lower() for x in cfg["areas"]]])        # where the Ad Copy Checker was told this account's clients are
         res = math.analyse(a, config=cfg, other_places=other_places(copy_settings, a["id"]), platform=a.get("platform") or "google")
         names_read = any(x.get("name") or x.get("canonical") for x in a.get("locations") or [])
-        accounts.append(dict(res, id=a["id"], name=a["name"], currency=a.get("currency") or "USD", platform=a.get("platform") or "google", namesRead=names_read or not a.get("locations"),
+        has_places = any(x.get("kind") == "location" for x in a.get("locations") or [])             # a radius around an address has no place to name
+        accounts.append(dict(res, id=a["id"], name=a["name"], currency=a.get("currency") or "USD", platform=a.get("platform") or "google", namesRead=names_read or not has_places,
                              saved={"areas": len(cfg["areas"]), "ignore": len(cfg["ignore"]), "acceptPresence": bool(cfg["acceptPresence"])}, plan=plan.build(res)))
-        if a.get("locations") and not names_read:
+        if has_places and not names_read:
             warnings.append("%sThe names of the places could not be read, so no place was compared with a name." % ("%s: " % a["name"] if account.get("members") else ""))
     accounts.sort(key=lambda a: (_RANK[a["status"]], -a["counts"]["high"], -a["counts"]["medium"], -a["counts"]["low"], a["name"].lower()))
     counts = {k: 0 for k in _RANK}
