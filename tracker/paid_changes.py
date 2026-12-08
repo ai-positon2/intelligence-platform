@@ -476,6 +476,12 @@ def lines_for(account, changes, currency="USD", money=None):
     return out
 
 
+def _platforms(found):
+    """The platforms of the accounts in a message, for its heading: Google Ads, Meta or both."""
+    metas = {bool((f["account"] or {}).get("platform") == "meta") for f in found}
+    return "Google Ads and Meta" if metas == {True, False} else ("Meta" if metas == {True} else "Google Ads")
+
+
 def messages(found, link, now):
     """[(text, blocks)] for the accounts with flagged changes ([{account, lines}]): one section per account, its bold name first (the account
     manager's line is added on the way to Slack), split into several messages when there are many."""
@@ -484,8 +490,8 @@ def messages(found, link, now):
     chunks = [found[i:i + SECTIONS_PER_MESSAGE] for i in range(0, len(found), SECTIONS_PER_MESSAGE)] or []
     for n, chunk in enumerate(chunks):
         blocks = [{"type": "header", "text": {"type": "plain_text", "text": "Change History" + (" (%d of %d)" % (n + 1, len(chunks)) if len(chunks) > 1 else "")}},
-                  {"type": "context", "elements": [{"type": "mrkdwn", "text": "Google Ads changes by someone other than the account managers: %d in %d account%s, read %s UTC" % (
-                      total, len(found), "" if len(found) == 1 else "s", now.strftime("%d %b %H:%M"))}]}]
+                  {"type": "context", "elements": [{"type": "mrkdwn", "text": "%s changes by someone other than the account managers: %d in %d account%s, read %s UTC" % (
+                      _platforms(found), total, len(found), "" if len(found) == 1 else "s", now.strftime("%d %b %H:%M"))}]}]
         for f in chunk:
             rows = ["•  %s%s: %s" % (_mk(x["who"]), (" (%s)" % _mk(x["via"])) if x["via"] else "", _mk(x["line"])) for x in f["lines"]]
             label = f["account"]["name"] + (" (Meta)" if f["account"].get("platform") == "meta" else "")
@@ -799,14 +805,20 @@ def _meta_phrase(row):
     return (kind[:1].upper() + kind[1:]) + (' "%s"' % name[:80] if name else "") + shown
 
 
+SYSTEM_ACTORS = ("meta", "facebook", "instagram")            # Meta's own name on what it does itself: delivery, billing, audience syncs
+
+
 def read_meta_changes(rows):
-    """[change] from Meta's activity rows, shaped like Google's (user is the person's name) with the sentence in `phrase`."""
+    """[change] from Meta's activity rows, shaped like Google's (user is the person's name) with the sentence in `phrase`. An activity with no
+    person behind it (Meta's own "Ad delivered", "Account billed", an audience that refreshed itself) is not a change anyone made and is left out."""
     out = []
     for r in rows or []:
         at = _meta_at(r.get("event_time"))
         if not at:
             continue
         name = str(r.get("actor_name") or "").strip()
+        if not name or name.lower() in SYSTEM_ACTORS:
+            continue
         out.append({"id": "meta:%s:%s:%s:%s" % (r.get("object_id") or "", r.get("event_type") or "", r.get("event_time") or "", r.get("actor_id") or ""), "at": at,
                     "user": name, "client": "META" if name else "", "type": str(r.get("object_type") or ""), "op": "UPDATE", "fields": [], "campaign": "",
                     "adGroup": "", "old": {}, "new": {}, "phrase": _meta_phrase(r), "meta": True})
