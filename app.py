@@ -7080,6 +7080,10 @@ class _MasterAds:
             return paid_reddit.post_report(path, body)
         return paid_reddit.get(path, params, paged=paged)
 
+    def callrail(self, path, params, paged):
+        from tracker import paid_calls
+        return paid_calls.get_all(path, params) if paged else paid_calls._get(path, params)
+
 
 class _MasterNotes:
     """What the team asked the agent to remember (tracker/master_store.py), as the tools use it."""

@@ -141,6 +141,22 @@ def _get(path, params=None, *, http=None):
     raise AdsError("CallRail did not answer.")
 
 
+def get_all(path, params=None, *, max_pages=10, http=None):
+    """A list endpoint put together: every page up to `max_pages` (the Master Agent's reads), the list under the key CallRail uses (calls, companies ...)."""
+    params = dict(params or {})
+    params.setdefault("per_page", 250)
+    first = _get(path, dict(params, page=1), http=http)
+    key_ = next((k for k, v in first.items() if isinstance(v, list)), None) if isinstance(first, dict) else None
+    if key_ is None:
+        return first
+    rows, pages = list(first[key_]), min(int(first.get("total_pages") or 1), max_pages)
+    for p in range(2, pages + 1):
+        rows.extend(_get(path, dict(params, page=p), http=http).get(key_) or [])
+    out = {k: v for k, v in first.items() if k != key_ and k not in ("page", "per_page")}
+    out[key_] = rows
+    return out
+
+
 # ── Accounts and locations ──────────────────────────────────────────────────
 
 def parse_accounts(j):
