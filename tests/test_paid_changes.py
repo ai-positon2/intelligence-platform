@@ -468,6 +468,17 @@ def test_meta_changes_are_read_by_name_flagged_unless_the_person_owns_an_allowed
     assert pc.run(s, accounts=meta, deliver=d, search_fn=_search({}), link="https://p.example/x", trigger="schedule", now=NOW)["read"] == 0    # without a Meta reader, Meta is skipped
 
 
+def test_meta_activity_nobody_made_is_not_a_change_and_the_heading_names_the_platform():
+    def row(who, kind):
+        return {"event_time": "2026-11-06T09:00:00+0000", "event_type": kind, "translated_event_type": kind, "actor_id": "1", "actor_name": who,
+                "object_id": "9", "object_name": "X", "object_type": "AD", "extra_data": ""}
+    got = pc.read_meta_changes([row("Meta", "ad_delivered"), row("", "custom_audience_update"), row("facebook", "account_billed"), row("Zed Agency", "update_ad_set_budget")])
+    assert [c["user"] for c in got] == ["Zed Agency"]
+    line = [{"who": "Zed", "via": "", "line": "Changed it.", "count": 1}]
+    head = lambda *platforms: pc.messages([{"account": {"name": "A%d" % i, "platform": p}, "lines": line} for i, p in enumerate(platforms)], "l", NOW)[0][1][1]["elements"][0]["text"]
+    assert head("meta").startswith("Meta changes by") and head("google").startswith("Google Ads changes by") and head("meta", "google").startswith("Google Ads and Meta changes by")
+
+
 def test_a_run_is_due_once_the_interval_has_passed_and_the_github_back_up_skips_one_made_lately(monkeypatch):
     from monitor_fakes import MemStore
     s = Store()
