@@ -250,6 +250,19 @@ def test_names_that_could_not_be_read_are_said_and_the_report_is_not_called_clea
                                "The names of the places could not be read, so no place was compared with a name."]
 
 
+def test_one_place_google_has_no_entry_for_is_named_not_reported_as_unreadable_names(cache):
+    s = searcher(locs={ACCT["id"]: [loc_row("5", QUINCY), loc_row("6", DOVER), loc_row("7", DOVER, negative=True)]}, names=[name_row(QUINCY)])
+    rep = report(s)
+    assert rep["warnings"] == ["1 targeted place is not in Google's list of places (1020000), 2 of 3 targeting rules, so the place checks skip it."]
+    assert rep["accounts"][0]["namesRead"] is True
+
+
+def test_an_account_targeted_only_by_radius_has_no_place_names_to_warn_about(cache):
+    s = searcher(locs={ACCT["id"]: [prox_row("5", 30, "MILES", ""), prox_row("6", 30, "MILES", "")]}, names=[])
+    rep = report(s)
+    assert rep["warnings"] == [] and rep["accounts"][0]["namesRead"] is True
+
+
 def test_an_mcc_report_puts_the_accounts_to_fix_first(cache):
     group = {"id": "mcc-9923720096-USD", "name": "Group", "currency": "USD", "accountIds": [ACCT["id"], ACCT2["id"]]}
     s = searcher(camps={ACCT["id"]: [campaign()], ACCT2["id"]: [campaign(pos="PRESENCE_OR_INTEREST")]}, locs={ACCT["id"]: [loc_row("5", QUINCY)], ACCT2["id"]: [loc_row("5", QUINCY)]})
