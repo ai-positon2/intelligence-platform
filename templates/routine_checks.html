@@ -23,6 +23,8 @@
   .rc-sec{margin:18px 0}.rc-sec h3{margin:0 0 4px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
   .rc-rule{font-size:12px;color:var(--pm-muted);margin:0 0 8px}
   .rc-note{font-size:12px;color:var(--pm-muted);margin:6px 0}
+  .rc-run{padding:5px 12px;font-size:12px}
+  .rc-res td{background:rgba(56,189,248,.05)}
   .rc-ok{font-size:13px;color:#4ade80;margin:6px 0}
   .rc-tick{display:flex;gap:10px;align-items:flex-start}
   .rc-box{flex:none;width:26px;height:26px;border-radius:7px;border:2px solid;display:inline-flex;align-items:center;justify-content:center;font-weight:700;cursor:pointer;background:transparent;font:inherit;line-height:1;padding:0}
@@ -41,6 +43,16 @@
         Run the <b>sweep</b> for any Google Ads account to get the standard distribution and return reports in one click: <b>country, state, campaign type,
         campaign, Performance Max placements and search terms</b>, each with its flags.</p>
     </div>
+  </section>
+
+  <section class="pm-panel rc-top">
+    <div class="rc-bar">
+      <div id="acctPick" style="min-width:300px"></div>
+      <label>Period for the reports<select id="sRange"><option value="7">Last 7 days</option><option value="14">Last 14 days</option><option value="30" selected>Last 30 days</option><option value="90">Last 90 days</option></select></label>
+      <label>Home country (optional)<input id="sHome" placeholder="United States" list="homes" autocomplete="off"></label>
+      <datalist id="homes"><option value="United States"><option value="Canada"><option value="United Kingdom"><option value="Australia"><option value="India"></datalist>
+    </div>
+    <p class="rc-note" id="acctNote">Pick an account to see which checks have been run for it and to run them here. With no account chosen the list is the team checklist.</p>
   </section>
 
   <div class="rc-tabs" role="tablist">
@@ -69,14 +81,10 @@
   <section id="sweepPane" hidden>
     <section class="pm-panel">
       <div class="rc-bar">
-        <div id="acctPick" style="min-width:300px"></div>
-        <label>Period<select id="sRange"><option value="7">Last 7 days</option><option value="14">Last 14 days</option><option value="30" selected>Last 30 days</option><option value="90">Last 90 days</option></select></label>
-        <label>Home country (optional)<input id="sHome" placeholder="United States" list="homes" autocomplete="off"></label>
-        <datalist id="homes"><option value="United States"><option value="Canada"><option value="United Kingdom"><option value="Australia"><option value="India"></datalist>
         <button class="pm-btn" id="runBtn" type="button">Run sweep</button>
         <button class="pm-btn-ghost" id="refreshBtn" type="button" hidden>Refresh</button>
       </div>
-      <p class="rc-note">One Google Ads account at a time. With a home country the country report says when spend outside it is 20% or more, or when another country spends more than home.</p>
+      <p class="rc-note">Runs the six reports (country, state, campaign type, campaign, Performance Max placements, search terms) for the account chosen above. With a home country the country report says when spend outside it is 20% or more, or when another country spends more than home.</p>
     </section>
     <div id="skel" hidden><div class="pd-skel"></div><div class="pd-skel"></div></div>
     <div id="sweepOut"></div>

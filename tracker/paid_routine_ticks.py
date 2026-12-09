@@ -2,12 +2,13 @@
 
 Each check in the catalog (tracker/paid_routine_catalog.py) has one tick: the time it was last run and by whom. A check counts as run (green) when
 its last run falls inside the current period of its cadence (today for daily, this week from Monday for weekly, this month for monthly) and as not
-run (red) otherwise. People tick a check by hand when they have done it; running a sweep ticks the checks it covers by itself. Days and weeks are
-UTC. One shared list for the team, kept in pm_mon_state under KEY.
+run (red) otherwise. People tick a check by hand when they have done it; running a check or a sweep ticks what it read by itself. Days and weeks are
+UTC. One shared team list (no account) and one list per Google Ads account, kept in pm_mon_state under KEY and KEY:<account id>.
 """
 from __future__ import annotations
 
 import datetime as dt
+import re
 
 from . import paid_routine_catalog as cat
 
@@ -38,8 +39,18 @@ def _store(store):
     return paid_monitor_store
 
 
-def load(store=None):
-    got = _store(store).state_get(KEY, {}) or {}
+def key_for(account=""):
+    """The shared team list when no account is given, else that Google Ads account's own list."""
+    account = str(account or "")
+    if not account:
+        return KEY
+    if not re.fullmatch(r"\d{10}", account):
+        raise ValueError("That is not a Google Ads customer id.")
+    return KEY + ":" + account
+
+
+def load(store=None, account=""):
+    got = _store(store).state_get(key_for(account), {}) or {}
     return got if isinstance(got, dict) else {}
 
 
@@ -51,36 +62,36 @@ def status_of(check, tick, now):
             "source": (tick or {}).get("source") or "", "since": since.isoformat()}
 
 
-def statuses(store=None, now=None):
+def statuses(store=None, now=None, account=""):
     now = now or dt.datetime.now(dt.timezone.utc)
-    ticks = load(store)
+    ticks = load(store, account)
     return {c["id"]: status_of(c, ticks.get(c["id"]), now) for c in cat.CATALOG}
 
 
-def set_tick(check_id, ran, by, store=None, now=None, source="manual"):
+def set_tick(check_id, ran, by, store=None, now=None, source="manual", account=""):
     """Tick (stamp now) or untick a check. Returns its status. An unknown check raises KeyError."""
     check = cat.by_id()[check_id]
     now = now or dt.datetime.now(dt.timezone.utc)
     s = _store(store)
-    ticks = load(s)
+    ticks = load(s, account)
     if ran:
         ticks[check_id] = {"at": now.isoformat(timespec="seconds"), "by": str(by or "")[:120], "source": source}
     else:
         ticks.pop(check_id, None)
-    s.state_set(KEY, ticks)
+    s.state_set(key_for(account), ticks)
     return status_of(check, ticks.get(check_id), now)
 
 
-def tick_many(check_ids, by, store=None, now=None, source="sweep"):
+def tick_many(check_ids, by, store=None, now=None, source="sweep", account=""):
     """Stamp several checks run now in one write (a sweep covers six). Unknown ids are skipped."""
     now = now or dt.datetime.now(dt.timezone.utc)
     s = _store(store)
-    ticks = load(s)
+    ticks = load(s, account)
     ok = [i for i in check_ids if i in cat.by_id()]
     for i in ok:
         ticks[i] = {"at": now.isoformat(timespec="seconds"), "by": str(by or "")[:120], "source": source}
     if ok:
-        s.state_set(KEY, ticks)
+        s.state_set(key_for(account), ticks)
     return ok
 
 

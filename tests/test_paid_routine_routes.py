@@ -106,5 +106,5 @@ def test_a_sweep_ticks_the_checks_it_read(monkeypatch):
         "sections": [{"key": "country", "checkId": "country"}, {"key": "terms", "checkId": "sqr", "error": "boom"}]})
     c = client_as(STAFF)
     assert c.get(API + "/routine/sweep?account=1234567890").status_code == 200
-    ran = c.get(API + "/routine/catalog").get_json()["ran"]
+    ran = c.get(API + "/routine/catalog?account=1234567890").get_json()["ran"]
     assert ran["country"]["ran"] is True and ran["country"]["source"] == "sweep" and ran["sqr"]["ran"] is False
