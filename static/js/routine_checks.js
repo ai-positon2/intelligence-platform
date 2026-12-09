@@ -52,7 +52,10 @@ function loadCat(first){
   }).catch(function(){setMsg("The server could not be reached. Try again.");});
 }
 function runHtml(c){
-  if(C.runnable.indexOf(c.id)<0) return '<span class="rc-note" title="This check is run in its own agent for now">Not here yet</span>';
+  if(C.runnable.indexOf(c.id)<0){
+    if(c.page&&/^\/p2\/paid-marketing\//.test(c.page)) return '<a class="pm-btn rc-open" href="'+esc(c.page)+'" target="_blank" rel="noopener" title="This check is run in its own agent">Open agent ↗</a>';
+    return '<span class="rc-note" title="This check is done by hand">Manual</span>';
+  }
   var busy=C.busy[c.id], off=!S.account||busy;
   return '<button type="button" class="pm-btn rc-run" data-run="'+esc(c.id)+'"'+(off?" disabled":"")+(S.account?"":' title="Pick an account at the top first"')+'>'+(busy?"Running…":C.results[c.id]?"Run again":"Run")+'</button>';
 }
