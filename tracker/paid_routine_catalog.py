@@ -7,11 +7,11 @@ raises a flag, and where it is run today. It is data, not code, so the page, the
     sweep   a canned report on the Routine Checks page ("Run a sweep"), one click for one account
     agent   its own agent page (`page`), run on demand
     manual  a checklist item done by the account manager in the platform, nothing in this app reads it yet
-The cadences are the proposed standard; nothing here schedules a run by itself.
+The cadences are the proposed standard (daily, weekly or monthly); nothing here schedules a run by itself. Who ran each check, and when, is tracker/paid_routine_ticks.py.
 """
 from __future__ import annotations
 
-CADENCES = [("daily", "Daily"), ("weekly", "Weekly"), ("monthly", "Monthly"), ("quarterly", "Quarterly")]
+CADENCES = [("daily", "Daily"), ("weekly", "Weekly"), ("monthly", "Monthly")]
 WHERE = {"sweep": "Routine Checks sweep", "agent": "Its own agent", "manual": "Manual checklist"}
 AREAS = ["Spend and pacing", "Where the money goes", "Search queries", "Tracking and conversions", "Ads and creative", "Brand", "Account hygiene"]
 PLATFORMS = ["google", "meta", "both"]
@@ -88,7 +88,7 @@ CATALOG = [
     _c("experiments", "Account hygiene", "Tests and experiments", "Running experiments and ad tests, and the ones that need a decision.",
        "Experiment", "monthly", "agent", "A test past its end date or with a verdict.", "both", P + "experiment-tracker"),
     _c("audit", "Account hygiene", "Full account audit", "The complete structure, settings and tracking audit.",
-       "Account", "quarterly", "agent", "Any failed check.", "both", P + "account-audit"),
+       "Account", "monthly", "agent", "Any failed check.", "both", P + "account-audit"),
     _c("domains", "Account hygiene", "Unknown domains and broken links", "Ads that send people to a domain nobody approved, and links that break.",
        "Ad", "weekly", "agent", "An unapproved domain, or a broken link.", "both", P + "unknown-domains"),
 ]

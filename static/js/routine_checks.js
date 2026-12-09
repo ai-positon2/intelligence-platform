@@ -17,8 +17,7 @@ function money(v,cur){return v==null?"–":(cur==="USD"?"$":cur+" ")+Number(v).t
 function getJson(url){return fetch(url,{credentials:"same-origin"}).then(function(r){return r.json().catch(function(){return {};}).then(function(j){return {ok:r.ok,status:r.status,j:j};});});}
 function setMsg(t,kind){$("#msg").innerHTML=t?'<div class="'+(kind||"pm-err")+'">'+esc(t)+'</div>':"";}
 
-var C = {data:null, checks:[]};
-var WHERE_LABEL = {sweep:"Routine Checks sweep", agent:"Its own agent", manual:"Manual checklist"};
+var C = {data:null, checks:[], ran:{}};
 var PLAT = {google:"Google Ads", meta:"Meta Ads", both:"Google and Meta"};
 
 /* ── Tabs ── */
@@ -36,42 +35,62 @@ $("#tabSweep").onclick=function(){tab("sweep");};
 function fill(sel,opts,all){$(sel).innerHTML='<option value="">'+all+'</option>'+opts.map(function(o){return '<option value="'+esc(o[0])+'">'+esc(o[1])+'</option>';}).join("");}
 function catQuery(){
   var q=new URLSearchParams();
-  [["cadence","#fCad"],["area","#fArea"],["where","#fWhere"],["platform","#fPlat"],["q","#fQ"]].forEach(function(p){var v=$(p[1]).value.trim();if(v)q.set(p[0],v);});
+  [["cadence","#fCad"],["area","#fArea"],["platform","#fPlat"],["q","#fQ"]].forEach(function(p){var v=$(p[1]).value.trim();if(v)q.set(p[0],v);});
   return q.toString();
 }
 function loadCat(first){
   getJson(API+"/catalog?"+catQuery()).then(function(r){
     if(!r.ok){setMsg((r.j&&r.j.error)||"The list could not be read.");return;}
-    C.data=r.j; C.checks=r.j.checks;
+    C.data=r.j; C.checks=r.j.checks; C.ran=r.j.ran||{};
+    if(r.j.ranError) setMsg(r.j.ranError,"pm-note");
     if(first){
       fill("#fCad",r.j.cadences.map(function(c){return [c.key,c.label];}),"Any");
       fill("#fArea",r.j.areas.map(function(a){return [a,a];}),"Any");
-      fill("#fWhere",r.j.where.map(function(c){return [c.key,c.label];}),"Any");
     }
     paintCat();
   }).catch(function(){setMsg("The server could not be reached. Try again.");});
 }
+var PERIOD = {daily:"today", weekly:"this week", monthly:"this month"};
+function when(iso){
+  var d=new Date(iso); if(isNaN(d.getTime())) return "";
+  return d.toLocaleString("en-US",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
+}
+function tickHtml(c){
+  var t=C.ran[c.id]||{ran:false,at:null}, who=t.by?" by "+esc(t.by.split("@")[0]):"";
+  var note=t.ran?'<b>Ran '+esc(when(t.at))+'</b>'+who+(t.source==="sweep"?" (sweep)":""):
+    'Not run '+PERIOD[c.cadence]+(t.at?'<br>Last run '+esc(when(t.at))+who:"");
+  return '<div class="rc-tick"><button type="button" class="rc-box '+(t.ran?"yes":"no")+'" data-tick="'+esc(c.id)+'" data-ran="'+(t.ran?1:0)+'" aria-pressed="'+(t.ran?"true":"false")+
+    '" aria-label="'+esc(c.name)+': '+(t.ran?"run, click to clear":"not run, click to mark as run")+'">'+(t.ran?"✓":"✗")+'</button><span class="rc-when">'+note+'</span></div>';
+}
+$("#catList").addEventListener("click",function(e){
+  var b=e.target.closest("[data-tick]"); if(!b||b.disabled) return;
+  var id=b.getAttribute("data-tick"), mark=b.getAttribute("data-ran")!=="1";
+  b.disabled=true;
+  fetch(API+"/tick",{method:"POST",headers:{"Content-Type":"application/json"},credentials:"same-origin",body:JSON.stringify({id:id,ran:mark})}).then(function(r){
+    return r.json().catch(function(){return {};}).then(function(j){return {ok:r.ok,j:j};});
+  }).then(function(r){
+    if(!r.ok){b.disabled=false; setMsg((r.j&&r.j.error)||"The tick could not be saved.");return;}
+    setMsg(""); loadCat(false);
+  }).catch(function(){b.disabled=false; setMsg("The server could not be reached. Try again.");});
+});
 function paintCat(){
-  var s=C.data.summary;
-  var tiles=[["Checks",s.total,"published"]].concat(C.data.cadences.map(function(c){return [c.label,s.cadence[c.key],"checks"];}))
-    .concat([["Run in the sweep",s.where.sweep,"one click here"]]);
+  var s=C.data.summary, rs=C.data.ranSummary||{};
+  var tiles=[["Checks",s.total,"published"]].concat(C.data.cadences.map(function(c){
+    var r=rs[c.key]; return [c.label,r?r.ran+" of "+r.total+" run":s.cadence[c.key],r?(r.ran===r.total?"all done this period":"to run this period"):"checks"];}));
   $("#catKpis").innerHTML=tiles.map(function(t){return '<div class="pd-kpi"><div class="k">'+esc(t[0])+'</div><div class="v">'+esc(t[1])+'</div><div class="s">'+esc(t[2])+'</div></div>';}).join("");
   var h="";
   C.data.cadences.forEach(function(cd){
     var rows=C.checks.filter(function(c){return c.cadence===cd.key;});
     if(!rows.length) return;
     h+='<h3 class="rc-grp"><span class="rc-pill '+cd.key+'">'+esc(cd.label)+'</span><span>'+rows.length+' check'+(rows.length===1?"":"s")+'</span></h3><div class="rc-tbl"><table><thead><tr>'+
-      '<th>Check</th><th>What it looks at</th><th>Cut by</th><th>Flag when</th><th>Platform</th><th>How it runs</th></tr></thead><tbody>'+
+      '<th>Check</th><th>What it looks at</th><th>Cut by</th><th>Flag when</th><th>Platform</th><th>Run</th></tr></thead><tbody>'+
       rows.map(function(c){
-        var how=esc(WHERE_LABEL[c.where]||c.where);
-        if(c.where==="sweep") how='<a href="?tab=sweep">'+how+'</a>';
-        else if(c.page) how='<a href="'+esc(c.page)+'">'+how+'</a>';
-        return '<tr><td><b>'+esc(c.name)+'</b><br><span class="rc-note">'+esc(c.area)+'</span></td><td>'+esc(c.what)+'</td><td>'+esc(c.cut)+'</td><td>'+esc(c.rule)+'</td><td>'+esc(PLAT[c.platform]||c.platform)+'</td><td>'+how+'</td></tr>';
+        return '<tr><td><b>'+esc(c.name)+'</b><br><span class="rc-note">'+esc(c.area)+'</span></td><td>'+esc(c.what)+'</td><td>'+esc(c.cut)+'</td><td>'+esc(c.rule)+'</td><td>'+esc(PLAT[c.platform]||c.platform)+'</td><td>'+tickHtml(c)+'</td></tr>';
       }).join("")+'</tbody></table></div>';
   });
   $("#catList").innerHTML=h||'<p class="rc-note">No check matches these filters.</p>';
 }
-["#fCad","#fArea","#fWhere","#fPlat"].forEach(function(s){$(s).onchange=function(){loadCat(false);};});
+["#fCad","#fArea","#fPlat"].forEach(function(s){$(s).onchange=function(){loadCat(false);};});
 var qt=null; $("#fQ").oninput=function(){clearTimeout(qt);qt=setTimeout(function(){loadCat(false);},250);};
 function csvCell(v){v=String(v==null?"":v);return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v;}
 function download(name,rows){
@@ -79,8 +98,8 @@ function download(name,rows){
   var a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=name; document.body.appendChild(a); a.click(); a.remove();
 }
 $("#csvBtn").onclick=function(){
-  download("routine-checks.csv",[["Cadence","Area","Check","What it looks at","Cut by","Flag when","Platform","How it runs"]].concat(C.checks.map(function(c){
-    return [c.cadence,c.area,c.name,c.what,c.cut,c.rule,PLAT[c.platform],WHERE_LABEL[c.where]];})));
+  download("routine-checks.csv",[["Cadence","Area","Check","What it looks at","Cut by","Flag when","Platform","Ran this period","Last run","By"]].concat(C.checks.map(function(c){
+    var t=C.ran[c.id]||{}; return [c.cadence,c.area,c.name,c.what,c.cut,c.rule,PLAT[c.platform],t.ran?"yes":"no",t.at||"",t.by||""];})));
 };
 
 /* ── Sweep ── */
@@ -111,7 +130,7 @@ function run(refresh){
       if(r.j&&r.j.kind==="cooldown"){setMsg(r.j.error,"pm-note");return;}
       setMsg((r.j&&r.j.error)||("The sweep could not be run (HTTP "+r.status+")."));return;
     }
-    S.out=r.j; $("#refreshBtn").hidden=false; paintSweep();
+    S.out=r.j; $("#refreshBtn").hidden=false; paintSweep(); loadCat(false);
   }).catch(function(){if(seq!==S.seq)return; $("#skel").hidden=true; $("#runBtn").disabled=false; setMsg("The server could not be reached. Try again.");});
 }
 $("#runBtn").onclick=function(){run(false);};
