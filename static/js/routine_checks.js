@@ -17,7 +17,7 @@ function money(v,cur){return v==null?"–":(cur==="USD"?"$":cur+" ")+Number(v).t
 function getJson(url){return fetch(url,{credentials:"same-origin"}).then(function(r){return r.json().catch(function(){return {};}).then(function(j){return {ok:r.ok,status:r.status,j:j};});});}
 function setMsg(t,kind){$("#msg").innerHTML=t?'<div class="'+(kind||"pm-err")+'">'+esc(t)+'</div>':"";}
 
-var C = {data:null, checks:[], ran:{}};
+var C = {data:null, checks:[], ran:{}, runnable:[], results:{}, busy:{}};
 var PLAT = {google:"Google Ads", meta:"Meta Ads", both:"Google and Meta"};
 
 /* ── Tabs ── */
@@ -36,12 +36,13 @@ function fill(sel,opts,all){$(sel).innerHTML='<option value="">'+all+'</option>'
 function catQuery(){
   var q=new URLSearchParams();
   [["cadence","#fCad"],["area","#fArea"],["platform","#fPlat"],["q","#fQ"]].forEach(function(p){var v=$(p[1]).value.trim();if(v)q.set(p[0],v);});
+  if(S.account) q.set("account",S.account);
   return q.toString();
 }
 function loadCat(first){
   getJson(API+"/catalog?"+catQuery()).then(function(r){
     if(!r.ok){setMsg((r.j&&r.j.error)||"The list could not be read.");return;}
-    C.data=r.j; C.checks=r.j.checks; C.ran=r.j.ran||{};
+    C.data=r.j; C.checks=r.j.checks; C.ran=r.j.ran||{}; C.runnable=r.j.runnable||[];
     if(r.j.ranError) setMsg(r.j.ranError,"pm-note");
     if(first){
       fill("#fCad",r.j.cadences.map(function(c){return [c.key,c.label];}),"Any");
@@ -50,6 +51,44 @@ function loadCat(first){
     paintCat();
   }).catch(function(){setMsg("The server could not be reached. Try again.");});
 }
+function runHtml(c){
+  if(C.runnable.indexOf(c.id)<0) return '<span class="rc-note" title="This check is run in its own agent for now">Not here yet</span>';
+  var busy=C.busy[c.id], off=!S.account||busy;
+  return '<button type="button" class="pm-btn rc-run" data-run="'+esc(c.id)+'"'+(off?" disabled":"")+(S.account?"":' title="Pick an account at the top first"')+'>'+(busy?"Running…":C.results[c.id]?"Run again":"Run")+'</button>';
+}
+function resultHtml(c){
+  var r=C.results[c.id]; if(!r||r.account.id!==S.account) return "";
+  var cur=r.account.currency, h='<tr class="rc-res"><td colspan="8"><p class="pd-fresh"><span class="live"></span><b>'+esc(c.name)+'</b> for <b>'+esc(r.account.name)+'</b> · ran '+esc(when(r.ranAt))+
+    (r.range?' · '+esc(r.range.from)+' to '+esc(r.range.to):"")+'</p>';
+  (r.warnings||[]).forEach(function(w){h+='<div class="rc-f medium">'+esc(w)+'</div>';});
+  if(r.kind==="section"){
+    var sec=r.section, flagged=sec.findings.some(function(f){return f.level==="high"||f.level==="medium";});
+    h+=sec.findings.map(function(f){return '<div class="rc-f '+esc(f.level)+'">'+esc(f.text)+'</div>';}).join("");
+    if(!flagged) h+='<p class="rc-ok">Nothing to flag on this cut.</p>';
+    var cols=COLS[sec.key]||[];
+    if(sec.rows.length) h+='<div class="rc-tbl"><table><thead><tr>'+cols.map(function(k,i){return '<th'+(i&&k[2]?' class="r"':"")+'>'+esc(k[1])+'</th>';}).join("")+'</tr></thead><tbody>'+
+      sec.rows.slice(0,25).map(function(row){return '<tr>'+cols.map(function(k){return cell(row,k,cur);}).join("")+'</tr>';}).join("")+'</tbody></table></div>'+
+      (sec.rows.length>25?'<p class="rc-note">Showing the top 25 of '+sec.rows.length+'. Run the sweep tab for 50.</p>':"");
+    if(sec.note) h+='<p class="rc-note">'+esc(sec.note)+'</p>';
+  }else{
+    if(!r.findings.length) h+='<p class="rc-ok">Nothing to flag: this agent raised no findings for the account.</p>';
+    h+=r.findings.map(function(f){return '<div class="rc-f '+esc(f.level)+'"><b>'+esc(f.title)+'</b>'+(f.text?'<br>'+esc(f.text):"")+(f.next?'<br><span class="rc-note">Next: '+esc(f.next)+'</span>':"")+'</div>';}).join("");
+    if(r.total>r.findings.length) h+='<p class="rc-note">Showing '+r.findings.length+' of '+r.total+' findings.</p>';
+  }
+  return h+'</td></tr>';
+}
+$("#catList").addEventListener("click",function(e){
+  var b=e.target.closest("[data-run]"); if(!b||b.disabled||!S.account) return;
+  var id=b.getAttribute("data-run"), q=new URLSearchParams({check:id,account:S.account}), days=parseInt($("#sRange").value,10), end=new Date(); end.setDate(end.getDate()-1);
+  var start=new Date(end); start.setDate(start.getDate()-days+1); q.set("start",dayStr(start)); q.set("end",dayStr(end));
+  var home=$("#sHome").value.trim(); if(home) q.set("home",home);
+  C.busy[id]=true; setMsg(""); paintCat();
+  getJson(API+"/run?"+q.toString()).then(function(r){
+    delete C.busy[id];
+    if(!r.ok){paintCat(); setMsg((r.j&&r.j.error)||("The check could not be run (HTTP "+r.status+")."));return;}
+    C.results[id]=r.j; loadCat(false);
+  }).catch(function(){delete C.busy[id]; paintCat(); setMsg("The server could not be reached. Try again.");});
+});
 var PERIOD = {daily:"today", weekly:"this week", monthly:"this month"};
 function when(iso){
   var d=new Date(iso); if(isNaN(d.getTime())) return "";
@@ -66,7 +105,7 @@ $("#catList").addEventListener("click",function(e){
   var b=e.target.closest("[data-tick]"); if(!b||b.disabled) return;
   var id=b.getAttribute("data-tick"), mark=b.getAttribute("data-ran")!=="1";
   b.disabled=true;
-  fetch(API+"/tick",{method:"POST",headers:{"Content-Type":"application/json"},credentials:"same-origin",body:JSON.stringify({id:id,ran:mark})}).then(function(r){
+  fetch(API+"/tick",{method:"POST",headers:{"Content-Type":"application/json"},credentials:"same-origin",body:JSON.stringify({id:id,ran:mark,account:S.account})}).then(function(r){
     return r.json().catch(function(){return {};}).then(function(j){return {ok:r.ok,j:j};});
   }).then(function(r){
     if(!r.ok){b.disabled=false; setMsg((r.j&&r.j.error)||"The tick could not be saved.");return;}
@@ -83,9 +122,9 @@ function paintCat(){
     var rows=C.checks.filter(function(c){return c.cadence===cd.key;});
     if(!rows.length) return;
     h+='<h3 class="rc-grp"><span class="rc-pill '+cd.key+'">'+esc(cd.label)+'</span><span>'+rows.length+' check'+(rows.length===1?"":"s")+'</span></h3><div class="rc-tbl"><table><thead><tr>'+
-      '<th>Check</th><th>What it looks at</th><th>Cut by</th><th>Flag when</th><th>Platform</th><th>Run</th></tr></thead><tbody>'+
+      '<th>Check</th><th>What it looks at</th><th>Cut by</th><th>Flag when</th><th>Platform</th><th>Ran</th><th>Run</th></tr></thead><tbody>'+
       rows.map(function(c){
-        return '<tr><td><b>'+esc(c.name)+'</b><br><span class="rc-note">'+esc(c.area)+'</span></td><td>'+esc(c.what)+'</td><td>'+esc(c.cut)+'</td><td>'+esc(c.rule)+'</td><td>'+esc(PLAT[c.platform]||c.platform)+'</td><td>'+tickHtml(c)+'</td></tr>';
+        return '<tr><td><b>'+esc(c.name)+'</b><br><span class="rc-note">'+esc(c.area)+'</span></td><td>'+esc(c.what)+'</td><td>'+esc(c.cut)+'</td><td>'+esc(c.rule)+'</td><td>'+esc(PLAT[c.platform]||c.platform)+'</td><td>'+tickHtml(c)+'</td><td>'+runHtml(c)+'</td></tr>'+resultHtml(c);
       }).join("")+'</tbody></table></div>';
   });
   $("#catList").innerHTML=h||'<p class="rc-note">No check matches these filters.</p>';
@@ -104,9 +143,12 @@ $("#csvBtn").onclick=function(){
 
 /* ── Sweep ── */
 var S = {account:"", seq:0, out:null};
-var picker = window.PMPicker($("#acctPick"),{label:"Google Ads account",search:true,onChange:function(v){S.account=v;}});
+var picker = window.PMPicker($("#acctPick"),{label:"Account",search:true,onChange:function(v){
+  S.account=v; C.results={}; loadCat(false);
+  $("#acctNote").textContent=v?"Showing which checks have been run for this account, and Run works on it.":"Pick an account to see which checks have been run for it and to run them here. With no account chosen the list is the team checklist.";
+}});
 function setAccounts(list){
-  var items=[{value:"",label:"Choose an account",sub:list.length+" accounts",avatar:"?",hue:200}].concat(list.map(function(a){
+  var items=[{value:"",label:"No account (team checklist)",sub:list.length+" accounts",avatar:"?",hue:200}].concat(list.map(function(a){
     return {value:a.id,label:a.name,avatar:inits(a.name),hue:hueOf(a.name),sub:dashed(a.id)};}));
   picker.set(items,S.account);
 }
@@ -174,13 +216,14 @@ function paintSweep(){
 }
 
 /* ── Start ── */
-loadCat(true);
 var want=new URLSearchParams(location.search);
-S.account=want.get("account")||"";
+S.account=/^\d{10}$/.test(want.get("account")||"")?want.get("account"):"";
+loadCat(true);
 if(want.get("tab")==="sweep") tab("sweep");
 picker.set([{value:"",label:"Loading accounts…",sub:"",avatar:"…",hue:200}],"",true);
 getJson("/p2/paid-marketing/api/segments/accounts").then(function(r){
   if(!r.ok){picker.set([{value:"",label:"Accounts unavailable",sub:"",avatar:"!",hue:0}],"",true);return;}
   setAccounts(r.j.accounts||[]);
+  if(S.account&&!(r.j.accounts||[]).some(function(a){return a.id===S.account;})){S.account=""; loadCat(false);}
 }).catch(function(){});
 })();
