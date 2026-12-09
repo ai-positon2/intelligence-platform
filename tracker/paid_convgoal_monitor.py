@@ -15,7 +15,7 @@ that breaks on a Wednesday is caught on the next day's run instead of the next M
 One issue per goal (fingerprint convgoal:<account>:<goal id>), so a goal that was "dropped" and then "stopped" is the same issue getting worse, and one that recovers is resolved. An account
 that cannot be read is listed as unreadable so nothing open is resolved by a read that could not see. Conversions are Google's `all_conversions` (every goal, primary or not, counts there: the
 `conversions` column leaves out the goals not used for bidding, which would read as stopped all the time). The alerts go to the Slack channel in CHANNEL (tracker/paid_monitors.py gives the
-agent its own channel; tracker/paid_alerthub.py routes by it). Meta is not read: it has pixels, not goals. Nothing is changed in an ad account.
+agent its own channel; tracker/paid_alerthub.py routes by it). Two accounts have their own rule instead of the goal check, on their total conversions (tracker/paid_convgoal_rules.py): Tealium (the last 7 days against the average of the 2 weeks before, 30% either way, and the same for each campaign) and Soteri Skin (yesterday against the average of the 3 days before, 40% either way). Meta is not read: it has pixels, not goals. Nothing is changed in an ad account.
 """
 from __future__ import annotations
 
@@ -25,6 +25,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from . import paid_gads_segments as gads
 from . import paid_monitor as mon
+from . import paid_convgoal_rules as rules
 from . import paid_track as t
 
 AGENT = "convgoal"
@@ -184,8 +185,11 @@ def make_spec(*, today=None, search_fn=None, list_fn=None, mon_store=None, meta_
             if quota["hit"]:
                 return a, None, "The Google Ads daily read budget was used up earlier in this run."
             try:
-                read = read_account(a["id"], search_fn or gads.search, now_fn())
                 acct = {"id": a["id"], "name": a["name"], "platform": "google", "currency": (listed.get(a["id"]) or {}).get("currency") or "USD"}
+                rule = rules.rule_for(a["name"])
+                if rule:                                                             # Tealium and Soteri Skin: their own rule on total conversions (tracker/paid_convgoal_rules.py)
+                    return a, rules.judge_account(rules.read_account(a["id"], search_fn or gads.search, now_fn(), rule), acct, rule), None
+                read = read_account(a["id"], search_fn or gads.search, now_fn())
                 return a, judge_account(read, acct), None
             except gads.GadsError as e:
                 if getattr(e, "kind", "") == "quota":
