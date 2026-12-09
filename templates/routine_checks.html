@@ -3,6 +3,7 @@
 {% block head %}
 <style>
   .rc select option{background:#fff;color:#000}
+  .rc-top{z-index:30}
   .rc-tabs{display:flex;gap:8px;margin:0 0 16px}
   .rc-tab{padding:8px 16px;border-radius:999px;border:1px solid var(--pm-line,#2a3350);background:transparent;color:inherit;cursor:pointer;font:inherit}
   .rc-tab[aria-selected=true]{background:#38bdf8;color:#04121c;border-color:#38bdf8;font-weight:600}
@@ -49,8 +50,7 @@
     <div class="rc-bar">
       <div id="acctPick" style="min-width:300px"></div>
       <label>Period for the reports<select id="sRange"><option value="7">Last 7 days</option><option value="14">Last 14 days</option><option value="30" selected>Last 30 days</option><option value="90">Last 90 days</option></select></label>
-      <label>Home country (optional)<input id="sHome" placeholder="United States" list="homes" autocomplete="off"></label>
-      <datalist id="homes"><option value="United States"><option value="Canada"><option value="United Kingdom"><option value="Australia"><option value="India"></datalist>
+      <label>Home country (optional)<select id="sHome"><option value="">Not set</option><option value="United States">United States</option><option value="Canada">Canada</option><option value="United Kingdom">United Kingdom</option><option value="Australia">Australia</option><option value="India">India</option><option value="Ireland">Ireland</option><option value="New Zealand">New Zealand</option><option value="Germany">Germany</option><option value="Mexico">Mexico</option><option value="Singapore">Singapore</option><option value="United Arab Emirates">United Arab Emirates</option></select></label>
     </div>
     <p class="rc-note" id="acctNote">Pick an account to see which checks have been run for it and to run them here. With no account chosen the list is the team checklist.</p>
   </section>
