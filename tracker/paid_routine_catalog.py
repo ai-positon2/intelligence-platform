@@ -81,7 +81,7 @@ CATALOG = [
     _c("brand-spend", "Brand", "Brand spend", "Brand campaign spend against the usual week and the client's range.",
        "Brand campaign", "weekly", "agent", "Brand spend outside the usual range.", "google", P + "brand-spend"),
     _c("auction", "Brand", "Auction insights", "Who is showing on the same searches and outranking us.",
-       "Competitor", "monthly", "agent", "A competitor with 20% overlap that is above us half the time.", "google", P + "auction-insights"),
+       "Competitor", "monthly", "manual", "A competitor with 20% overlap that is above us half the time. Read in Google Ads (Auction insights tab); the API does not give us these metrics.", "google"),
     # ── Account hygiene ──
     _c("changes", "Account hygiene", "Change history", "Changes made in the account by someone other than the account managers.",
        "Account", "daily", "agent", "Any change by a non-account manager.", "both", P + "change-history"),
