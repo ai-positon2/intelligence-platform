@@ -1,0 +1,85 @@
+{% extends "_paid_base.html" %}
+{% block title %}Routine Checks{% endblock %}
+{% block head %}
+<style>
+  .rc select option{background:#fff;color:#000}
+  .rc-tabs{display:flex;gap:8px;margin:0 0 16px}
+  .rc-tab{padding:8px 16px;border-radius:999px;border:1px solid var(--pm-line,#2a3350);background:transparent;color:inherit;cursor:pointer;font:inherit}
+  .rc-tab[aria-selected=true]{background:#38bdf8;color:#04121c;border-color:#38bdf8;font-weight:600}
+  .rc-bar{display:flex;flex-wrap:wrap;gap:12px 16px;align-items:end;margin-bottom:14px}
+  .rc-bar label{display:flex;flex-direction:column;gap:6px;font-size:12px;color:var(--pm-muted)}
+  .rc-bar input,.rc-bar select{padding:8px 10px;border-radius:8px;border:1px solid var(--pm-line,#2a3350);background:transparent;color:inherit;font:inherit;min-width:150px}
+  .rc-grp{margin:22px 0 8px;font-size:15px;display:flex;gap:10px;align-items:center}
+  .rc-tbl{overflow-x:auto}
+  .rc-tbl table{border-collapse:collapse;width:100%;font-size:13px}
+  .rc-tbl th,.rc-tbl td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--pm-line,#2a3350);vertical-align:top}
+  .rc-tbl th{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--pm-muted)}
+  .rc-tbl .r{text-align:right;white-space:nowrap}
+  .rc-pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:11px;border:1px solid var(--pm-line,#2a3350)}
+  .rc-pill.daily{border-color:#f87171;color:#f87171}.rc-pill.weekly{border-color:#fbbf24;color:#fbbf24}
+  .rc-pill.monthly{border-color:#38bdf8;color:#38bdf8}.rc-pill.quarterly{border-color:#a78bfa;color:#a78bfa}
+  .rc-f{margin:6px 0;padding:9px 12px;border-radius:8px;font-size:13px;border-left:4px solid #64748b;background:rgba(100,116,139,.12)}
+  .rc-f.high{border-color:#f87171;background:rgba(248,113,113,.12)}.rc-f.medium{border-color:#fbbf24;background:rgba(251,191,36,.12)}
+  .rc-sec{margin:18px 0}.rc-sec h3{margin:0 0 4px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .rc-rule{font-size:12px;color:var(--pm-muted);margin:0 0 8px}
+  .rc-note{font-size:12px;color:var(--pm-muted);margin:6px 0}
+  .rc-ok{font-size:13px;color:#4ade80;margin:6px 0}
+</style>
+{% endblock %}
+{% block content %}
+<div class="pm rc" id="rc">
+  <section class="pm-hero">
+    <div class="pm-hero-l">
+      <span class="pm-eyebrow"><span class="d"></span>Paid Marketing · Monitoring</span>
+      <h1 class="pm-title">What gets checked on every account, <span class="pm-grad">and how often</span></h1>
+      <p class="pm-sub">The published list of routine checks with the cadence each one runs on and the rule that raises a flag, so nothing is a surprise.
+        Run the <b>sweep</b> for any Google Ads account to get the standard distribution and return reports in one click: <b>country, state, campaign type,
+        campaign, Performance Max placements and search terms</b>, each with its flags.</p>
+    </div>
+  </section>
+
+  <div class="rc-tabs" role="tablist">
+    <button class="rc-tab" role="tab" id="tabCat" aria-selected="true" type="button">What is checked</button>
+    <button class="rc-tab" role="tab" id="tabSweep" aria-selected="false" type="button">Run a sweep</button>
+  </div>
+
+  <div id="msg"></div>
+
+  <section id="catPane">
+    <div class="pd-strip" id="catKpis"></div>
+    <section class="pm-panel">
+      <div class="rc-bar">
+        <label>Cadence<select id="fCad"></select></label>
+        <label>Area<select id="fArea"></select></label>
+        <label>How it runs<select id="fWhere"></select></label>
+        <label>Platform<select id="fPlat"><option value="">Any</option><option value="google">Google Ads</option><option value="meta">Meta Ads</option></select></label>
+        <label>Search<input type="search" id="fQ" placeholder="country, negatives…"></label>
+        <button class="pm-btn-ghost" id="csvBtn" type="button">Export CSV</button>
+      </div>
+      <div id="catList"></div>
+    </section>
+    <p class="pd-foot">Cadences are the proposed standard: nothing here schedules a run by itself. "Routine Checks sweep" runs on this page, "Its own agent" opens that agent,
+      "Manual checklist" is done in the platform by the account manager. Nothing is changed in any account.</p>
+  </section>
+
+  <section id="sweepPane" hidden>
+    <section class="pm-panel">
+      <div class="rc-bar">
+        <div id="acctPick" style="min-width:300px"></div>
+        <label>Period<select id="sRange"><option value="7">Last 7 days</option><option value="14">Last 14 days</option><option value="30" selected>Last 30 days</option><option value="90">Last 90 days</option></select></label>
+        <label>Home country (optional)<input id="sHome" placeholder="United States" list="homes" autocomplete="off"></label>
+        <datalist id="homes"><option value="United States"><option value="Canada"><option value="United Kingdom"><option value="Australia"><option value="India"></datalist>
+        <button class="pm-btn" id="runBtn" type="button">Run sweep</button>
+        <button class="pm-btn-ghost" id="refreshBtn" type="button" hidden>Refresh</button>
+      </div>
+      <p class="rc-note">One Google Ads account at a time. With a home country the country report says when spend outside it is 20% or more, or when another country spends more than home.</p>
+    </section>
+    <div id="skel" hidden><div class="pd-skel"></div><div class="pd-skel"></div></div>
+    <div id="sweepOut"></div>
+  </section>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/pm_picker.js') }}?v=1"></script>
+<script src="{{ url_for('static', filename='js/routine_checks.js') }}?v=1"></script>
+{% endblock %}
