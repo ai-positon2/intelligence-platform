@@ -1,5 +1,4 @@
 """Routine Checks: the routes and the pages (app.py, templates, static/js)."""
-import base64
 import os
 import shutil
 import subprocess
@@ -40,7 +39,7 @@ def test_the_pages_load_and_are_on_the_paid_marketing_page():
 def test_the_catalog_route_filters():
     c = client_as(STAFF)
     j = c.get(API + "/routine/catalog").get_json()
-    assert len(j["checks"]) >= 25 and j["summary"]["total"] == len(j["checks"]) and len(j["cadences"]) == 4
+    assert len(j["checks"]) >= 25 and j["summary"]["total"] == len(j["checks"]) and len(j["cadences"]) == 3 and "quarterly" not in {c["cadence"] for c in j["checks"]}
     daily = c.get(API + "/routine/catalog?cadence=daily").get_json()["checks"]
     assert daily and all(x["cadence"] == "daily" for x in daily)
     assert c.get(API + "/routine/catalog?q=zzzz").get_json()["checks"] == []
@@ -67,3 +66,45 @@ def test_the_sweep_route(monkeypatch):
 def test_the_scripts_parse(name):
     r = subprocess.run(["node", "--check", os.path.join(ROOT, "static", "js", name)], capture_output=True, text=True, timeout=30)
     assert r.returncode == 0, r.stderr
+
+
+class FakeStore:
+    def __init__(self):
+        self.v = {}
+
+    def state_get(self, key, default=None):
+        return self.v.get(key, default)
+
+    def state_set(self, key, value):
+        self.v[key] = value
+
+
+def test_ticking_a_check_and_the_catalog_showing_it(monkeypatch):
+    from tracker import paid_monitor_store, paid_routine_ticks as ticks
+    st = FakeStore()
+    monkeypatch.setattr(paid_monitor_store, "state_get", st.state_get)
+    monkeypatch.setattr(paid_monitor_store, "state_set", st.state_set)
+    c = client_as(STAFF)
+    before = c.get(API + "/routine/catalog").get_json()
+    assert before["ran"]["pacing"]["ran"] is False and before["ranSummary"]["daily"]["ran"] == 0
+    r = c.post(API + "/routine/tick", json={"id": "pacing", "ran": True})
+    assert r.status_code == 200 and r.get_json()["ran"] is True and r.get_json()["by"] == STAFF
+    after = c.get(API + "/routine/catalog").get_json()
+    assert after["ran"]["pacing"]["ran"] is True and after["ranSummary"]["daily"]["ran"] == 1 and after["ran"]["pacing"]["at"]
+    assert c.post(API + "/routine/tick", json={"id": "pacing", "ran": False}).get_json()["ran"] is False
+    assert c.post(API + "/routine/tick", json={"id": "nope", "ran": True}).status_code == 400
+    assert client_as(None).post(API + "/routine/tick", json={"id": "pacing", "ran": True}).status_code == 302
+    assert ticks.KEY in st.v
+
+
+def test_a_sweep_ticks_the_checks_it_read(monkeypatch):
+    from tracker import paid_monitor_store
+    st = FakeStore()
+    monkeypatch.setattr(paid_monitor_store, "state_get", st.state_get)
+    monkeypatch.setattr(paid_monitor_store, "state_set", st.state_set)
+    monkeypatch.setattr(paid_routine, "sweep_for", lambda account, **kw: {"account": {"id": account, "name": "A", "currency": "USD"}, "summary": {"high": 0, "medium": 0, "failed": []},
+        "sections": [{"key": "country", "checkId": "country"}, {"key": "terms", "checkId": "sqr", "error": "boom"}]})
+    c = client_as(STAFF)
+    assert c.get(API + "/routine/sweep?account=1234567890").status_code == 200
+    ran = c.get(API + "/routine/catalog").get_json()["ran"]
+    assert ran["country"]["ran"] is True and ran["country"]["source"] == "sweep" and ran["sqr"]["ran"] is False

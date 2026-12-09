@@ -17,13 +17,18 @@
   .rc-tbl .r{text-align:right;white-space:nowrap}
   .rc-pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:11px;border:1px solid var(--pm-line,#2a3350)}
   .rc-pill.daily{border-color:#f87171;color:#f87171}.rc-pill.weekly{border-color:#fbbf24;color:#fbbf24}
-  .rc-pill.monthly{border-color:#38bdf8;color:#38bdf8}.rc-pill.quarterly{border-color:#a78bfa;color:#a78bfa}
+  .rc-pill.monthly{border-color:#38bdf8;color:#38bdf8}
   .rc-f{margin:6px 0;padding:9px 12px;border-radius:8px;font-size:13px;border-left:4px solid #64748b;background:rgba(100,116,139,.12)}
   .rc-f.high{border-color:#f87171;background:rgba(248,113,113,.12)}.rc-f.medium{border-color:#fbbf24;background:rgba(251,191,36,.12)}
   .rc-sec{margin:18px 0}.rc-sec h3{margin:0 0 4px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
   .rc-rule{font-size:12px;color:var(--pm-muted);margin:0 0 8px}
   .rc-note{font-size:12px;color:var(--pm-muted);margin:6px 0}
   .rc-ok{font-size:13px;color:#4ade80;margin:6px 0}
+  .rc-tick{display:flex;gap:10px;align-items:flex-start}
+  .rc-box{flex:none;width:26px;height:26px;border-radius:7px;border:2px solid;display:inline-flex;align-items:center;justify-content:center;font-weight:700;cursor:pointer;background:transparent;font:inherit;line-height:1;padding:0}
+  .rc-box.yes{border-color:#4ade80;color:#4ade80;background:rgba(74,222,128,.14)}.rc-box.no{border-color:#f87171;color:#f87171;background:rgba(248,113,113,.10)}
+  .rc-box:disabled{opacity:.5;cursor:wait}
+  .rc-when{font-size:12px;color:var(--pm-muted);line-height:1.4}.rc-when b{color:inherit}
 </style>
 {% endblock %}
 {% block content %}
@@ -51,7 +56,6 @@
       <div class="rc-bar">
         <label>Cadence<select id="fCad"></select></label>
         <label>Area<select id="fArea"></select></label>
-        <label>How it runs<select id="fWhere"></select></label>
         <label>Platform<select id="fPlat"><option value="">Any</option><option value="google">Google Ads</option><option value="meta">Meta Ads</option></select></label>
         <label>Search<input type="search" id="fQ" placeholder="country, negatives…"></label>
         <button class="pm-btn-ghost" id="csvBtn" type="button">Export CSV</button>

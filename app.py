@@ -5988,7 +5988,26 @@ def paid_routine_catalog_api():
     src = request.args
     out = cat.catalog_payload()
     out["checks"] = cat.filtered(cadence=src.get("cadence"), area=src.get("area"), where=src.get("where"), platform=src.get("platform"), q=src.get("q"))
+    from tracker import paid_routine_ticks as ticks
+    try:
+        stat = ticks.statuses()
+        out["ran"], out["ranSummary"] = stat, ticks.summary(stat)
+    except Exception as e:                                  # noqa: BLE001 (the list still shows when the shared store is down)
+        app.logger.warning("routine checks: could not read who ran what (%s)", e)
+        out["ran"], out["ranSummary"], out["ranError"] = {}, {}, "Who ran each check could not be read just now."
     return jsonify(out)
+
+
+@app.route("/p2/paid-marketing/api/routine/tick", methods=["POST"])
+@position2_required
+def paid_routine_tick():
+    """JSON {id, ran}: tick a check as run now (by the signed-in person) or clear its tick."""
+    from tracker import paid_routine_ticks as ticks
+    body = request.get_json(silent=True) or {}
+    try:
+        return jsonify(ticks.set_tick(str(body.get("id") or ""), bool(body.get("ran")), (_get_user() or {}).get("email")))
+    except KeyError:
+        return jsonify(error="That is not one of the routine checks."), 400
 
 
 @app.route("/p2/paid-marketing/api/routine/sweep")
@@ -5999,7 +6018,13 @@ def paid_routine_sweep():
     try:
         only = [k for k in str(src.get("sections") or "").split(",") if k] or None
         extra = {"force": True} if str(src.get("refresh") or "") in ("1", "true") else {}
-        return jsonify(paid_routine.sweep_for(src.get("account"), start=src.get("start"), end=src.get("end"), home=src.get("home"), only=only, **extra))
+        out = paid_routine.sweep_for(src.get("account"), start=src.get("start"), end=src.get("end"), home=src.get("home"), only=only, **extra)
+        try:                                                # a sweep that read a section counts as that check run
+            from tracker import paid_routine_ticks as ticks
+            ticks.tick_many([x["checkId"] for x in out["sections"] if x.get("checkId") and not x.get("error")], (_get_user() or {}).get("email"))
+        except Exception as e:                              # noqa: BLE001 (the sweep is still shown)
+            app.logger.warning("routine checks: could not record the sweep (%s)", e)
+        return jsonify(out)
     except paid_routine.BadRequest as e:
         return jsonify(error=str(e)), 400
     except paid_gads_base.RefreshTooSoon as e:
