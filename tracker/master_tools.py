@@ -134,6 +134,45 @@ def check_gaql(query):
     return q, None
 
 
+def _camel(part):
+    head, *rest = part.split("_")
+    return head + "".join(w[:1].upper() + w[1:] for w in rest)
+
+
+def select_columns(query):
+    """The row keys a GAQL SELECT asks for, as the flattened rows name them (ad_group_criterion.keyword.match_type ->
+    adGroupCriterion.keyword.matchType), with the currency sibling after each *Micros field."""
+    m = re.match(r"^\s*SELECT\s+(.*?)\s+FROM\s", str(query or ""), re.I | re.S)
+    cols = []
+    for f in (m.group(1).split(",") if m else []):
+        f = f.strip()
+        if not re.fullmatch(r"[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+", f):
+            continue
+        key = ".".join(_camel(x) for x in f.split("."))
+        cols.append(key)
+        if key.endswith("Micros"):
+            cols.append(key[: -len("Micros")])
+    return list(dict.fromkeys(cols))
+
+
+def complete_rows(query, rows):
+    """(rows, columns): every row carries every column the query selected. Google leaves out a field whose value is zero or unset, so a
+    metric that is 0 in every row (or a query with no rows) used to give a DataFrame without that column, and the code failed on a KeyError
+    and had to be written again (a whole extra round). A missing metric is 0; any other missing field is None."""
+    cols = select_columns(query)
+    seen = set(cols)
+    for r in rows:
+        for k in r:
+            if k not in seen:
+                seen.add(k)
+                cols.append(k)
+    for r in rows:
+        for k in cols:
+            if k not in r:
+                r[k] = 0 if k.startswith("metrics.") else None
+    return rows, cols
+
+
 def _jsonable(payload):
     text = json.dumps(payload, ensure_ascii=False, default=str)
     if len(text) <= MAX_JSON_CHARS:
@@ -295,10 +334,11 @@ class Tools(vt.Tools):
             detail = getattr(e, "detail", "") or ""
             self.sources.append({"agent": "Google Ads (query)", "view": q[:120], "account": label, "failed": True})
             return json.dumps({"error": "%s%s" % (str(e)[:600], (" | " + str(detail)[:1500]) if detail and str(detail) not in str(e) else "")})
-        rows = [flatten(r) for r in raw[:MAX_ROWS_OUT]]
+        rows, cols = complete_rows(q, [flatten(r) for r in raw[:MAX_ROWS_OUT]])
         self.sources.append({"agent": "Google Ads (query)", "view": q[:120], "account": label, "rows": len(raw)})
-        out = {"account": acct, "accountName": label, "query": q, "rowCount": len(raw), "rows": rows,
-               "units": "Every *Micros field also has a sibling without Micros in the account's currency. Rates (ctr, conversionRate) are fractions."}
+        out = {"account": acct, "accountName": label, "query": q, "rowCount": len(raw), "columns": cols, "rows": rows,
+               "units": "Every *Micros field also has a sibling without Micros in the account's currency. Rates (ctr, conversionRate) are fractions. "
+                        "Every row has every column (a metric Google left out is 0)."}
         if len(raw) > MAX_ROWS_OUT:
             out["truncated"] = True
             out["note"] = "Only the first %d of %d rows are here. Narrow the query." % (MAX_ROWS_OUT, len(raw))

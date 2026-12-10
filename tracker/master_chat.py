@@ -45,7 +45,8 @@ RESUME_AFTER_S = 45                # no beat for this long: the worker is gone, 
 MAX_HISTORY_TURNS = 24
 MAX_TURN_CHARS = 16000
 MAX_QUESTION_CHARS = 20000
-DRAFT_EVERY_S = 1.0               # how often the answer being written is saved for the page to show
+DRAFT_EVERY_S = 0.4               # how often the answer being written is saved for the page to show (the page polls about as often and types the text out smoothly in between)
+SANDBOX_STUCK = re.compile(r"detection_timeout|Detection timed out")     # the code sandbox stopped answering: every run, even print("ok"), waited 90 s and failed
 PRICE = {"input": 4.0, "output": 20.0, "cache_read": 0.4, "cache_write": 5.0}     # $ per million tokens (Claude Opus 5.5); cache write at 1.25x
 
 _FLAGS = {"no_fallbacks": False, "no_fast": 0.0}
@@ -97,9 +98,9 @@ SANDBOX_GUIDE = """THE CODE SANDBOX (code_execution)
 - The data tools agent_data, google_ads_query, meta_graph, reddit_ads and callrail are async Python functions inside the sandbox. Call them from code: `import json; r = json.loads(await google_ads_query({"account": "1234567890", "query": "SELECT ..."}))`. Several reads can run together with asyncio.gather. Check r.get("error") before using r. Big data stays in Python: load it into pandas, compute there, and print only what you need.
 - A starting point that avoids a discovery run:
   `import json, asyncio, pandas as pd`
-  `async def gq(acct, q):  r = json.loads(await google_ads_query({"account": acct, "query": q}));  print("ERROR", acct, str(r["error"])[:300]) if r.get("error") else None;  print("WARNING", acct, r["warning"]) if r.get("warning") else None;  return pd.DataFrame(r.get("rows") or [])`
+  `async def gq(acct, q):  r = json.loads(await google_ads_query({"account": acct, "query": q}));  print("ERROR", acct, str(r["error"])[:300]) if r.get("error") else None;  print("WARNING", acct, r["warning"]) if r.get("warning") else None;  return pd.DataFrame(r.get("rows") or [], columns=r.get("columns"))`
   A result can carry a "warning" (for example that its rows include Local Services Ads): always print it and follow it.
-  Rows are flat with camelCase keys like campaign.name, metrics.cost (currency units), metrics.clicks, segments.date. Fetch every account and period together with `await asyncio.gather(...)`, then compute and print once.
+  Rows are flat with camelCase keys like campaign.name, metrics.cost (currency units), metrics.clicks, segments.date, and every row has every selected column (a metric Google left out is 0; `columns` lists them, so an empty result still has its columns). Fetch every account and period together with `await asyncio.gather(...)`, then compute and print once.
 - Files the person attached that are tables, text or images are copied into the sandbox's working directory (list them with ls if unsure of the path).
 - Do every sum, average, ratio, ranking, growth rate and date calculation in code, never in your head. Print the figures you will quote.
 - To hand a file to the person, write it and then, in a bash command, copy it into $OUTPUT_DIR and list it: `cp /tmp/report.xlsx "$OUTPUT_DIR"/ && ls -l "$OUTPUT_DIR"`. Only files copied to $OUTPUT_DIR reach the person. Use clear names with the client and the period, e.g. BetaBionics_SearchTerms_2026-10.xlsx.
@@ -434,10 +435,42 @@ REPAIR_NOTE = (mv.REPAIR_MARK + " These figures in your answer match nothing in 
                "unless a figure had to be dropped.")
 
 
+SANDBOX_NOTE = ("(Platform note, not from the person.) The code sandbox stopped answering (its runs timed out after 90 seconds), so this conversation now has a "
+                "fresh one: the person's files are copied in again, but Python variables and files made earlier are gone. Carry on with the question: "
+                "fetch again what you need in one code run.")
+MAX_SANDBOX_RESETS = 2
+
+
+def sandbox_stuck(content):
+    """True when a code run in this message came back with the sandbox's own timeout (it stopped answering, not the code failing)."""
+    for b in content or []:
+        d = _block_dict(b)
+        t = str(d.get("type") or "")
+        if t.endswith("_tool_result") and t != "tool_result":
+            c = d.get("content")
+            text = json.dumps(c, default=str) if not isinstance(c, str) else c
+            if SANDBOX_STUCK.search(text or ""):
+                return True
+    return False
+
+
+def _add_to_user_turn(messages, blocks):
+    """Put blocks after the newest user message (tool results stay first), or as a new user message after the model's paused turn."""
+    last = messages[-1] if messages else {}
+    if last.get("role") == "user":
+        content = last.get("content")
+        content = [{"type": "text", "text": content}] if isinstance(content, str) else list(content or [])
+        last["content"] = content + blocks
+    else:
+        messages.append({"role": "user", "content": blocks})
+
+
 def run_turn(messages, *, client, tools, system, files_sink, container=None, on_step=lambda s: None, on_container=lambda c: None,
-             stop=lambda: False, now=time.monotonic, wall_s=WALL_S, max_rounds=MAX_ROUNDS, reattach=None, on_draft=lambda text: None, tune=None):
+             stop=lambda: False, now=time.monotonic, wall_s=WALL_S, max_rounds=MAX_ROUNDS, reattach=None, on_draft=lambda text: None, tune=None,
+             on_phase=lambda phase: None):
     """The loop for one question. Returns {answer, files, usage, container} or None when the person pressed Stop.
-    `files_sink(file_id) -> {id,name,mime,size}` saves a file the sandbox made. `reattach()` gives container_upload blocks for a new container."""
+    `files_sink(file_id) -> {id,name,mime,size}` saves a file the sandbox made. `reattach()` gives container_upload blocks for a new container.
+    `on_draft(text)` shows the answer as it is written; `on_phase("checking")` says the answer on screen is being checked (it stays on screen meanwhile)."""
     started = now()
     specs = mt.tool_specs() + [CODE_TOOL]
     usage, made, seen = {}, [], set()
@@ -446,7 +479,10 @@ def run_turn(messages, *, client, tools, system, files_sink, container=None, on_
     checking = not mv.has_unreadable(messages)                               # a PDF or image the model read itself has figures no text here can vouch for
     verify = {"flagged": 0, "repaired": False, "left": 0}
     channel_checked = False
-    live = {"blocks": 0, "draft": "", "sent": 0.0, "types": {}, "drafts": 0}
+    live = {"blocks": 0, "draft": "", "sent": 0.0, "types": {}, "drafts": 0, "first": None}
+    hold = {"on": False}             # the answer is on screen and being checked: the next rounds' text is not shown until it is final
+    stuck, resets = False, 0
+    timing = {"calls": [], "modelS": 0.0, "toolsS": 0.0}
 
     def save_file(fid):
         if fid in seen:
@@ -464,6 +500,8 @@ def run_turn(messages, *, client, tools, system, files_sink, container=None, on_
     def on_event(ev):
         """A finished block shows its sandbox step (and hands over any file it made) at once; text is shown as it is written, at most once a second."""
         kind = getattr(ev, "type", None)
+        if live["first"] is None:
+            live["first"] = time.monotonic()
         live["types"][str(kind)] = live["types"].get(str(kind), 0) + 1
         if kind == "content_block_stop":
             block = getattr(ev, "content_block", None)
@@ -475,14 +513,33 @@ def run_turn(messages, *, client, tools, system, files_sink, container=None, on_
                     save_file(fid)
         elif kind == "text":
             live["draft"] += getattr(ev, "text", "") or ""
-            if time.monotonic() - live["sent"] >= DRAFT_EVERY_S:
+            if not hold["on"] and time.monotonic() - live["sent"] >= DRAFT_EVERY_S:
                 live["sent"] = time.monotonic()
                 live["drafts"] += 1
                 on_draft(no_dash(live["draft"]))
 
     def restart():
         live["blocks"], live["draft"] = 0, ""                                # a call made again starts its stream and its draft over
-        on_draft("")
+        if not hold["on"]:
+            on_draft("")
+
+    def model(**kw):
+        live["blocks"], live["draft"], live["first"] = 0, "", None
+        t0 = time.monotonic()
+        try:
+            return call_model(client, system=system, messages=messages, tools=specs, tool_choice=choice, on_event=on_event, effort=(tune or {}).get("effort"),
+                              speed=(tune or {}).get("speed"), on_retry=restart, **kw)
+        finally:
+            t1 = time.monotonic()
+            timing["modelS"] += t1 - t0
+            timing["calls"].append([round((live["first"] or t1) - t0, 1), round(t1 - t0, 1)])
+
+    def _hold(text):
+        """The answer stays on screen (marked as being checked) while the check runs, instead of the page going back to 'Thinking'."""
+        if not hold["on"]:
+            hold["on"] = True
+            on_draft(text)
+            on_phase("checking")
 
     for _round in range(max_rounds):
         if stop():
@@ -495,10 +552,19 @@ def run_turn(messages, *, client, tools, system, files_sink, container=None, on_
         if over and pending_code and now() - started > wall_s * 1.25:
             answer = "I ran out of time while the analysis was still running. Ask again with a narrower question, or ask me to continue."
             break
+        if stuck and not pending_code:
+            # The sandbox stopped answering (every run waited 90 s and failed, even print("ok")); it does not recover on its own, so a
+            # conversation kept losing minutes on every question. Start a fresh one with the person's files copied in again.
+            stuck = False
+            if container and resets < MAX_SANDBOX_RESETS:
+                resets += 1
+                container = None
+                on_container(None)
+                _add_to_user_turn(messages, (reattach() if reattach else []) + [{"type": "text", "text": SANDBOX_NOTE}])
+                on_step({"kind": "warn", "label": "The code sandbox stopped answering: started a fresh one"})
         choice = {"type": "none"} if told_to_finish else None
         try:
-            live["blocks"], live["draft"] = 0, ""
-            msg, container = call_model(client, system=system, messages=messages, tools=specs, container=container, tool_choice=choice, on_event=on_event, effort=(tune or {}).get("effort"), speed=(tune or {}).get("speed"), on_retry=restart)
+            msg, container = model(container=container)
         except ContainerGone:
             container = None
             on_container(None)
@@ -507,11 +573,10 @@ def run_turn(messages, *, client, tools, system, files_sink, container=None, on_
             if extra and last.get("role") == "user" and isinstance(last.get("content"), list) and not any(isinstance(b, dict) and b.get("type") == "tool_result" for b in last["content"]):
                 last["content"] = extra + [b for b in last["content"] if not (isinstance(b, dict) and b.get("type") == "container_upload")] + [
                     {"type": "text", "text": "(The sandbox was reset: this conversation's files are copied in again. Earlier Python variables are gone.)"}]
-            live["blocks"], live["draft"] = 0, ""
-            msg, container = call_model(client, system=system, messages=messages, tools=specs, container=None, tool_choice=choice, on_event=on_event, effort=(tune or {}).get("effort"), speed=(tune or {}).get("speed"), on_retry=restart)
+            msg, container = model(container=None)
         _add_usage(usage, msg)
-        if live["draft"]:
-            on_draft("")
+        if live["draft"] and not hold["on"] and msg.stop_reason in ("tool_use", "pause_turn"):
+            on_draft("")                                                     # working text before a tool call; a final answer stays on screen until it is saved
         cont = getattr(msg, "container", None)
         cid = getattr(cont, "id", None) or (cont.get("id") if isinstance(cont, dict) else None)
         if cid and cid != container:
@@ -523,6 +588,8 @@ def run_turn(messages, *, client, tools, system, files_sink, container=None, on_
         for fid in output_file_ids(msg.content):
             save_file(fid)
         messages.append({"role": "assistant", "content": msg.content})
+        if sandbox_stuck(msg.content):
+            stuck = True
         reason = msg.stop_reason
         if reason == "pause_turn":
             continue
@@ -531,7 +598,9 @@ def run_turn(messages, *, client, tools, system, files_sink, container=None, on_
             if not calls:
                 answer = final_text(msg)
                 break
+            t0 = time.monotonic()
             messages.append({"role": "user", "content": run_tools(calls, tools, on_step)})
+            timing["toolsS"] += time.monotonic() - t0
             continue
         answer = final_text(msg)
         if reason == "max_tokens":
@@ -542,6 +611,7 @@ def run_turn(messages, *, client, tools, system, files_sink, container=None, on_
             # A Google Ads read in this question mixed campaign types (Local Services Ads rows, or account totals that hold every type),
             # and the code may not have printed the tool's warning: have the answer checked against it once before it goes out.
             channel_checked = True
+            _hold(answer)
             on_step({"kind": "warn", "label": "Checking the answer keeps campaign types apart"})
             messages.append({"role": "user", "content": CHANNEL_NOTE % "\n- ".join(sorted(tools.warnings))})
             answer = None
@@ -554,6 +624,7 @@ def run_turn(messages, *, client, tools, system, files_sink, container=None, on_
                 bad = []
             if bad and not verify["repaired"] and not told_to_finish and now() - started < wall_s * 0.8:
                 verify.update(flagged=len(bad), repaired=True)
+                _hold(answer)
                 on_step({"kind": "warn", "label": "Checking %d figures against the data" % len(bad)})
                 messages.append({"role": "user", "content": REPAIR_NOTE % ", ".join(bad)})
                 answer = None
@@ -567,6 +638,8 @@ def run_turn(messages, *, client, tools, system, files_sink, container=None, on_
     usage["verify"] = verify
     usage["stream"] = {"events": live["types"], "drafts": live["drafts"]}
     usage["tune"] = {"effort": (tune or {}).get("effort") or EFFORT, "speed": (tune or {}).get("speed") or SPEED or "standard"}
+    usage["timing"] = {"totalS": round(now() - started, 1) if now is time.monotonic else None, "modelS": round(timing["modelS"], 1), "toolsS": round(timing["toolsS"], 1),
+                       "calls": timing["calls"][-40:], "sandboxResets": resets}
     return {"answer": answer, "files": made, "usage": usage, "container": container}
 
 
@@ -656,6 +729,7 @@ def start(*, store, convo, turn_id, question, parts, by, tools_factory, roster, 
                     pass
         if spawn and hasattr(store, "beat"):
             threading.Thread(target=pulse, name="master-beat-" + turn_id[:8], daemon=True).start()
+        t_setup = time.monotonic()
         try:
             client = (client_factory or default_client)()
             fapi = files_api(client)
@@ -701,12 +775,15 @@ def start(*, store, convo, turn_id, question, parts, by, tools_factory, roster, 
                 log.warning("master: the account list could not be made: %s", e)
                 accounts = ""
             system = instructions(roster=roster, notes=notes, accounts=accounts, **ctx)
+            setup_s = time.monotonic() - t_setup
             out = run_turn(messages, client=client, tools=tools, system=system, files_sink=sink, container=convo.get("containerId"),
                            on_step=lambda s: store.add_step(turn_id, dict(s, t=time.time())),
                            on_container=lambda c: store.set_container(convo["id"], c),
                            stop=lambda: (store.get_turn(turn_id, steps=False) or {}).get("status") != "running", reattach=reattach,
-                           on_draft=lambda text: store.set_draft(turn_id, text), tune=tune)
+                           on_draft=lambda text: store.set_draft(turn_id, text), tune=tune,
+                           on_phase=(lambda phase: store.set_phase(turn_id, phase)) if hasattr(store, "set_phase") else (lambda phase: None))
             if out is not None:
+                out["usage"].setdefault("timing", {})["setupS"] = round(setup_s, 1)
                 store.finish_turn(turn_id, answer=out["answer"], files_out=out["files"], sources=_dedupe(tools.sources), usage=out["usage"])
         except Exception as e:                                               # noqa: BLE001 (any failure ends the turn in words, so the page never polls forever)
             log.exception("master: turn %s failed", turn_id)

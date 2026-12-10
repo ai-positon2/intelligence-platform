@@ -49,6 +49,7 @@ ALTER TABLE pm_master_turns ADD COLUMN IF NOT EXISTS beat_at TIMESTAMPTZ;
 ALTER TABLE pm_master_turns ADD COLUMN IF NOT EXISTS attempts INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE pm_master_turns ADD COLUMN IF NOT EXISTS rating TEXT;
 ALTER TABLE pm_master_turns ADD COLUMN IF NOT EXISTS rating_note TEXT;
+ALTER TABLE pm_master_turns ADD COLUMN IF NOT EXISTS phase TEXT;
 CREATE TABLE IF NOT EXISTS pm_master_notes (
     id            TEXT PRIMARY KEY,
     created_by    TEXT NOT NULL,
@@ -156,14 +157,14 @@ def touch_convo(cid):
 
 # ── turns ──────────────────────────────────────────────────────────────────
 
-TURN_COLS = "id, convo_id, created_by, created_at, finished_at, status, question, files_in, steps, answer, files_out, sources, usage, error, draft, beat_at, rating, rating_note"
+TURN_COLS = "id, convo_id, created_by, created_at, finished_at, status, question, files_in, steps, answer, files_out, sources, usage, error, draft, beat_at, rating, rating_note, phase"
 
 
 def _turn_row(r):
     return {"id": r[0], "convoId": r[1], "createdBy": r[2], "createdAt": _iso(r[3]), "finishedAt": _iso(r[4]), "status": r[5], "question": r[6],
             "filesIn": r[7] or [], "steps": r[8] or [], "answer": r[9], "filesOut": r[10] or [], "sources": r[11] or [], "usage": r[12] or {}, "error": r[13],
             "draft": r[14] if len(r) > 14 else None, "beatAt": _iso(r[15]) if len(r) > 15 else None,
-            "rating": r[16] if len(r) > 16 else None, "ratingNote": r[17] if len(r) > 17 else None}
+            "rating": r[16] if len(r) > 16 else None, "ratingNote": r[17] if len(r) > 17 else None, "phase": r[18] if len(r) > 18 else None}
 
 
 def create_turn(cid, by, question, files_in):
@@ -186,6 +187,12 @@ def set_draft(tid, text):
         cur.execute("UPDATE pm_master_turns SET draft = %s, beat_at = now() WHERE id = %s AND status = 'running'", ((text or "")[:60000], tid))
 
 
+def set_phase(tid, phase):
+    """What the running turn is doing with the answer on screen: 'checking' while its figures are checked against the data (None: working)."""
+    with _tx() as cur:
+        cur.execute("UPDATE pm_master_turns SET phase = %s, beat_at = now() WHERE id = %s AND status = 'running'", (phase, tid))
+
+
 def beat(tid):
     """The worker is alive: said every few seconds while a turn runs, so a turn whose worker died (a deploy, a restart) is told apart from one still working."""
     with _tx() as cur:
@@ -196,7 +203,7 @@ def claim_dead(tid, stale_s):
     """Take over one turn whose worker is gone (no beat for stale_s seconds), once: it goes back to the start with a fresh beat. Returns the turn, or None when
     it is not dead, was already taken (another worker was quicker) or has been taken before. Safe to call from every worker at once."""
     with _tx() as cur:
-        cur.execute("UPDATE pm_master_turns SET beat_at = now(), attempts = attempts + 1, steps = '[]'::jsonb, draft = NULL "
+        cur.execute("UPDATE pm_master_turns SET beat_at = now(), attempts = attempts + 1, steps = '[]'::jsonb, draft = NULL, phase = NULL "
                     "WHERE id = %s AND status = 'running' AND attempts < 1 AND created_at > now() - interval '2 hours' AND coalesce(beat_at, created_at) < now() - %s * interval '1 second'", (tid, stale_s))
         got = cur.rowcount > 0
     return get_turn(tid) if got else None
@@ -263,7 +270,7 @@ def usage_questions(limit=1000):
 def finish_turn(tid, *, answer=None, files_out=None, sources=None, usage=None, error=None):
     """Close a running turn. A turn the person stopped is already closed and is left as it is."""
     with _tx() as cur:
-        cur.execute("UPDATE pm_master_turns SET status = %s, answer = %s, files_out = %s, sources = %s, usage = %s, error = %s, draft = NULL, finished_at = now() "
+        cur.execute("UPDATE pm_master_turns SET status = %s, answer = %s, files_out = %s, sources = %s, usage = %s, error = %s, draft = NULL, phase = NULL, finished_at = now() "
                     "WHERE id = %s AND status = 'running'",
                     ("failed" if error else "done", answer, json.dumps(files_out or []), json.dumps(sources or [], default=str), json.dumps(usage or {}), error, tid))
         return cur.rowcount > 0

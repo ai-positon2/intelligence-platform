@@ -3,6 +3,10 @@
  * Ask anything about the paid accounts, with files, and get an answer or a file back. The server runs each question as a background turn
  * (tracker/master_chat.py) and this page polls it, showing a quiet "Thinking" line and then the answer as it is written (the working steps are never shown). Every text from the server or the model is escaped before it is drawn;
  * the answer's markdown is rendered by a small, safe renderer here (no HTML from the model is ever inserted).
+ *
+ * Snappy by design (2026-12-10): a question shows the moment it is sent (before the server answers), a chat opened before opens at once from memory
+ * and is refreshed behind, the answer being written is polled twice a second and typed out smoothly in between (not in one-second jumps), and while
+ * its figures are checked the answer stays on screen instead of going back to "Thinking".
  */
 (function(){
 "use strict";
@@ -12,7 +16,8 @@ var MAX_FILES = 40, MAX_BYTES = 20 * 1024 * 1024;
 var $ = function(s,r){return (r||document).querySelector(s);};
 var esc = function(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){
   return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});};
-var S = {convos:[], cid:"", turns:[], files:[], pollers:{}, sending:false, ready:{}, listTimer:null};   // pollers: one per running question, in any chat
+var S = {convos:[], cid:"", turns:[], files:[], pollers:{}, sending:false, ready:{}, listTimer:null, cache:{}, typers:{}, seq:0};   // pollers: one per running question, in any chat; cache: chats opened before; typers: answers being typed out
+var POLL_WRITING_MS = 450, POLL_THINKING_MS = 900;
 
 var SUGGESTIONS = [
   "Which Google Ads campaigns wasted the most spend last month, across all clients?",
@@ -125,13 +130,27 @@ function openConvo(cid){
   try { history.replaceState(null, "", cid ? "#c=" + cid : location.pathname); } catch (e) {}
   drawConvos();
   if (!cid){ drawThread(); return Promise.resolve(); }
+  var had = S.cache[cid], shown = "";
+  if (had){                                                             // opened before: show it now, refresh behind
+    S.turns = had.turns.slice(); $("#title").textContent = had.title || "New chat"; $("#renameBtn").hidden = false;
+    drawThread(); shown = JSON.stringify(S.turns);
+  }
   return api("/convos/" + cid).then(function(j){
     if (S.cid !== cid) return;                                          // switched away while this loaded
-    S.turns = j.turns || []; $("#title").textContent = (j.convo && j.convo.title) || "New chat"; $("#renameBtn").hidden = false;
-    drawThread();
+    var fresh = j.turns || [];
+    remember(cid, fresh, (j.convo && j.convo.title) || "");
+    if (JSON.stringify(fresh) !== shown){                               // redraw only when something changed (no flicker, no scroll jump)
+      S.turns = fresh; $("#title").textContent = (j.convo && j.convo.title) || "New chat"; $("#renameBtn").hidden = false;
+      drawThread();
+    }
     var live = S.turns.filter(function(t){ return t.status === "running"; })[0];
     if (live) poll(live.id, cid);
-  }).catch(function(e){ if (S.cid !== cid) return; toast(e.message); S.cid = ""; drawThread(); });
+  }).catch(function(e){ if (S.cid !== cid) return; toast(e.message); if (!had){ S.cid = ""; drawThread(); } });
+}
+
+function remember(cid, turns, title){
+  if (!cid) return;
+  S.cache[cid] = {turns: (turns || []).filter(function(t){ return !t.pending; }), title: title || (S.cache[cid] || {}).title || ""};
 }
 
 /* ── the thread ────────────────────────────────────────────────────────── */
@@ -146,10 +165,11 @@ function filesHtml(files, out){
 }
 function secs(t){ return Math.max(0, Math.round((Date.now() - Date.parse(t.createdAt || "")) / 1000)) || 0; }
 function turnHtml(t){
-  var u = '<div class="mx-u"><div class="mx-bub">' + (t.question ? md(t.question) : '<p class="dim">(files only)</p>') + filesHtml(t.filesIn, false) + "</div></div>";
-  var running = t.status === "running", body = "";
+  var u = '<div class="mx-u' + (t.pending ? " fresh" : "") + '"><div class="mx-bub">' + (t.question ? md(t.question) : '<p class="dim">(files only)</p>') + filesHtml(t.filesIn, false) + "</div></div>";
+  var running = t.status === "running", body = "", draft = shownDraft(t);
   if (t.status === "done") body = '<div class="mx-ans">' + md(t.answer || "") + "</div>" + filesHtml(t.filesOut, true);
-  else if (running && t.draft) body = '<div class="mx-ans mx-draft">' + md(t.draft) + '<span class="mx-caret" aria-hidden="true"></span></div>';
+  else if (running && t.draft && t.phase === "checking") body = '<div class="mx-ans mx-checking">' + md(t.draft) + '</div><div class="mx-checkline" role="status"><span class="mx-spin" aria-hidden="true"></span>Double-checking the figures against the data</div>';
+  else if (running && draft) body = '<div class="mx-ans mx-draft">' + md(draft) + '<span class="mx-caret" aria-hidden="true"></span></div>';
   else if (running) body = '<div class="mx-think" role="status"><span class="mx-orb" data-orb aria-hidden="true"></span><span class="mx-tl"><span class="mx-shim">Thinking</span><span class="sec" data-since="' + esc(t.createdAt || "") + '">' + secs(t) + " s</span></span></div>";
   else if (t.status === "failed") body = '<div class="mx-err">' + esc(t.error === "Stopped." ? "Stopped." : ("This did not finish: " + (t.error || "an error"))) + "</div>";
   var meta = "";
@@ -163,8 +183,43 @@ function turnHtml(t){
       thumb("up", "M7 11v9H4v-9zM7 11l4-7c1.5 0 2.5 1 2.5 2.5V9H19a2 2 0 0 1 2 2.3l-1 6A2 2 0 0 1 18 19H7") + thumb("down", "M7 13V4H4v9zM7 13l4 7c1.5 0 2.5-1 2.5-2.5V15H19a2 2 0 0 0 2-2.3l-1-6A2 2 0 0 0 18 5H7") + src +
       (t.finishedAt && t.createdAt ? "<span>" + Math.max(1, Math.round((Date.parse(t.finishedAt) - Date.parse(t.createdAt)) / 1000)) + " s</span>" : "") + "</div>" + why;
   }
-  return u + '<div class="mx-a' + (running && !t.draft ? " busy" : "") + '" id="t-' + esc(t.id) + '"><span class="mx-mark" aria-hidden="true"></span><div class="mx-body">' + body + meta + "</div></div>";
+  return u + '<div class="mx-a' + (running && !draft && !(t.draft && t.phase === "checking") ? " busy" : "") + '" id="t-' + esc(t.id) + '"><span class="mx-mark" aria-hidden="true"></span><div class="mx-body">' + body + meta + "</div></div>";
 }
+/* ── the answer typed out smoothly ─────────────────────────────────────────
+   The server saves the answer being written a few times a second; between polls the new text is revealed a little each frame (fast when a lot
+   arrived, slower near the end), so it reads like live typing instead of jumping a paragraph a second. */
+function shownDraft(t){
+  var ty = S.typers[t.id];
+  if (!t.draft) return "";
+  if (!ty || ty.text !== t.draft) return t.draft;
+  if (ty.shown >= ty.text.length) return ty.text;
+  var cut = ty.text.indexOf(" ", ty.shown);                              // end on a whole word
+  return ty.text.slice(0, cut > 0 && cut - ty.shown < 14 ? cut : ty.shown);
+}
+function typeTo(t){
+  var ty = S.typers[t.id] || (S.typers[t.id] = {text: "", shown: 0, raf: 0, last: 0});
+  var text = t.draft || "";
+  if (text.slice(0, Math.min(ty.shown, text.length)) !== ty.text.slice(0, Math.min(ty.shown, text.length)) || text.length < ty.shown) ty.shown = 0;   // a new draft (a call made again)
+  ty.text = text;
+  if (document.hidden || !window.requestAnimationFrame){ ty.shown = text.length; drawDraft(t); return; }
+  if (!ty.raf) ty.raf = requestAnimationFrame(function step(now){
+    var left = ty.text.length - ty.shown;
+    if (left > 0) ty.shown += Math.max(2, Math.ceil(left / 24));
+    if (now - ty.last >= 30 || ty.shown >= ty.text.length){ ty.last = now; drawDraft(t); }
+    ty.raf = ty.shown < ty.text.length ? requestAnimationFrame(step) : 0;
+  });
+}
+function stopTyping(tid){ var ty = S.typers[tid]; if (ty && ty.raf) cancelAnimationFrame(ty.raf); delete S.typers[tid]; }
+function drawDraft(t){
+  var node = document.getElementById("t-" + t.id); if (!node) return;
+  var cur = S.turns.filter(function(x){ return x.id === t.id; })[0]; if (!cur || cur.status !== "running") return;
+  var th = $("#thread"), near = th.scrollHeight - th.scrollTop - th.clientHeight < 120;     // follow the answer only while the reader is at the bottom
+  var box = node.querySelector(".mx-draft");
+  if (box) box.innerHTML = md(shownDraft(cur)) + '<span class="mx-caret" aria-hidden="true"></span>';
+  else { var wrap = document.createElement("div"); wrap.innerHTML = turnHtml(cur); node.replaceWith(wrap.lastChild); mountOrbs(); }     // the Thinking line gives way to the answer (its orb is stopped)
+  if (near) th.scrollTop = th.scrollHeight;
+}
+
 /* the dotted thinking orb: the platform's shared orb (static/js/thinking-orb.js), mounted into each [data-orb] slot; orbs whose slot has gone are stopped */
 var ORBS = [], orbMod = null;
 function mountOrbs(){
@@ -233,15 +288,29 @@ function ask(){
   if (S.sending || (!q && !S.files.length)) return;
   if (S.turns.some(function(t){ return t.status === "running"; })){ toast("Wait for the answer, or press Stop."); return; }
   S.sending = true; $("#sendBtn").disabled = true;
-  var files = S.files.slice(), asked = "";
+  var files = S.files.slice(), asked = S.cid, text = $("#q").value;
+  // The question is on screen at once, with the Thinking line under it; the server's turn takes its place when it answers.
+  var temp = {id: "pending" + (++S.seq), pending: true, status: "running", question: q, filesIn: files.map(function(f){ return {name: f.webkitRelativePath || f.name}; }), createdAt: new Date().toISOString()};
+  S.turns.push(temp); drawThread();
+  $("#q").value = ""; S.files = []; drawChips(); autosize();
+  var drop = function(){ S.turns = S.turns.filter(function(t){ return t !== temp; }); };
   Promise.all(files.map(readFile)).then(function(payload){
     return ensureConvo().then(function(cid){ asked = cid; return api("/convos/" + cid + "/ask", {method: "POST", body: {question: q, files: payload}}); });
   }).then(function(j){
-    $("#q").value = ""; S.files = []; drawChips(); autosize();
-    if (S.cid === asked){ S.turns.push(j.turn); drawThread(); }       // still looking at the chat it was asked in
+    if (S.cid === asked){                                                // still looking at the chat it was asked in
+      var k = S.turns.indexOf(temp);
+      j.turn.createdAt = j.turn.createdAt || temp.createdAt;
+      if (k >= 0) S.turns[k] = j.turn; else S.turns.push(j.turn);
+      var node = document.getElementById("t-" + temp.id);
+      if (node){ var wrap = document.createElement("div"); wrap.innerHTML = turnHtml(j.turn); node.replaceWith(wrap.lastChild); mountOrbs(); } else drawThread();
+      remember(asked, S.turns);
+    } else drop();
     poll(j.turn.id, asked); loadConvos();
-  }).catch(function(e){ toast(e.message); })
-    .then(function(){ S.sending = false; $("#sendBtn").disabled = false; });
+  }).catch(function(e){
+    drop(); if (S.cid === asked) drawThread();
+    if (!$("#q").value){ $("#q").value = text; S.files = files; drawChips(); autosize(); }     // give the question back to send again
+    toast(e.message);
+  }).then(function(){ S.sending = false; $("#sendBtn").disabled = false; });
 }
 function markRated(tid, value, note, whyDone){
   S.turns.forEach(function(x, k){
@@ -271,19 +340,22 @@ function poll(tid, cid){
       if (at >= 0){
         var old = S.turns[at]; S.turns[at] = t;
         var node = document.getElementById("t-" + tid);
-        if (node && old.status === t.status && (old.draft || "") === (t.draft || "")) { /* nothing new to show */ }
+        var same = old.status === t.status && (old.phase || "") === (t.phase || "");
+        if (node && same && (old.draft || "") === (t.draft || "")) { /* nothing new to show */ }
+        else if (node && same && t.status === "running" && t.draft && t.phase !== "checking") typeTo(t);    // more of the answer: typed out smoothly
         else if (node){
           var th = $("#thread"), near = th.scrollHeight - th.scrollTop - th.clientHeight < 120;       // follow the answer only while the reader is at the bottom
-          var wrap = document.createElement("div"); wrap.innerHTML = turnHtml(t); node.replaceWith(wrap.lastChild);
+          if (t.status !== "running" || t.phase === "checking" || !t.draft) stopTyping(tid);
+          if (t.status === "running" && t.draft && t.phase !== "checking"){ typeTo(t); }
+          else { var wrap = document.createElement("div"); wrap.innerHTML = turnHtml(t); node.replaceWith(wrap.lastChild); mountOrbs(); }
           if (near || t.status !== "running") th.scrollTop = th.scrollHeight;
-          mountOrbs();
         }
         else drawThread();
       }
-      if (t.status === "running") me.timer = setTimeout(tick, 1000);
+      if (t.status === "running") me.timer = setTimeout(tick, t.draft ? POLL_WRITING_MS : POLL_THINKING_MS);
       else {
-        stopPolling(tid);
-        if (me.cid === S.cid) drawThread(); else S.ready[me.cid] = true;     // finished in a chat that is not open: mark it
+        stopPolling(tid); stopTyping(tid);
+        if (me.cid === S.cid){ drawThread(); remember(S.cid, S.turns); } else { S.ready[me.cid] = true; delete S.cache[me.cid]; }     // finished in a chat that is not open: mark it (and read it fresh when opened)
         loadConvos();
       }
     }).catch(function(e){
@@ -295,8 +367,8 @@ function poll(tid, cid){
   tick();
 }
 function stop(){
-  var live = S.turns.filter(function(t){ return t.status === "running"; })[0];
-  if (!live) return;
+  var live = S.turns.filter(function(t){ return t.status === "running" && !t.pending; })[0];
+  if (!live) return;                                                    // still being sent: Stop works once the server has it
   api("/turns/" + live.id + "/cancel", {method: "POST", body: {}}).catch(function(e){ toast(e.message); });
 }
 function autosize(){ var t = $("#q"); t.style.height = "auto"; t.style.height = Math.min(220, t.scrollHeight) + "px"; }
@@ -373,5 +445,5 @@ document.addEventListener("DOMContentLoaded", function(){
   loadConvos().then(function(){ if (m) openConvo(m[1]); });
 });
 
-window.MasterChat = {md: md, esc: esc, turnHtml: turnHtml};
+window.MasterChat = {md: md, esc: esc, turnHtml: turnHtml, S: S, shownDraft: shownDraft};
 })();

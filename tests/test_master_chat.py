@@ -613,7 +613,7 @@ def test_the_answer_and_the_sandbox_steps_are_shown_as_they_arrive(monkeypatch):
     out = C.run_turn([{"role": "user", "content": "q"}], client=client, tools=tools(), system="S", files_sink=sink, on_step=steps.append, on_draft=drafts.append)
     assert out["answer"] == "Spend, up" and saved == [("F9", 0)] and [f["name"] for f in out["files"]] == ["a.xlsx"]
     assert [s["kind"] for s in steps] == ["code", "output", "file"]                 # each once: from the stream, not again from the whole message
-    assert drafts[0] == "Spend " and drafts[1] == "Spend, up" and drafts[-1] == ""
+    assert drafts == ["Spend ", "Spend, up"]                                        # a final answer is not cleared before it is saved (no flash of "Thinking")
 
 
 def test_a_progress_event_that_fails_does_not_break_the_answer(monkeypatch):
@@ -982,11 +982,13 @@ def test_only_an_admin_gets_the_steps_from_the_api(monkeypatch):
     from tracker import master_chat
     monkeypatch.setattr(master_chat, "read_turn", lambda t: t)
     t = {"id": "t", "status": "done", "steps": [{"kind": "tool", "label": "x"}], "usage": {"cost_usd": 0.1}}
-    with appmod.app.test_request_context():
+    with appmod.app.test_request_context("/?steps=1"):
         monkeypatch.setattr(appmod, "_pm_is_admin", lambda: False)
         assert "steps" not in appmod._master_turn_view(dict(t)) and "usage" not in appmod._master_turn_view(dict(t))
         monkeypatch.setattr(appmod, "_pm_is_admin", lambda: True)
         assert appmod._master_turn_view(dict(t))["steps"] == t["steps"]
+    with appmod.app.test_request_context("/"):                       # the page's own polls never ask: an admin's are as light as anyone's
+        assert "steps" not in appmod._master_turn_view(dict(t)) and "usage" not in appmod._master_turn_view(dict(t))
 
 
 def test_every_element_the_script_uses_is_on_the_page_and_nothing_has_a_dash():
@@ -1112,6 +1114,7 @@ def test_a_turn_cut_off_by_a_deploy_is_started_again_once_as_its_owner_when_its_
     rs.started.clear()
     assert c.get(API + "/turns/" + tid).get_json()["turn"]["status"] == "running" and not rs.started          # its worker is alive: left alone
     rs.dead = {tid}
+    rs.turns[tid]["createdAt"] = (datetime.now(timezone.utc) - timedelta(seconds=60)).isoformat()             # no sign of life for a minute (a restart is tried after 45 s)
     again = []
     import tracker.master_chat as MC
     real = MC.resume
@@ -1251,7 +1254,9 @@ def test_polling_does_not_read_the_working_steps_unless_the_asker_is_an_admin(rs
     assert asked and set(asked) == {False}                                     # a teammate's poll, once a second, never fetches the steps
     monkeypatch.setattr(appmod, "ADMIN_EMAILS", {STAFF})
     asked.clear()
-    assert c.get(API + "/turns/" + tid).status_code == 200 and set(asked) == {True}
+    assert c.get(API + "/turns/" + tid).status_code == 200 and set(asked) == {False}          # an admin's page polls are light too
+    asked.clear()
+    assert c.get(API + "/turns/" + tid + "?steps=1").status_code == 200 and set(asked) == {True}   # an admin checking a turn asks for them
 
 
 def test_the_light_turn_read_leaves_out_only_the_steps():
@@ -1315,3 +1320,108 @@ def test_metrics_cost_is_asked_for_as_cost_micros_and_nothing_else_changes():
     assert err is None and q == "SELECT campaign.name, metrics.cost_micros, metrics.clicks FROM campaign WHERE metrics.cost > 50 ORDER BY metrics.cost_micros DESC LIMIT 10"
     keep = "SELECT metrics.cost_micros, metrics.cost_per_conversion, metrics.average_cost FROM campaign"
     assert T.check_gaql(keep) == (keep, None)
+
+
+# ── speed (2026-12-10 audit) ───────────────────────────────────────────────
+
+def test_every_row_has_every_selected_column_so_the_code_never_fails_on_a_missing_metric():
+    q = "SELECT campaign.name, ad_group_criterion.keyword.match_type, metrics.cost_micros, metrics.conversions FROM keyword_view WHERE segments.date DURING LAST_7_DAYS"
+    assert T.select_columns(q) == ["campaign.name", "adGroupCriterion.keyword.matchType", "metrics.costMicros", "metrics.cost", "metrics.conversions"]
+    rows, cols = T.complete_rows(q, [{"campaign.name": "A", "metrics.costMicros": 5000000, "metrics.cost": 5.0, "extra.field": 1}])
+    assert rows[0]["metrics.conversions"] == 0 and rows[0]["adGroupCriterion.keyword.matchType"] is None and rows[0]["metrics.cost"] == 5.0
+    assert cols[-1] == "extra.field" and set(rows[0]) == set(cols)
+    assert T.complete_rows(q, [])[1][:2] == ["campaign.name", "adGroupCriterion.keyword.matchType"]          # an empty result still names its columns
+    out = json.loads(tools(Ads(rows=[{"campaign": {"name": "Brand"}}])).google_ads_query({"account": "1234567890", "query": "SELECT campaign.name, metrics.clicks FROM campaign WHERE segments.date DURING LAST_7_DAYS"}))
+    assert out["rows"] == [{"campaign.name": "Brand", "metrics.clicks": 0}] and out["columns"] == ["campaign.name", "metrics.clicks"]
+    assert 'columns=r.get("columns")' in C.SANDBOX_GUIDE
+
+
+def _code_result(stdout, rc=1):
+    return {"type": "code_execution_tool_result", "tool_use_id": "s", "content": {"type": "code_execution_result", "stdout": stdout, "stderr": "", "return_code": rc}}
+
+
+def test_a_sandbox_that_stopped_answering_is_replaced_with_the_files_copied_in():
+    stuck = '{"status": "detection_timeout", "error": "Detection timed out after 90.0s"}'
+    script = [msg([{"type": "server_tool_use", "id": "s", "name": "code_execution", "input": {"code": "print('ok')"}}, _code_result(stuck)], stop="pause_turn", container="c_old"),
+              msg([{"type": "text", "text": "Done."}], container="c_new")]
+    out, client, steps, conts = run(script, container="c_old", reattach=lambda: [{"type": "container_upload", "file_id": "file_in_1"}])
+    assert out["answer"] == "Done." and client.calls[0]["container"] == "c_old" and "container" not in client.calls[1]
+    assert conts[0] is None and conts[-1] == "c_new" and out["usage"]["timing"]["sandboxResets"] == 1
+    last = client.calls[1]["messages"][-1]
+    assert last["role"] == "user" and last["content"][0] == {"type": "container_upload", "file_id": "file_in_1"} and "fresh one" in last["content"][-1]["text"]
+    assert any("stopped answering" in s["label"] for s in steps)
+    # a code run that only failed (a KeyError) keeps its sandbox
+    out, client, _, conts = run([msg([_code_result("KeyError: 'x'")], stop="pause_turn", container="c1"), msg([{"type": "text", "text": "ok"}], container="c1")], container="c1")
+    assert client.calls[1]["container"] == "c1" and None not in conts
+
+
+def test_the_sandbox_is_not_replaced_while_its_code_waits_for_a_tool_and_at_most_twice():
+    stuck = "Detection timed out after 90.0s"
+    code_call = [{"type": "server_tool_use", "id": "s", "name": "code_execution", "input": {}}, _code_result(stuck),
+                 {"type": "tool_use", "id": "tu", "name": "find_account", "input": {"query": "a"}, "caller": {"type": "code_execution_20260120", "tool_id": "s"}}]
+    out, client, _, _ = run([msg(code_call, stop="tool_use", container="c1"), msg([{"type": "text", "text": "ok"}], container="c1")], container="c1")
+    assert client.calls[1]["container"] == "c1"                                    # the paused code gets its tool result in the same sandbox
+    again = [msg([_code_result(stuck)], stop="pause_turn", container="c%d" % i) for i in range(4)] + [msg([{"type": "text", "text": "ok"}], container="c9")]
+    out, client, _, _ = run(again, container="c0")
+    assert out["usage"]["timing"]["sandboxResets"] == 2
+
+
+def test_the_answer_stays_on_screen_while_its_figures_are_checked(monkeypatch):
+    monkeypatch.setattr(C, "DRAFT_EVERY_S", 0)
+    drafts, phases = [], []
+    first = (msg([{"type": "text", "text": "Spend was $9,999.00."}]), [ev("text", text="Spend was $9,999.00.")])
+    second = (msg([{"type": "text", "text": "Spend was $1,234.00."}]), [ev("text", text="Spend was $1,2"), ev("text", text="34.00.")])
+    out = C.run_turn([{"role": "user", "content": [{"type": "text", "text": "The export says spend 1234.00 and 77 leads."}]}], client=Client([first, second]), tools=tools(Ads(rows=[])),
+                     system="S", files_sink=lambda f: None, on_draft=drafts.append, on_phase=phases.append)
+    assert phases == ["checking"] and out["usage"]["verify"]["repaired"]
+    assert drafts == ["Spend was $9,999.00.", "Spend was $9,999.00."]           # shown, then held while the check runs: the repair's half text never flashes up
+    assert "Spend was $1,2" not in drafts
+
+
+def test_each_question_records_where_its_time_went():
+    out, _, _, _ = run([msg([{"type": "tool_use", "id": "tu", "name": "find_account", "input": {"query": "acme"}}], stop="tool_use"), msg([{"type": "text", "text": "ok"}])])
+    tm = out["usage"]["timing"]
+    assert len(tm["calls"]) == 2 and all(len(c) == 2 for c in tm["calls"]) and tm["modelS"] >= 0 and tm["toolsS"] >= 0 and tm["sandboxResets"] == 0
+
+
+def test_a_checked_answer_and_a_question_being_sent_are_drawn():
+    html = node_turn({"id": "t", "status": "running", "question": "q", "draft": "**$5** total", "phase": "checking"})
+    assert "mx-checking" in html and "<b>$5</b>" in html and "Double-checking the figures" in html and "mx-caret" not in html and "busy" not in html
+    pending = node_turn({"id": "pending1", "pending": True, "status": "running", "question": "how much?", "createdAt": "2026-12-10T10:00:00Z"})
+    assert 'class="mx-u fresh"' in pending and "Thinking" in pending
+    assert 'class="mx-u"' in node_turn({"id": "t", "status": "done", "question": "q", "answer": "A"})       # an old question does not slide in again on every redraw
+
+
+def test_the_answer_being_typed_ends_on_a_whole_word():
+    script = "global.window={};global.document={addEventListener:function(){}};" + read("static/js/master_chat.js") + r""";
+      var M = window.MasterChat, t = {id: "t", draft: "Spend rose to $1,200 in October"};
+      M.S.typers.t = {text: t.draft, shown: 8, raf: 0, last: 0};
+      var a = M.shownDraft(t);
+      M.S.typers.t.shown = 999; var b = M.shownDraft(t);
+      var c = M.shownDraft({id: "t", draft: "a newer draft"});
+      process.stdout.write(JSON.stringify([a, b, c]));"""
+    a, b, c = json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout)
+    assert a == "Spend rose" and b == "Spend rose to $1,200 in October" and c == "a newer draft"
+
+
+def test_the_page_stays_light_to_draw():
+    css = read("static/css/master_chat.css")
+    tail = css[css.index("Smooth on every laptop"):]
+    for sel in (".mx-side", ".mx-main", ".mx-box", ".mx-sug"):
+        assert sel in tail
+    assert "backdrop-filter:none" in tail and "body.mx-page .amb-b{animation:none}" in tail and ".mx-thread{scroll-behavior:auto" in tail
+    js = read("static/js/master_chat.js")
+    assert "POLL_WRITING_MS = 450" in js and "requestAnimationFrame" in js and C.DRAFT_EVERY_S <= 0.5
+
+
+def test_a_poll_of_a_live_turn_makes_no_restart_claim(rs, monkeypatch):
+    c = client_as(STAFF)
+    cid = c.post(API + "/convos", json={}).get_json()["convo"]["id"]
+    tid = c.post(API + "/convos/%s/ask" % cid, json={"question": "hi"}).get_json()["turn"]["id"]
+    claims = []
+    real = rs.claim_dead
+    from tracker import master_store
+    monkeypatch.setattr(master_store, "claim_dead", lambda *a: (claims.append(a), real(*a))[1])
+    for _ in range(3):
+        assert c.get(API + "/turns/" + tid).status_code == 200
+    assert claims == []                                                         # a turn that beat recently is alive: no database write on each poll

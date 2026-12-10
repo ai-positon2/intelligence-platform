@@ -175,7 +175,7 @@ body.mx-page .footer-note,body.mx-page #kpal-toast{display:none}
 .mx-sug:hover{box-shadow:0 14px 30px -18px var(--pm-a)}
 
 .mx-bub{background:linear-gradient(135deg,color-mix(in srgb,var(--pm-a) 20%,transparent),color-mix(in srgb,var(--pm-a2) 14%,transparent));border-color:color-mix(in srgb,var(--pm-a) 30%,transparent);box-shadow:0 8px 24px -16px var(--pm-a)}
-.mx-u{animation:mxIn .35s cubic-bezier(.2,.7,.2,1) both}
+.mx-u.fresh{animation:mxIn .35s cubic-bezier(.2,.7,.2,1) both}            /* only a question just asked slides in, not every bubble each time the thread is drawn */
 @keyframes mxIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 .mx-a>.mx-mark{box-shadow:0 0 22px -3px var(--pm-a)}
 .mx-ans h3{padding-bottom:6px;border-bottom:1px solid var(--pm-line)}
@@ -208,3 +208,21 @@ body.mx-page .footer-note,body.mx-page #kpal-toast{display:none}
 .mx-ci.live .mx-cbtn .w{color:var(--pm-a)}
 @keyframes mxPulse{0%,100%{opacity:.35}50%{opacity:1}}
 @media (prefers-reduced-motion:reduce){.mx-dot{animation:none}}
+
+/* the answer on screen while its figures are checked against the data */
+.mx-checking{opacity:.78;transition:opacity .3s}
+.mx-checkline{display:flex;align-items:center;gap:10px;margin-top:10px;font-size:13px;color:var(--pm-muted)}
+.mx-spin{width:13px;height:13px;border-radius:50%;border:2px solid color-mix(in srgb,var(--pm-a) 30%,transparent);border-top-color:var(--pm-a);animation:mxSpin .8s linear infinite}
+@keyframes mxSpin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.mx-spin{animation:none}}
+
+/* Smooth on every laptop (2026-12-10). The glass panels no longer blur what is behind them, and the page's background stops drifting here:
+   together they made the browser blur the whole window again on every frame (four nested blurs over a moving, already blurred background)
+   while an answer streamed. The background is a soft blur already, so a slightly more solid panel looks the same. */
+body.mx-page .amb-b{animation:none}
+.pm.mx .mx-side,.pm.mx .mx-main,.pm.mx .mx-box,.pm.mx .mx-sug{-webkit-backdrop-filter:none;backdrop-filter:none}
+.pm.mx .mx-side,.pm.mx .mx-main{background:rgba(12,15,28,.82)}
+[data-theme="light"] .pm.mx .mx-side,[data-theme="light"] .pm.mx .mx-main{background:rgba(255,255,255,.92)}
+/* the thread follows a streaming answer instantly: a smooth scroll restarted on every update made the text chase the reader, and the page
+   lost track of whether the reader was at the bottom while one was still gliding */
+.mx-thread{scroll-behavior:auto;overflow-anchor:none}

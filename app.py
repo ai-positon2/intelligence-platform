@@ -7144,13 +7144,19 @@ def _master_convo_or_404(cid):
 def _master_turn_view(t):
     from tracker import master_chat
     t = master_chat.read_turn(t)
-    keep = ("id", "convoId", "createdAt", "finishedAt", "status", "question", "filesIn", "answer", "filesOut", "sources", "error", "draft", "rating", "ratingNote")
+    keep = ("id", "convoId", "createdAt", "finishedAt", "status", "question", "filesIn", "answer", "filesOut", "sources", "error", "draft", "phase", "rating", "ratingNote")
     out = {k: t.get(k) for k in keep}
     out["cost"] = (t.get("usage") or {}).get("cost_usd")
-    if _pm_is_admin():                                   # the working steps (queries, code, output) are for admins checking a turn; the page never shows them
+    if _master_want_steps():                             # the working steps (queries, code, output) are for admins checking a turn (?steps=1); the page never shows them
         out["usage"] = t.get("usage") or {}
         out["steps"] = t.get("steps") or []
     return out
+
+
+def _master_want_steps():
+    """Admins get a turn's working steps and usage only when they ask (?steps=1). The page polls every half second and never shows them, and on a long
+    turn they are over 100 KB: sending them on every poll made the page slow for admins."""
+    return _pm_is_admin() and request.args.get("steps") == "1"
 
 
 class _MasterAds:
@@ -7206,6 +7212,17 @@ def _master_tools_factory(email, user=None):
         return master_tools.Tools(route=call, accounts=lambda: _vimi_accounts(call), web=_vimi_web, local=_vimi_locals(email), is_admin=admin,
                                   hidden=hidden, knowledge=knowledge, ads=_MasterAds(), scope=email, notes=_MasterNotes(email))
     return make, hidden, admin, user
+
+
+def _master_quiet(turn):
+    """True when a running turn has shown no sign of life for long enough that its worker may be gone. Only then is a restart tried: the claim is a
+    database write, and the page polls twice a second."""
+    from tracker import master_chat
+    seen = turn.get("beatAt") or turn.get("createdAt")
+    try:
+        return (datetime.now(timezone.utc) - datetime.fromisoformat(seen)).total_seconds() > master_chat.RESUME_AFTER_S
+    except (TypeError, ValueError):
+        return True
 
 
 def _master_resume(turn):
@@ -7270,7 +7287,7 @@ def master_chat_convo(cid):
     from tracker import master_store
     try:
         convo = _master_convo_or_404(cid)
-        turns = [_master_turn_view(t) for t in master_store.list_turns(cid, steps=_pm_is_admin())]
+        turns = [_master_turn_view(t) for t in master_store.list_turns(cid, steps=_master_want_steps())]
     except master_store.StoreUnavailable as e:
         return _pm_store_error(e)
     return jsonify(convo={k: convo.get(k) for k in ("id", "title", "createdAt", "updatedAt")}, turns=turns)
@@ -7382,15 +7399,15 @@ def master_chat_turn(tid):
     if not MASTER_ID.match(tid or ""):
         abort(404)
     try:
-        t = master_store.get_turn(tid, steps=_pm_is_admin())
+        t = master_store.get_turn(tid, steps=_master_want_steps())
     except master_store.StoreUnavailable as e:
         return _pm_store_error(e)
     if not _master_owner_ok(t):
         abort(404)
-    if t.get("status") == "running":
+    if t.get("status") == "running" and _master_quiet(t):
         try:
             if _master_resume(t):
-                t = master_store.get_turn(tid, steps=_pm_is_admin()) or t
+                t = master_store.get_turn(tid, steps=_master_want_steps()) or t
         except Exception:                                                    # noqa: BLE001 (a failed restart is shown as the turn's own failure after a while)
             app.logger.exception("master: could not start turn %s again", tid)
     return jsonify(turn=_master_turn_view(t))
