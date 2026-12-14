@@ -329,3 +329,13 @@ def test_a_tick_redraws_every_message_that_lists_the_item_not_only_the_one_click
     redrawn = {u[1]: u[3] for u in d2.updated}
     assert set(redrawn) == {ts1, ts2}                                                                       # yesterday's message was redrawn as well
     assert [o["value"] for o in redrawn[ts1][3]["elements"][0]["initial_options"]] == [a]
+
+
+def test_a_note_says_why_the_list_is_in_the_channel():
+    s, d = Store(), Deliver()
+    t.run(s, d, groups=GROUPS, people=PEOPLE, ask=asker({"Siddesh": TWO}), now=NOW, note="The canvas was not updated (Canvas read: files.info: missing_scope). Posting here instead.")
+    last = d.posted[0][2][-1]
+    assert last["type"] == "context" and "missing_scope" in last["elements"][0]["text"]
+    s2, d2 = Store(), Deliver()
+    t.run(s2, d2, groups=GROUPS, people=PEOPLE, ask=asker({"Siddesh": TWO}), now=NOW)
+    assert "canvas" not in json.dumps(d2.posted[0][2]).lower()
