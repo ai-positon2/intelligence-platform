@@ -253,7 +253,7 @@ def due(store, now):
     return not any(str(r.get("at") or "")[:10] == today for r in (store.state_get(KEY_RUNS) or []))
 
 
-def run(store, deliver, *, groups, people, ask, channel=DEFAULT_CHANNEL, now=None, skip=None, owner=None):
+def run(store, deliver, *, groups, people, ask, channel=DEFAULT_CHANNEL, now=None, skip=None, owner=None, note=None):
     """Ask for each manager's items, post one message. `ask(am, accounts, done_texts)` returns the agent's answer text. `skip(text)` says an item is about
     an account that is not managed any more: such an item is never listed, and one still open from an earlier day is retired. `owner(text)` names the manager
     an item belongs to when its account is fixed to one (or None): the item goes to that manager's list, and one still open under someone else moves to them.
@@ -305,7 +305,10 @@ def run(store, deliver, *, groups, people, ask, channel=DEFAULT_CHANNEL, now=Non
     if sections:
         label = now.strftime("%a %d %b %Y")
         try:
-            ts = deliver.post_message(channel, summary_text(sections), build_blocks(sections, items, people, label, today))
+            blocks = build_blocks(sections, items, people, label, today)
+            if note:                                                                # why this list is here and not in the canvas
+                blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": str(note)[:300]}]})
+            ts = deliver.post_message(channel, summary_text(sections), blocks)
         except Exception as e:                                                      # noqa: BLE001 (nothing is remembered, so the next run lists them again)
             record["errors"].append("Slack: %s" % str(e)[:200])
         else:
