@@ -73,11 +73,12 @@ def groups_from_rows(rows):
     return {am: sorted(a, key=str.lower) for am, a in sorted(out.items(), key=lambda kv: kv[0].lower())}
 
 
-def prompt_for(am, accounts, done_texts, today):
+def prompt_for(am, accounts, done_texts, today, *, window="the last three days", listed=None):
+    on_list = ("\n\nThese are already on the list, do not list them again or anything meaning the same:\n- " + "\n- ".join(listed[:60])) if listed else ""
     done = ("\n\nThese were already done, do not list them again or anything meaning the same:\n- " + "\n- ".join(done_texts[:40])) if done_texts else ""
     return (
         "Today is %s. You are preparing the daily to-do list for the account manager %s, who manages these accounts: %s.\n\n"
-        "Search Slack, the meeting notes, email and the budget snapshot for the last three days and list the things this person needs to DO today "
+        "Search Slack, the meeting notes, email and the budget snapshot for %s and list the things this person needs to DO today "
         "on those accounts: follow-ups promised on calls, client requests waiting for an answer, changes agreed but not made yet, budget or pacing "
         "problems that need action. Only include something a source actually says; never invent or pad. Fewer than %d items is fine, and an empty "
         "list is right when nothing needs doing.\n\n"
@@ -88,7 +89,7 @@ def prompt_for(am, accounts, done_texts, today):
         "Put the tasks first and the reviews after them, and never use a review for work this person must do themselves.\n\n"
         "Each item is ONE short sentence of at most 110 characters that starts with the account name, then a colon, and says what to do; "
         "leave out the dates, amounts and background unless they are the point, and never end a sentence with an ellipsis. Reply with ONLY this JSON and nothing else: "
-        '{"items": ["...", "..."]}%s' % (today, am, "; ".join(accounts), MAX_PER_AM + 1, am, am, done)
+        '{"items": ["...", "..."]}%s' % (today, am, "; ".join(accounts), window, MAX_PER_AM + 1, am, am, done + on_list)
     )
 
 

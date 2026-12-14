@@ -6579,23 +6579,41 @@ def _start_timers():
 # SLACK_SIGNING_SECRET. The channel is FEEDBACK_TODO_CHANNEL (C05SWCJHMDF unless set).
 
 def _todo_run(trigger, force=False):
-    from tracker import paid_dailytodo as dtd, paid_feedback, market_radar_deliver
+    from tracker import paid_dailytodo as dtd, paid_dailytodo_canvas as dtc, paid_feedback, market_radar_deliver
     store = _mon_store()
     if not store.claim("dailytodo:lock", 20 * 60):
         return
     try:
-        if not force and not dtd.due(store, datetime.now(timezone.utc)):                # another worker or GitHub already sent today's list
+        use_canvas = os.environ.get("TODO_USE_CANVAS", "1").strip() != "0"
+        now = datetime.now(timezone.utc)
+        kind = None
+        if use_canvas:
+            kind = "daily" if force and now.weekday() <= 4 else dtc.next_run(store, now)
+            if kind is None:
+                return
+        elif not force and not dtd.due(store, now):                                  # another worker or GitHub already sent today's list
             return
         from tracker import paid_am
         rows, _source, _problem = _am_rows()
         extra = paid_am.dropped_names(_am_rows_raw()[0])                            # the accounts the team no longer manages, by the names the sheet uses
         client = paid_feedback.default_client()
 
-        def ask(am, accounts, done):
-            answer, _used = paid_feedback.run_loop([{"role": "user", "content": dtd.prompt_for(am, accounts, done, datetime.now(timezone.utc).date().isoformat())}], client=client)
+        def ask(am, accounts, done, listed=None, how="daily"):
+            window = dtc.WINDOW_HOURLY if how == "hourly" else "the last three days"
+            prompt = dtd.prompt_for(am, accounts, done, datetime.now(timezone.utc).date().isoformat(), window=window, listed=listed if how == "hourly" else None)
+            answer, _used = paid_feedback.run_loop([{"role": "user", "content": prompt}], client=client)
             return answer
-        dtd.run(store, market_radar_deliver, groups=dtd.groups_from_rows(rows), people=_am_people(), ask=ask,
-                channel=os.environ.get("FEEDBACK_TODO_CHANNEL", "").strip() or dtd.DEFAULT_CHANNEL, skip=lambda text: paid_am.mentions_dropped(text, extra), owner=paid_am.owner_of)
+        groups, skip = dtd.groups_from_rows(rows), (lambda text: paid_am.mentions_dropped(text, extra))
+        channel = os.environ.get("FEEDBACK_TODO_CHANNEL", "").strip() or dtd.DEFAULT_CHANNEL
+        if use_canvas:
+            rec = dtc.run(store, dtc.Canvas(), groups=groups, ask=ask, skip=skip, owner=paid_am.owner_of, kind=kind)
+            if rec["errors"] and rec["errors"][0].startswith("Canvas read") and kind == "daily":       # the canvas cannot be read (a missing Slack scope): the list still goes out in the channel
+                log.warning("daily to-do canvas could not be read (%s): posting the list in the channel instead", rec["errors"][0])
+                dtd.run(store, market_radar_deliver, groups=groups, people=_am_people(), ask=lambda am, accounts, done: ask(am, accounts, done),
+                        channel=channel, skip=skip, owner=paid_am.owner_of)
+            return
+        dtd.run(store, market_radar_deliver, groups=groups, people=_am_people(), ask=lambda am, accounts, done: ask(am, accounts, done),
+                channel=channel, skip=skip, owner=paid_am.owner_of)
     except Exception as e:                                                          # noqa: BLE001
         log.warning("daily to-do run failed: %s", e)
     finally:
@@ -6616,11 +6634,12 @@ def paid_dailytodo_scheduled():
 
 
 def _todo_timer():
-    from tracker import paid_dailytodo as dtd
+    from tracker import paid_dailytodo as dtd, paid_dailytodo_canvas as dtc
     time.sleep(30)
     while True:
         try:
-            if dtd.due(_mon_store(), datetime.now(timezone.utc)):
+            now = datetime.now(timezone.utc)
+            if (dtc.next_run(_mon_store(), now) is not None) if os.environ.get("TODO_USE_CANVAS", "1").strip() != "0" else dtd.due(_mon_store(), now):
                 _todo_run("platform timer")
         except Exception as e:                                                      # noqa: BLE001 (the timer never stops)
             log.warning("daily to-do timer: %s", e)

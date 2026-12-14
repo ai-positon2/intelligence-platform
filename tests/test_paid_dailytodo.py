@@ -231,6 +231,7 @@ def test_the_list_is_due_on_weekdays_from_nine_ist_until_noon_utc_and_only_once_
 
 def test_a_run_started_twice_in_a_day_sends_once_unless_forced(monkeypatch, store):
     ran = []
+    monkeypatch.setenv("TODO_USE_CANVAS", "0")                                       # this is the chat list; the canvas has its own tests
     monkeypatch.setattr(t, "due", lambda s, now: not ran)
     monkeypatch.setattr(app_module, "_am_rows", lambda: ([], "", ""))
     monkeypatch.setattr(t, "run", lambda *a, **k: ran.append(1))

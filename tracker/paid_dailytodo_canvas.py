@@ -1,0 +1,301 @@
+"""Paid Marketing Agents: the daily to-do list written into a Slack canvas, refreshed every hour on weekdays.
+
+The canvas (#ppc-account-managers, "Account Managers Task List") is owned by this module: every run reads it, takes the ticks people made, and writes it again.
+
+  * one block per day, the newest on top, a divider line between days; in a block a name per account manager and a check list (a ticked box is struck out by Slack and stays);
+  * an item lives in ONE block, the last day it was listed: an open item moves up into today's block each morning, a done item stays where it was ticked, so nothing is shown twice;
+  * the morning run (09:00 IST) asks what each manager has to do and carries every open item; the hourly runs (to 18:30 IST) ask only what is new in the last few hours and add it
+    to today's block with the time it was added;
+  * a tick is read from the canvas before it is rewritten (a rewrite that did not would untick it). When the canvas cannot be read the run stops and writes nothing.
+
+State is the daily to-do's (tracker/paid_dailytodo.py): items {am, text, status, firstOn, ...} plus `lastOn` (the day last listed) and `addedAt` (set on an item the hourly run found).
+No network here beyond `Canvas`: the agent's answers and the clock are passed in.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import hashlib
+import html
+import os
+import re
+
+import requests
+
+from . import paid_dailytodo as dtd
+
+DEFAULT_CANVAS = "F0CT6B5FN64"
+TITLE = "Account Managers Task List"
+KEY_STATE = "dailytodo:canvas"
+DAYS_SHOWN = 14                       # days of history kept in the canvas (an open item is always shown)
+IST = dt.timedelta(hours=5, minutes=30)
+HOURLY_FROM = (4, 30)                 # 10:00 IST
+HOURLY_UNTIL = (13, 0)                # 18:30 IST
+HOURLY_GAP_MIN = 55
+WINDOW_HOURLY = "the last three hours"
+NOTE = "Kept up to date by the daily to-do agent: new tasks are added every hour on weekdays. Tick a task when it is done: it is struck out and stays here for later days. Please do not type in this canvas, the agent rewrites it."
+
+
+class CanvasError(RuntimeError):
+    pass
+
+
+class Canvas:
+    """Reads and rewrites one Slack canvas with the platform's bot (SLACK_BOT_TOKEN: scopes canvases:read, canvases:write, files:read)."""
+
+    def __init__(self, canvas_id=None, token=None):
+        self.id = canvas_id or os.environ.get("TODO_CANVAS_ID", "").strip() or DEFAULT_CANVAS
+        self.token = token or os.environ.get("SLACK_BOT_TOKEN", "")
+
+    def _api(self, method, payload):
+        if not self.token:
+            raise CanvasError("SLACK_BOT_TOKEN is not set")
+        r = requests.post("https://slack.com/api/" + method, json=payload, headers={"Authorization": "Bearer " + self.token}, timeout=30)
+        d = r.json()
+        if not d.get("ok"):
+            raise CanvasError("%s: %s" % (method, d.get("error") or r.status_code))
+        return d
+
+    def read(self):
+        """The canvas as text (HTML or markdown, whatever Slack serves): see `parse_checks`."""
+        info = self._api("files.info", {"file": self.id}).get("file") or {}
+        url = info.get("url_private_download") or info.get("url_private")
+        if not url:
+            raise CanvasError("files.info gave no address for the canvas")
+        r = requests.get(url, headers={"Authorization": "Bearer " + self.token}, timeout=30)
+        if r.status_code != 200:
+            raise CanvasError("reading the canvas: HTTP %d" % r.status_code)
+        return r.text
+
+    def write(self, markdown):
+        self._api("canvases.edit", {"canvas_id": self.id, "changes": [{"operation": "replace", "document_content": {"type": "markdown", "markdown": markdown}}]})
+
+
+# ── Reading ticks ───────────────────────────────────────────────────────────
+
+_STAMP = re.compile(r"\s·\s(?:assigned|added|done)\b.*$", re.S)
+_MD_ITEM = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+\[([ xX])\]\s+(.+?)\s*$", re.M)
+_LI = re.compile(r"<li\b([^>]*)>(.*?)</li>", re.S | re.I)
+
+
+def _item_text(raw):
+    return dtd.norm(_STAMP.sub("", html.unescape(re.sub(r"<[^>]+>", " ", raw)).replace("\\", "")).strip())
+
+
+def parse_checks(content):
+    """{normalised item text: True when ticked} for every check box item in the canvas text. Understands markdown ("- [x] text") and the HTML Slack serves
+    (a list item marked checked in its class, a data or aria attribute, or a checked input). {} when the text holds no check list."""
+    out = {}
+    text = str(content or "")
+    for m in _MD_ITEM.finditer(text):
+        out[_item_text(m.group(2))] = m.group(1).lower() == "x"
+    for m in _LI.finditer(text):
+        attrs, inner = m.group(1), m.group(2)
+        box = re.search(r'type=["\']?checkbox', inner, re.I) or re.search(r"check", attrs, re.I)
+        if not box:
+            continue
+        ticked = bool(re.search(r'(?<![a-z-])checked(?!=["\']?(?:false|0))|data-checked=["\']?true|aria-checked=["\']?true|class=["\'][^"\']*\bchecked\b', attrs + " " + inner, re.I)) and not re.search(r'(?:data|aria)-checked=["\']?false', attrs + inner, re.I)
+        out[_item_text(inner)] = ticked
+    out.pop("", None)
+    return out
+
+
+def apply_checks(items, checks, now):
+    """Copies the ticks found in the canvas into `items`. Returns how many items changed."""
+    by = {}
+    for k, v in items.items():
+        if _listed_on(v) and v.get("status") in ("open", "done"):
+            by.setdefault(dtd.norm(v["text"]), []).append(k)
+    changed = 0
+    for text, ticked in checks.items():
+        for k in by.get(text, []):
+            want = "done" if ticked else "open"
+            if items[k]["status"] != want:
+                items[k].update(status=want, doneBy="canvas" if ticked else "", doneAt=now.isoformat() if ticked else "")
+                changed += 1
+    return changed
+
+
+# ── Writing ─────────────────────────────────────────────────────────────────
+
+def _esc(t):
+    return re.sub(r"([\\`*_\[\]<>])", r"\\\1", str(t or ""))
+
+
+def _clock(iso):
+    """The time of day in IST ("2:05 pm") of a UTC time."""
+    try:
+        t = dt.datetime.fromisoformat(iso) + IST
+    except ValueError:
+        return ""
+    h = t.hour % 12 or 12
+    return "%d:%02d %s" % (h, t.minute, "am" if t.hour < 12 else "pm")
+
+
+def _listed_on(v):
+    return v.get("lastOn") or (v.get("doneAt") or "")[:10] or v.get("firstOn") or ""
+
+
+def _line(v, today):
+    box = "[x]" if v["status"] == "done" else "[ ]"
+    if v["status"] == "done":
+        stamp = " · done %s" % _day(v.get("doneAt", "")[:10]) if v.get("doneAt") else ""
+    elif v.get("addedAt") and v.get("firstOn") == today:
+        stamp = " · added %s" % _clock(v["addedAt"])
+    else:
+        stamp = " · " + dtd._assigned(v.get("firstOn", ""), today) if v.get("firstOn") else ""
+    return "- %s %s%s" % (box, _esc(v["text"]), stamp)
+
+
+def _day(iso):
+    try:
+        d = dt.date.fromisoformat(iso)
+    except ValueError:
+        return ""
+    return "%d %s" % (d.day, d.strftime("%b"))
+
+
+def render(items, now):
+    """The canvas as markdown: the title, a note, then one block per day, newest first, with a divider line above each."""
+    today = now.date().isoformat()
+    try:
+        cutoff = (now.date() - dt.timedelta(days=DAYS_SHOWN)).isoformat()
+    except OverflowError:
+        cutoff = ""
+    days = {}
+    for k, v in items.items():
+        if v.get("status") not in ("open", "done"):
+            continue
+        day = _listed_on(v)
+        if not day or (v["status"] == "done" and day < cutoff):
+            continue
+        days.setdefault(day, {}).setdefault(v["am"], []).append(v)
+    out = ["# " + TITLE, "", "_" + NOTE + "_"]
+    for day in sorted(days, reverse=True):
+        try:
+            label = dt.date.fromisoformat(day).strftime("%a %d %b %Y")
+        except ValueError:
+            label = day
+        mine = days[day]
+        n = sum(len(x) for x in mine.values())
+        done = sum(1 for x in mine.values() for v in x if v["status"] == "done")
+        bits = ["%d item%s" % (n, "" if n == 1 else "s"), "%d done" % done]
+        if day == today:
+            bits.append("updated %s IST" % _clock(now.isoformat()))
+        out += ["", "---", "", "## " + label, "", "_" + " · ".join(bits) + "_"]
+        for am in sorted(mine, key=str.lower):
+            rows = sorted(mine[am], key=lambda v: (dtd.is_review(v["text"]), v.get("firstOn", ""), v["text"]))
+            out += ["", "**%s**" % _esc(am), ""] + [_line(v, today) for v in rows]
+    return "\n".join(out) + "\n"
+
+
+# ── The runs ────────────────────────────────────────────────────────────────
+
+def next_run(store, now):
+    """"daily" when the morning run is due, "hourly" when an hourly refresh is, else None. Weekdays only. A record without a kind is a morning run."""
+    if now.weekday() > 4:
+        return None
+    today = now.date().isoformat()
+    runs = [r for r in (store.state_get(dtd.KEY_RUNS) or []) if str(r.get("at") or "")[:10] == today]
+    if not any(r.get("kind", "daily") == "daily" and not r.get("errors") for r in runs) and (now.hour, now.minute) >= dtd.SEND_FROM and now.hour < dtd.SEND_UNTIL_HOUR:
+        return "daily"
+    if not (HOURLY_FROM <= (now.hour, now.minute) < HOURLY_UNTIL):
+        return None
+    if not any(r.get("kind", "daily") == "daily" and not r.get("errors") for r in runs):
+        return None
+    last = max((r["at"] for r in runs), default="")
+    try:
+        if last and (now - dt.datetime.fromisoformat(last)).total_seconds() < HOURLY_GAP_MIN * 60:
+            return None
+    except ValueError:
+        pass
+    return "hourly"
+
+
+def plan_new(items, am, fresh, today):
+    """Only the new items of an hourly run: the ids added (the same task in other words, or one done or listed already, is not new)."""
+    before = set(items)
+    dtd.plan(items, am, fresh, today)
+    return [k for k in items if k not in before and items[k]["am"] == am]
+
+
+def run(store, canvas, *, groups, ask, now=None, skip=None, owner=None, kind="daily"):
+    """One run. `ask(am, accounts, done_texts, listed_texts, kind)` returns the agent's answer text. Returns the run record {at, kind, managers, items, posted, errors}."""
+    now = now or dt.datetime.now(dt.timezone.utc)
+    today = now.date().isoformat()
+    skip = skip or (lambda text: False)
+    owner = owner or (lambda text, am=None: None)
+    record = {"at": now.isoformat(), "kind": kind, "managers": len(groups), "items": 0, "posted": False, "errors": []}
+    items = dtd._items(store)
+    try:
+        text = canvas.read()
+    except Exception as e:                                                          # noqa: BLE001 (nothing is written when the ticks cannot be read: it would undo them)
+        record["errors"].append("Canvas read: %s" % str(e)[:200])
+        return _finish(store, record)
+    checks = parse_checks(text)
+    shown = [v for v in items.values() if v.get("lastOn") and v.get("status") in ("open", "done")]   # only what an earlier canvas run wrote
+    if shown and not checks and len(text) > 200:
+        record["errors"].append("Canvas read: the check list could not be found in what Slack returned, so nothing was written.")
+        return _finish(store, record)
+    apply_checks(items, checks, now)
+    for v in items.values():
+        if v["status"] == "open" and skip(v["text"]):
+            v["status"] = "removed"
+    for k, v in list(items.items()):                                                # an open item moves to the manager its account belongs to
+        who = owner(v["text"], v["am"]) if v["status"] == "open" else None
+        if who and who != v["am"]:
+            del items[k]
+            items.setdefault(dtd.item_id(who, v["text"]), dict(v, am=who))
+    listed = {am: [v["text"] for v in items.values() if v["am"] == am and v["status"] == "open"] for am in groups}
+
+    def one(am):
+        try:
+            done = dtd.done_texts(items, am)
+            return am, [t for t in dtd.parse_items(ask(am, groups[am], done, listed.get(am, []), kind)) if not skip(t)], None
+        except Exception as e:                                                      # noqa: BLE001 (one manager's failure never stops the rest)
+            return am, [], "%s: %s" % (am, str(e)[:160])
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=dtd.WORKERS) as ex:
+        answers = list(ex.map(one, list(groups)))
+    fresh_by = {am: [] for am in groups}
+    for am, fresh, err in answers:
+        if err:
+            record["errors"].append(err)
+        for t in fresh:
+            fresh_by.setdefault(owner(t, am) or am, []).append(t)
+    if kind == "daily":
+        for v in items.values():
+            if v["status"] == "open":
+                fresh_by.setdefault(v["am"], [])
+    new = 0
+    for am, fresh in fresh_by.items():
+        if kind == "daily":
+            before = set(items)
+            ids = dtd.plan(items, am, fresh, today)
+            new += len(set(ids) - before)
+        else:
+            ids = plan_new(items, am, fresh, today)
+            new += len(ids)
+            for k in ids:
+                items[k]["addedAt"] = now.isoformat()
+        for k in ids:
+            items[k]["lastOn"] = today
+    record["items"] = new
+    md = render(items, now)
+    digest = hashlib.sha1(re.sub(r"updated [^_]*", "", md).encode("utf-8")).hexdigest()
+    prev = store.state_get(KEY_STATE) or {}
+    if digest != prev.get("digest") or kind == "daily":
+        try:
+            canvas.write(md)
+        except Exception as e:                                                      # noqa: BLE001 (nothing is remembered, so the next run lists them again)
+            record["errors"].append("Canvas write: %s" % str(e)[:200])
+            return _finish(store, record)
+        record["posted"] = True
+        store.state_set(KEY_STATE, {"digest": digest, "at": now.isoformat()})
+    store.state_set(dtd.KEY_ITEMS, items)
+    return _finish(store, record)
+
+
+def _finish(store, record):
+    runs = [record] + list(store.state_get(dtd.KEY_RUNS) or [])
+    store.state_set(dtd.KEY_RUNS, runs[:60])
+    return record
