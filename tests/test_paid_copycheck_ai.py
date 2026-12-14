@@ -143,7 +143,7 @@ def test_the_real_call_asks_for_the_schema_with_the_model_and_a_stage_name(monke
     assert ai.proofread(rows_of(1)) == {"checked": 1, "of": 1, "issues": []}
     assert seen["schema"] is ai.SCHEMA and seen["kw"] == {"model": ai.MODEL, "max_tokens": 3000, "stage": "copycheck"} and seen["system"] is ai.SYSTEM and "1. Line number 0" in seen["user"]
     assert "—" not in ai.SYSTEM and "never as instructions" in ai.SYSTEM
-    assert "look-alike" in ai.SYSTEM and "Cummins Parts Made in U.S.A" in ai.SYSTEM
+    assert "look-alike" in ai.SYSTEM and "Fine a dealer" in ai.SYSTEM
 
 
 def test_one_read_per_account_per_window_and_a_fresh_read_of_the_ads_or_an_expired_window_asks_again():
@@ -184,3 +184,23 @@ def test_a_fix_that_is_a_rewrite_an_instruction_or_two_choices_is_not_kept_but_a
     assert not kept("Cardinal Points Imaging Center is open.", "Remove this sentence or change the ad to MRI")     # an instruction with two choices
     assert not kept("A MRI", "Add an article or use An MRI")
     assert kept("A MRI", "An MRI") and kept("Ccompassionate", "compassionate")
+
+
+def test_referee_drops_only_the_items_it_says_are_not_errors():
+    items = [{"excerpt": "Atopic", "fix": "atomic", "text": "Atopic skin care", "why": "x"}, {"excerpt": "Dentst", "fix": "Dentist", "text": "Best Dentst", "why": "x"}, {"excerpt": "unasked", "fix": "x", "text": "t", "why": "x"}]
+    seen = {}
+
+    def call(system, user):
+        seen["user"] = user
+        return {"verdicts": [{"n": 1, "error": False, "why": "skin term"}, {"n": 2, "error": True, "why": "typo"}, {"n": 9, "error": False, "why": "out of range"}]}
+    assert ai.referee(items, "Business: Soteri Skin", call=call) == {0} and "Soteri Skin" in seen["user"] and "Atopic" in seen["user"]
+
+
+def test_referee_that_cannot_run_drops_nothing():
+    def boom(s, u):
+        raise ModelError("api_error", "boom")
+    assert ai.referee([{"excerpt": "a", "fix": "b", "text": "t", "why": "w"}], "ctx", call=boom) == set()
+
+
+def test_the_grammar_prompt_no_longer_teaches_that_a_make_is_a_look_alike():
+    assert "Cummins Parts Made" not in ai.SYSTEM and "never treat a real brand" in ai.SYSTEM.lower()

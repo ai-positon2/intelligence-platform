@@ -223,3 +223,24 @@ def test_the_alert_reads_live_ads_only_so_paused_ones_are_never_checked(monkeypa
     monkeypatch.setattr(w, "run", lambda st, deliver, **k: seen.update(k))
     app_module._ccw_run("platform timer", "https://p.example")
     assert [x["id"] for x in seen["read_fn"](A)["accounts"][0]["ads"]] == ["1"]
+
+
+def test_the_referee_drops_a_real_trade_word_and_keeps_a_real_typo():
+    s, d = MemStore(), Deliver()
+    world = World({A["id"]: [TYPO], B["id"]: [GOOD], C["id"]: [GOOD]})
+
+    def referee(items, context):
+        assert "Acme Dental" in context and all(i["rule"] in w.REFEREED for i in items)
+        return {n for n, i in enumerate(items) if i["excerpt"] == "Affordble"}
+    check(s, world, d, referee_fn=referee)
+    body = text_of(d)
+    assert "Affordble" not in body and "Dentst" in body
+
+
+def test_when_the_referee_cannot_run_every_rule_finding_stays():
+    s, d = MemStore(), Deliver()
+
+    def broken(items, context):
+        raise RuntimeError("down")
+    check(s, World({A["id"]: [TYPO], B["id"]: [GOOD], C["id"]: [GOOD]}), d, referee_fn=broken)
+    assert "Affordble" in text_of(d) and "Dentst" in text_of(d)

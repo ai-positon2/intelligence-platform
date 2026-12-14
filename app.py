@@ -6528,7 +6528,7 @@ def _ccw_run(trigger, base, force=False):
                 raw = cc.google_raw({"id": a["id"], "name": a["name"], "currency": (listed.get(a["id"]) or {}).get("currency") or "USD"}, search_fn=g.search)
             return cc.with_status(raw, "active")
         proofread = ai.proofread if os.environ.get("ANTHROPIC_API_KEY") else None
-        ccw.run(store, _mon_deliver(), accounts=accounts, read_fn=read, settings=settings, brand_terms=brand_terms, proofread_fn=proofread,
+        ccw.run(store, _mon_deliver(), accounts=accounts, read_fn=read, settings=settings, brand_terms=brand_terms, proofread_fn=proofread, referee_fn=ai.referee if proofread else None,
                 channel=os.environ.get("COPYCHECK_WEEKLY_CHANNEL", "").strip() or ccw.DEFAULT_CHANNEL, link=base.rstrip("/") + ccw.PAGE, force=force)
     except Exception as e:                                                          # noqa: BLE001
         log.warning("weekly ad copy check failed (%s): %s", trigger, e)

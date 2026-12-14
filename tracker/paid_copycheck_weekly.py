@@ -117,7 +117,7 @@ def ai_errors(result):
     return out
 
 
-def check_account(a, *, read_fn, settings, brand_terms, speller, proofread_fn, now):
+def check_account(a, *, read_fn, settings, brand_terms, speller, proofread_fn, now, referee_fn=None):
     """{account, errors, small, ads, grammar} for one account: its rule findings and Claude's. `read_fn(a)` returns the raw read of the account's ads (paid_copycheck.google_raw / meta_raw).
     `grammar` is "ok", "off" (no model was asked) or the reason Claude could not run, in which case only the rules' findings are here."""
     raw = read_fn(a)
@@ -126,7 +126,8 @@ def check_account(a, *, read_fn, settings, brand_terms, speller, proofread_fn, n
     grammar = "off"
     if proofread_fn is not None:
         try:
-            out = proofread_fn(ai.lines_of(raw["accounts"]))
+            rows = ai.lines_of(raw["accounts"])
+            out = proofread_fn(rows, context=ai.about(a, raw["accounts"], rows)) if referee_fn is not None else proofread_fn(rows)
         except Exception as e:                                                       # noqa: BLE001 (the rules' findings stand on their own)
             out = {"unavailable": ("%s" % e)[:120] or type(e).__name__}
         if out.get("unavailable"):
@@ -135,7 +136,25 @@ def check_account(a, *, read_fn, settings, brand_terms, speller, proofread_fn, n
             grammar = "ok"
             seen = {(e["text"], e["excerpt"].lower()) for e in errors}
             errors += [e for e in ai_errors(out) if (e["text"], e["excerpt"].lower()) not in seen]      # a slip both found is listed once
+    if referee_fn is not None and errors:
+        errors = _refereed(errors, a, raw, referee_fn)
     return {"account": {"id": a["id"], "name": a["name"], "platform": a.get("platform") or "google"}, "errors": errors, "small": res["counts"]["low"], "ads": res["ads"], "grammar": grammar}
+
+
+REFEREED = ("Possible misspelling", "Grammar or wrong word")      # the judgement calls: a phone number or a placeholder is a fact and is never put to the referee
+
+
+def _refereed(errors, a, raw, referee_fn):
+    """The errors with the ones a second read, knowing whose ads they are, says are fine (a trade's own word, a make, a product) taken out. If it cannot run, all stay."""
+    try:
+        judged = [e for e in errors if e["rule"] in REFEREED]
+        if not judged:
+            return errors
+        drop = referee_fn(judged, ai.about(a, raw["accounts"], ai.lines_of(raw["accounts"])))
+    except Exception:                                                                # noqa: BLE001 (the rules' findings stand on their own)
+        return errors
+    gone = {id(judged[i]) for i in drop if 0 <= i < len(judged)}
+    return [e for e in errors if id(e) not in gone]
 
 
 def _order(e):
@@ -200,7 +219,7 @@ def messages(results, unread, now, link, weeks_of=None):
     return out
 
 
-def run(store, deliver, *, accounts, read_fn, settings=None, brand_terms=None, speller=None, proofread_fn=None, channel=DEFAULT_CHANNEL, link="", now=None, force=False, workers=WORKERS):
+def run(store, deliver, *, accounts, read_fn, settings=None, brand_terms=None, speller=None, proofread_fn=None, referee_fn=None, channel=DEFAULT_CHANNEL, link="", now=None, force=False, workers=WORKERS):
     """One weekly check over `accounts` ([{id, name, platform}]), posted to `channel`. Returns the run record {at, week, accounts, withErrors, errors, posted, unread, skipped?}. Sends nothing, and
     says so on the record, when this week's digest has gone out and `force` is not set."""
     from . import paid_copycheck_settings as st
@@ -218,7 +237,7 @@ def run(store, deliver, *, accounts, read_fn, settings=None, brand_terms=None, s
         if quota["hit"] and a.get("platform") != "meta":
             return a, None, "The Google Ads daily read budget was used up earlier in this run."
         try:
-            return a, check_account(a, read_fn=read_fn, settings=settings, brand_terms=brand_terms or {}, speller=speller, proofread_fn=proofread_fn, now=now), None
+            return a, check_account(a, read_fn=read_fn, settings=settings, brand_terms=brand_terms or {}, speller=speller, proofread_fn=proofread_fn, now=now, referee_fn=referee_fn), None
         except gads.GadsError as e:
             if getattr(e, "kind", "") == "quota":
                 quota["hit"] = True
