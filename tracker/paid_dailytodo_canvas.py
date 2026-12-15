@@ -46,10 +46,15 @@ class Canvas:
         self.id = canvas_id or os.environ.get("TODO_CANVAS_ID", "").strip() or DEFAULT_CANVAS
         self.token = token or os.environ.get("SLACK_BOT_TOKEN", "")
 
-    def _api(self, method, payload):
+    def _api(self, method, payload, form=False):
+        """form=True sends form fields: Slack read methods such as files.info do not accept a JSON body."""
         if not self.token:
             raise CanvasError("SLACK_BOT_TOKEN is not set")
-        r = requests.post("https://slack.com/api/" + method, json=payload, headers={"Authorization": "Bearer " + self.token}, timeout=30)
+        head = {"Authorization": "Bearer " + self.token}
+        if form:
+            r = requests.post("https://slack.com/api/" + method, data=payload, headers=head, timeout=30)
+        else:
+            r = requests.post("https://slack.com/api/" + method, json=payload, headers=head, timeout=30)
         d = r.json()
         if not d.get("ok"):
             raise CanvasError("%s: %s" % (method, d.get("error") or r.status_code))
@@ -57,7 +62,7 @@ class Canvas:
 
     def read(self):
         """The canvas as text (HTML or markdown, whatever Slack serves): see `parse_checks`."""
-        info = self._api("files.info", {"file": self.id}).get("file") or {}
+        info = self._api("files.info", {"file": self.id}, form=True).get("file") or {}
         url = info.get("url_private_download") or info.get("url_private")
         if not url:
             raise CanvasError("files.info gave no address for the canvas")
