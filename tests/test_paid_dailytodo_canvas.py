@@ -172,3 +172,19 @@ def test_the_app_falls_back_to_the_channel_when_the_canvas_cannot_be_read(monkey
     monkeypatch.setattr(app_module, "datetime", type("D", (), {"now": staticmethod(lambda tz=None: MON)}))
     app_module._todo_run("platform timer")
     assert ran == ["chat"]
+
+
+def test_the_canvas_lookup_is_sent_as_form_fields_not_json(monkeypatch):
+    seen = []
+
+    class R:
+        status_code = 200
+        text = "- [ ] a task"
+
+        def json(self):
+            return {"ok": True, "file": {"url_private_download": "https://files.slack.com/x"}}
+
+    monkeypatch.setattr(c.requests, "post", lambda url, **kw: seen.append((url, kw)) or R())
+    monkeypatch.setattr(c.requests, "get", lambda url, **kw: R())
+    assert c.Canvas("F1", "xoxb-t").read() == "- [ ] a task"
+    assert "files.info" in seen[0][0] and "data" in seen[0][1] and "json" not in seen[0][1]
