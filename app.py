@@ -3621,6 +3621,26 @@ CLIENTS = {
         # Both agents are dashboards, never run-metered, so History would always be empty.
         "hide_history": True,
     },
+    "betabionics": {
+        "slug":     "betabionics",
+        "name":     "Beta Bionics",
+        "short":    "Beta Bionics",
+        "website":  "https://www.betabionics.com/",
+        # Email domains allowed in addition to @position2.com (always allowed). Not open_to_all. A subdomain is its own
+        # domain here (the check is "@" + domain), so the external addresses are listed apart.
+        "domains":  ["betabionics.com", "external.betabionics.com"],
+        "accent":   "#2dd4aa",
+        "accent2":  "#7c83f5",
+        "tagline":  "Your ads, in one place.",
+        "blurb":    "",
+        "agents":   ["ad-previews"],
+        # Ad Previews: the Railway ad preview dashboard (Google 9296113127, Meta 1030478554590813), passed through
+        # /betabionics/agents/ad-previews/dashboard/. When the Railway dashboard has a password (DASH_PASSWORD_BETA there),
+        # the same password in this env var lets the portal through while the Railway address itself stays closed.
+        "ad_preview_url": "https://adsdashboard.up.railway.app/betabionics/",
+        "ad_preview_password_env": "BETABIONICS_ADS_DASH_PASSWORD",
+        "hide_history": True,
+    },
 }
 
 @app.template_filter("nodash")
