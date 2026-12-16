@@ -1,4 +1,4 @@
-"""The daily to-do written into a Slack canvas, refreshed every hour (tracker/paid_dailytodo_canvas.py). No network."""
+"""The daily to-do written into a Slack canvas, refreshed every two hours (tracker/paid_dailytodo_canvas.py). No network."""
 import datetime as dt
 import json
 
@@ -128,6 +128,12 @@ def test_the_morning_list_still_goes_into_the_canvas_when_the_ticks_cannot_be_re
     assert rec["posted"] and cv.writes == 1 and "D&J: reply to the invoice" in cv.text and rec["errors"][0].startswith("Canvas read")
 
 
+def test_each_manager_is_mentioned_in_the_canvas_when_their_slack_id_is_known():
+    s, cv = Store(), FakeCanvas()
+    c.run(s, cv, groups=GROUPS, ask=asker(MORNING), now=MON, people={"Siddesh": "U0ABC12345"})
+    assert "![](@U0ABC12345)" in cv.text and "**Divith**" in cv.text and "**Siddesh**" not in cv.text
+
+
 def test_a_failed_write_is_not_remembered_so_the_next_run_lists_the_items_again():
     s, cv = Store(), FakeCanvas()
     cv.fail_write = True
@@ -152,10 +158,10 @@ def test_when_each_run_is_due():
     assert c.next_run(s, MON) == "daily" and c.next_run(s, MON.replace(hour=3, minute=29)) is None and c.next_run(s, MON + dt.timedelta(days=5)) is None
     s.state_set(dtd.KEY_RUNS, [{"at": MON.isoformat(), "kind": "daily", "errors": []}])
     assert c.next_run(s, MON.replace(hour=3, minute=40)) is None                      # the morning one has just run
-    assert c.next_run(s, MON.replace(hour=4, minute=29)) is None and c.next_run(s, MON.replace(hour=4, minute=30)) == "hourly"
+    assert c.next_run(s, MON.replace(hour=5, minute=24)) is None and c.next_run(s, MON.replace(hour=5, minute=25)) == "hourly"      # two hours after the morning run
     assert c.next_run(s, MON.replace(hour=12, minute=59)) == "hourly" and c.next_run(s, MON.replace(hour=13)) is None
     s.state_set(dtd.KEY_RUNS, [{"at": MON.replace(hour=5).isoformat(), "kind": "hourly", "errors": []}, {"at": MON.isoformat(), "kind": "daily", "errors": []}])
-    assert c.next_run(s, MON.replace(hour=5, minute=40)) is None and c.next_run(s, MON.replace(hour=6)) == "hourly"
+    assert c.next_run(s, MON.replace(hour=6, minute=40)) is None and c.next_run(s, MON.replace(hour=7)) == "hourly"
     s.state_set(dtd.KEY_RUNS, [{"at": MON.isoformat(), "kind": "daily", "errors": ["Canvas read: x"]}])
     assert c.next_run(s, MON.replace(hour=4, minute=40)) == "daily"                   # a morning run that failed is tried again
 
