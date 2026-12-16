@@ -315,3 +315,13 @@ def test_openai_ads_daily_rows_and_errors_shown(monkeypatch):
     assert out["connected"] is False and "403" in out["problem"]
     monkeypatch.delenv("OPENAI_ADS_API_KEY")
     assert oa.report("2026-12-01", "2026-12-02", force=True)["connected"] is False
+
+
+def test_the_campaign_type_sets_are_named_and_a_date_change_redraws_only_that_set():
+    from pathlib import Path
+    html = Path(__file__).resolve().parents[1].joinpath("templates", "mchale_performance.html").read_text(encoding="utf-8")
+    assert 'SET_NAMES={A:"Markup A",B:"Markup B",C:"Baltimore"}' in html
+    assert "Set A" not in html and "Set B" not in html and "Set C" not in html
+    # a half-edited range follows the date being typed (it never swaps into another set's dates) and only that set's card is redrawn
+    assert "SETS[k][1-i]=v" in html and 'innerHTML=typeCard(k)' in html
+    assert "SETS[k]=[SETS[k][1],SETS[k][0]]" not in html
