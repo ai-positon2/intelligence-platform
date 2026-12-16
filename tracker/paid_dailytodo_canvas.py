@@ -1,4 +1,4 @@
-"""Paid Marketing Agents: the daily to-do list written into a Slack canvas, refreshed every hour on weekdays.
+"""Paid Marketing Agents: the daily to-do list written into a Slack canvas, refreshed every two hours on weekdays.
 
 The canvas (#ppc-account-managers, "Account Managers Task List") is owned by this module: every run reads it, takes the ticks people made, and writes it again.
 
@@ -30,9 +30,9 @@ DAYS_SHOWN = 14                       # days of history kept in the canvas (an o
 IST = dt.timedelta(hours=5, minutes=30)
 HOURLY_FROM = (4, 30)                 # 10:00 IST
 HOURLY_UNTIL = (13, 0)                # 18:30 IST
-HOURLY_GAP_MIN = 55
+HOURLY_GAP_MIN = 115
 WINDOW_HOURLY = "the last three hours"
-NOTE = "Kept up to date by the daily to-do agent: new tasks are added every hour on weekdays. Tick a task when it is done: it is struck out and stays here for later days. Please do not type in this canvas, the agent rewrites it."
+NOTE = "Kept up to date by the daily to-do agent: new tasks are added every two hours on weekdays. Tick a task when it is done: it is struck out and stays here for later days. Please do not type in this canvas, the agent rewrites it."
 
 
 class CanvasError(RuntimeError):

@@ -14,7 +14,7 @@ on:
         default: false
   schedule:
     - cron: '30 3,5,7 * * 1-5'   # back-up only: the platform's own timer sends the list at 09:00 IST; the platform ignores this call once today's list is out
-    - cron: '35 4-12 * * 1-5'   # hourly refresh of the canvas (back-up for the platform's own timer; the platform ignores it when nothing is due)
+    - cron: '35 4-12 * * 1-5'   # two-hourly refresh of the canvas (the platform keeps at least 115 minutes between runs) (back-up for the platform's own timer; the platform ignores it when nothing is due)
 
 permissions:
   contents: read

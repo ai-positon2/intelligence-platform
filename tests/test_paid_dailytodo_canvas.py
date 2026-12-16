@@ -1,4 +1,4 @@
-"""The daily to-do written into a Slack canvas, refreshed every hour (tracker/paid_dailytodo_canvas.py). No network."""
+"""The daily to-do written into a Slack canvas, refreshed every two hours (tracker/paid_dailytodo_canvas.py). No network."""
 import datetime as dt
 import json
 
@@ -152,10 +152,10 @@ def test_when_each_run_is_due():
     assert c.next_run(s, MON) == "daily" and c.next_run(s, MON.replace(hour=3, minute=29)) is None and c.next_run(s, MON + dt.timedelta(days=5)) is None
     s.state_set(dtd.KEY_RUNS, [{"at": MON.isoformat(), "kind": "daily", "errors": []}])
     assert c.next_run(s, MON.replace(hour=3, minute=40)) is None                      # the morning one has just run
-    assert c.next_run(s, MON.replace(hour=4, minute=29)) is None and c.next_run(s, MON.replace(hour=4, minute=30)) == "hourly"
+    assert c.next_run(s, MON.replace(hour=5, minute=24)) is None and c.next_run(s, MON.replace(hour=5, minute=25)) == "hourly"      # two hours after the morning run
     assert c.next_run(s, MON.replace(hour=12, minute=59)) == "hourly" and c.next_run(s, MON.replace(hour=13)) is None
     s.state_set(dtd.KEY_RUNS, [{"at": MON.replace(hour=5).isoformat(), "kind": "hourly", "errors": []}, {"at": MON.isoformat(), "kind": "daily", "errors": []}])
-    assert c.next_run(s, MON.replace(hour=5, minute=40)) is None and c.next_run(s, MON.replace(hour=6)) == "hourly"
+    assert c.next_run(s, MON.replace(hour=6, minute=40)) is None and c.next_run(s, MON.replace(hour=7)) == "hourly"
     s.state_set(dtd.KEY_RUNS, [{"at": MON.isoformat(), "kind": "daily", "errors": ["Canvas read: x"]}])
     assert c.next_run(s, MON.replace(hour=4, minute=40)) == "daily"                   # a morning run that failed is tried again
 
