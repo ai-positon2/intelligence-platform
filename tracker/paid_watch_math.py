@@ -30,6 +30,10 @@ CAP_MEDIUM, CAP_HIGH = 0.90, 0.98
 HISTORY_DAYS = 14
 SHOWN = 6                           # changes named in one finding's evidence
 
+META_PAYMENT_CODES = (3, 9)         # unsettled, in a grace period: Meta holds the ads until the payment goes through
+META_PAYMENT_REASON = 3             # disable_reason RISK_PAYMENT: the account was stopped over a payment
+PAYMENT_FIX = ("Ads are on hold until the payment goes through. Open Meta Billing (Payments settings) for the ad account, see which payment failed or what is owed, and ask the client to update the card or "
+               "pay the balance now. Check that ads are delivering again once it clears.")
 META_STATUS = {1: ("ACTIVE", None), 2: ("disabled", "high"), 3: ("unsettled (a payment failed)", "high"), 7: ("under risk review", "high"), 8: ("settling a payment", "medium"),
                9: ("in a grace period for a payment", "high"), 100: ("pending closure", "high"), 101: ("closed", "high"), 201: ("active", None), 202: ("closed", "high")}
 GOOGLE_STATUS = {"SUSPENDED": "suspended", "CANCELED": "canceled", "CLOSED": "closed"}
@@ -84,9 +88,9 @@ def money(v, cur):
     return (sym + body) if sym else "%s %s" % (body, cur or "")
 
 
-def _finding(rule, key, title, detail, *, level=None, evidence=None):
+def _finding(rule, key, title, detail, *, level=None, evidence=None, fix=None):
     r = RULES[rule]
-    return {"rule": rule, "key": key, "level": level or r["level"], "area": r["area"], "title": title, "detail": detail, "fix": r["fix"], "evidence": evidence or []}
+    return {"rule": rule, "key": key, "level": level or r["level"], "area": r["area"], "title": title, "detail": detail, "fix": fix or r["fix"], "evidence": evidence or []}
 
 
 def _check(key, label, state, note):
@@ -169,8 +173,10 @@ def _meta_status(a):
     found = []
     if level:
         why = st.get("disableReason")
-        found.append(_finding("account_status", "status", "The ad account is %s" % word, "Meta's status for it is %s%s." % (word, (" (reason code %s)" % why) if why else ""),
-                              level=level, evidence=["Status code: %s" % code] + (["Disable reason code: %s" % why] if why else [])))
+        pay = int(code) in META_PAYMENT_CODES or why == META_PAYMENT_REASON
+        found.append(_finding("account_status", "status", ("Meta payment issue: the ad account is on hold, %s" % word) if pay else "The ad account is %s" % word,
+                              ("Meta's status for it is %s%s. Ads do not run until the payment is sorted out." if pay else "Meta's status for it is %s%s.") % (word, (" (reason code %s)" % why) if why else ""),
+                              level="high" if pay else level, evidence=["Status code: %s" % code] + (["Disable reason code: %s" % why] if why else []), fix=PAYMENT_FIX if pay else None))
     cap, spent = _f(st.get("spendCap")), _f(st.get("spent"))
     check_note = "Active."
     if cap and cap > 0 and spent is not None:

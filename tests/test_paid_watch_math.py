@@ -63,7 +63,7 @@ def test_a_suspended_canceled_or_closed_google_account_is_high_and_an_enabled_on
 def test_a_meta_account_that_is_unsettled_or_disabled_is_high_and_one_settling_is_medium():
     for code, word, level in ((2, "disabled", "high"), (3, "unsettled (a payment failed)", "high"), (9, "in a grace period for a payment", "high"), (7, "under risk review", "high"), (101, "closed", "high"), (8, "settling a payment", "medium")):
         r = run(meta(status={"code": code, "disableReason": 0, "spendCap": 0, "spent": 0}), platform="meta")
-        assert r["findings"][0]["rule"] == "account_status" and r["findings"][0]["level"] == level and r["findings"][0]["title"] == "The ad account is %s" % word, code
+        assert r["findings"][0]["rule"] == "account_status" and r["findings"][0]["level"] == level and r["findings"][0]["title"] == (("Meta payment issue: the ad account is on hold, %s" if code in (3, 9) else "The ad account is %s") % word), code
     r = run(meta(status={"code": 2, "disableReason": 1, "spendCap": 0, "spent": 0}), platform="meta")
     assert "reason code 1" in r["findings"][0]["detail"] and "Disable reason code: 1" in r["findings"][0]["evidence"]
     assert run(meta(), platform="meta")["findings"] == [] and check(run(meta(status={}), platform="meta"), "status")["state"] == "unknown"
@@ -234,3 +234,13 @@ def test_every_rule_has_a_level_an_area_a_label_and_a_fix_and_what_is_not_measur
     for k, r in m.RULES.items():
         assert r["level"] in m.LEVEL_RANK and r["area"] and r["label"] and len(r["fix"]) > 60 and "—" not in r["fix"] + r["label"], k
     assert len(m.NOT_MEASURED) == 4 and all("—" not in t and "–" not in t for t in m.NOT_MEASURED)
+
+
+def test_a_meta_payment_hold_is_named_as_one_with_a_billing_fix_and_a_payment_disable_reason_counts():
+    r = run(meta(status={"code": 3, "disableReason": 0, "spendCap": 0, "spent": 0}), platform="meta")
+    f = r["findings"][0]
+    assert f["title"].startswith("Meta payment issue") and f["level"] == "high" and "Billing" in f["fix"] and "payment" in f["detail"]
+    r = run(meta(status={"code": 2, "disableReason": 3, "spendCap": 0, "spent": 0}), platform="meta")
+    assert r["findings"][0]["title"].startswith("Meta payment issue") and "Billing" in r["findings"][0]["fix"]
+    r = run(meta(status={"code": 2, "disableReason": 1, "spendCap": 0, "spent": 0}), platform="meta")
+    assert r["findings"][0]["title"] == "The ad account is disabled" and "Billing" not in r["findings"][0]["fix"]
