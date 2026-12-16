@@ -32,7 +32,7 @@ HOURLY_FROM = (4, 30)                 # 10:00 IST
 HOURLY_UNTIL = (13, 0)                # 18:30 IST
 HOURLY_GAP_MIN = 115
 WINDOW_HOURLY = "the last three hours"
-NOTE = "Kept up to date by the daily to-do agent: new tasks are added every two hours on weekdays. Tick a task when it is done: it is struck out and stays here for later days. To add your own task, type it as a check item under your name: the agent keeps it."
+NOTE = "Kept up to date by the daily to-do agent: new tasks are added every two hours on weekdays. Tick a task when it is done: it is struck out and stays here for later days. Add your own ad hoc requests by typing them under your name (as a check item or plain text): the agent keeps them and lists them with the rest."
 
 
 class CanvasError(RuntimeError):
@@ -143,18 +143,38 @@ def _who(text, names, people):
     return next((am for am in names if dtd.norm(am) == c or dtd.norm(am).startswith(c + " ")), None)
 
 
+_NOISE = re.compile(r"^(?:#|---|_|kept up to date by the daily|\d+ items?\b)", re.I)
+
+
+def _loose(raw, names, people):
+    """The words of a plain line typed under a manager (not a heading, the note, a day line or a check item), else ''."""
+    line = re.sub(r"^\s*(?:[-*+]|\d+[.)])\s+", "", str(raw or "").strip())
+    if re.match(r"^[*_]+[^*_]", line) and re.search(r"[^*_][*_]+$", line):         # an italic or bold line: the note, a day's count, a heading
+        line = line.strip("*_ ")
+    if not line or _NOISE.match(line) or _who(line, names, people):
+        return ""
+    t = _plain(line)
+    if len(t) < 3 or len(t) > 400 or dtd.norm(t) == dtd.norm(TITLE) or re.match(r"^\d+ items?\b", t, re.I) or re.match(r"^(?:mon|tue|wed|thu|fri|sat|sun) \d", t, re.I):
+        return ""
+    return t
+
+
 def parse_manual(content, known, names, people=None):
     """[(manager, text, ticked)] for the check items in the canvas that the agent did not write: typed in by a person. `known` is every normalised item text
     the agent has stored (any status); `names` the managers. The manager is the heading above the item; an item under no known manager is skipped."""
     text = str(content or "")
     seq = []                                                                        # ("h", line) or ("i", text, ticked) in document order
-    if _LI.search(text):
+    if _LI.search(text) or re.search(r"<(?:p|h[1-6])\b", text, re.I):
         for m in _BLOCK.finditer(text):
             if m.group(2) is not None:
                 attrs, inner = m.group(1), m.group(2)
                 one = parse_checks("<li%s>%s</li>" % (attrs, inner))
                 for k, v in one.items():
                     seq.append(("i", _plain(inner), v))
+                if not one and not re.search(r"</?(?:i|em)\b", inner, re.I):
+                    seq.append(("l", inner))
+            elif m.group(3).lower() == "p" and not re.search(r"</?(?:i|em)\b", m.group(4), re.I):
+                seq.append(("hp", m.group(4)))
             else:
                 seq.append(("h", m.group(4)))
     else:
@@ -163,11 +183,17 @@ def parse_manual(content, known, names, people=None):
             if mm:
                 seq.append(("i", _plain(mm.group(2)), mm.group(1).lower() == "x"))
             elif line.strip():
-                seq.append(("h", line))
+                seq.append(("hp", line))
     out, am = [], None
     for e in seq:
-        if e[0] == "h":
-            am = _who(e[1], names, people) or am
+        if e[0] in ("h", "hp", "l"):
+            who = _who(e[1], names, people)
+            if who:
+                am = who
+            elif e[0] != "h" and am:                                                # plain text typed under a manager is an ad hoc request
+                t = _loose(e[1], names, people)
+                if t and dtd.norm(t) not in known:
+                    out.append((am, t, False))
         elif e[1] and dtd.norm(e[1]) not in known and am:
             out.append((am, e[1], e[2]))
     return out

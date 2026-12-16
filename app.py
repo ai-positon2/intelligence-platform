@@ -6233,17 +6233,17 @@ def _am_rows_raw():
     saved = _mon_store().state_get(paid_am.KEY) or {}
     link = saved.get("sheet") or ""
     problem = ""
-    if saved.get("rows"):                                                           # pasted from the DPR tab on the Alert Hub
-        return saved["rows"], "the DPR rows pasted %s" % (saved.get("rowsAt") or "")[:10], ""
-    if link:
+    if link:                                                                        # the live sheet first: a fix in it (an account's manager) counts at once
         try:
             svc = _va_sheets_service_st()
             if not svc:
                 raise ValueError("GOOGLE_SA_JSON is not set on the platform")
             values = svc.spreadsheets().values().get(spreadsheetId=paid_am.sheet_id(link), range="DPR!A:T").execute().get("values", [])
             return paid_am.parse_dpr(values), "the Budget Tracker's DPR tab", ""
-        except Exception as e:                                                      # noqa: BLE001 (fall back to the allocations, and say why)
+        except Exception as e:                                                      # noqa: BLE001 (fall back to the pasted rows or the allocations, and say why)
             problem = "The Budget Tracker could not be read (%s). Share it with %s (Viewer)." % (str(e)[:160], _sa_email() or "the platform's service account")
+    if saved.get("rows"):                                                           # pasted from the DPR tab on the Alert Hub
+        return saved["rows"], "the DPR rows pasted %s" % (saved.get("rowsAt") or "")[:10], problem
     try:
         months = pbs.months()
         rows = pbs.list_month(months[-1]) if months else []
@@ -6270,9 +6270,53 @@ def _am_owners(force=False):
     return _AM_CACHE
 
 
+_SLACK_NAMES = {"ts": 0.0, "by": {}}
+
+
+def _slack_ids_by_first_name():
+    """{lower-case first name: Slack member id} for names that are unique in the workspace (users.list, bot scope users:read); {} when it cannot be read. Cached 6 hours."""
+    if time.time() - _SLACK_NAMES["ts"] < 6 * 3600 and _SLACK_NAMES["by"]:
+        return _SLACK_NAMES["by"]
+    token = os.environ.get("SLACK_BOT_TOKEN", "")
+    by, dup = {}, set()
+    try:
+        cursor = ""
+        for _ in range(10):
+            r = requests.get("https://slack.com/api/users.list", params={"limit": 200, "cursor": cursor}, headers={"Authorization": "Bearer " + token}, timeout=15).json()
+            if not r.get("ok"):
+                break
+            for u in r.get("members") or []:
+                if u.get("deleted") or u.get("is_bot") or u.get("id") == "USLACKBOT":
+                    continue
+                first = ((u.get("profile") or {}).get("real_name") or u.get("real_name") or u.get("name") or "").split(" ")[0].lower()
+                if first:
+                    (dup.add(first) if first in by else by.__setitem__(first, u["id"]))
+            cursor = (r.get("response_metadata") or {}).get("next_cursor") or ""
+            if not cursor:
+                break
+    except Exception as e:                                                          # noqa: BLE001 (no lookup: the managers are named in bold, not tagged)
+        log.warning("slack member list: %s", e)
+    _SLACK_NAMES.update(ts=time.time(), by={k: v for k, v in by.items() if k not in dup})
+    return _SLACK_NAMES["by"]
+
+
 def _am_people():
+    """{account manager: Slack member id}: the ones saved on the Alert Hub, and for any manager without one the workspace member with the same first name."""
     from tracker import paid_am
-    return dict((_mon_store().state_get(paid_am.KEY) or {}).get("people") or {})
+    people = dict((_mon_store().state_get(paid_am.KEY) or {}).get("people") or {})
+    try:
+        _am_owners()                                                                # fills _AM_CACHE["names"]
+        names = list(_AM_CACHE.get("names") or [])
+        missing = [n for n in names if not any(k.lower() == n.lower() and v for k, v in people.items())]
+        if missing and os.environ.get("SLACK_BOT_TOKEN"):
+            by = _slack_ids_by_first_name()
+            for n in missing:
+                sid = by.get(n.split(" ")[0].lower())
+                if sid:
+                    people[n] = sid
+    except Exception as e:                                                          # noqa: BLE001
+        log.warning("account manager Slack ids: %s", e)
+    return people
 
 
 class _AmTaggingDeliver:
