@@ -43,6 +43,7 @@ def _no_network(monkeypatch):
     monkeypatch.setattr(mchale_dashboard, "google", off)
     monkeypatch.setattr(mchale_dashboard, "meta", off)
     monkeypatch.setattr(mchale_dashboard, "google_lines", off)
+    monkeypatch.setattr(mchale_dashboard, "google_mql", off)
 
 
 def test_signed_out_is_bounced_to_login():
@@ -283,3 +284,11 @@ def test_reddit_report_reads_spend_in_micros_and_shows_errors():
     finally:
         for k in ("REDDIT_CLIENT_ID", "REDDIT_CLIENT_SECRET", "REDDIT_REFRESH_TOKEN"):
             os.environ.pop(k, None)
+
+
+def test_mql_rows_use_the_conversion_action_named_mql():
+    raw = [{"campaign": {"name": "P2_PMax_Design", "status": "ENABLED", "advertisingChannelType": "PERFORMANCE_MAX"}, "adGroup": {"name": "x"},
+            "segments": {"date": "2026-12-01", "conversionActionName": "MQL"}, "metrics": {"conversions": 2}},
+           {"campaign": {"name": "P2_PMax_Design", "status": "ENABLED", "advertisingChannelType": "PERFORMANCE_MAX"},
+            "segments": {"date": "2026-12-01", "conversionActionName": "Phone call"}, "metrics": {"conversions": 9}}]
+    assert mchale_dashboard.mql_rows(raw) == [["2026-12-01", "P2_PMax_Design", "ENABLED", "PERFORMANCE_MAX", 2.0]]

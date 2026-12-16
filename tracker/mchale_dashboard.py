@@ -14,7 +14,6 @@ import logging
 import os
 import re
 
-from . import mchale_hubspot as hs
 from . import mchale_reddit as reddit
 from . import mchale_whatconverts as wc
 
@@ -144,10 +143,62 @@ def google_lines(cfg, start, end, store=None, search=None):
     return {"connected": True, "problem": None, "rows": rows}
 
 
+GAQL_MQL_CAMPAIGNS = ("SELECT campaign.name, campaign.status, campaign.advertising_channel_type, segments.date, segments.conversion_action_name, metrics.conversions "
+                      "FROM campaign WHERE segments.date BETWEEN '%s' AND '%s' AND metrics.conversions > 0")
+GAQL_MQL_AD_GROUPS = ("SELECT campaign.name, campaign.advertising_channel_type, ad_group.name, segments.date, segments.conversion_action_name, metrics.conversions "
+                      "FROM ad_group WHERE segments.date BETWEEN '%s' AND '%s' AND metrics.conversions > 0")
+GAQL_MQL_ASSET_GROUPS = ("SELECT campaign.name, campaign.advertising_channel_type, asset_group.name, segments.date, segments.conversion_action_name, metrics.conversions "
+                         "FROM asset_group WHERE segments.date BETWEEN '%s' AND '%s' AND metrics.conversions > 0")
+
+
+def _is_mql(raw):
+    return bool(re.search(r"\bmqls?\b|marketing qualified", str((raw.get("segments") or {}).get("conversionActionName") or ""), re.I))
+
+
+def mql_rows(raw, group_key=None):
+    """Campaign level: [day, campaign name, status, channel, MQLs]. With a group key: [day, service line, MQLs] for Non-Brand and Performance Max."""
+    out = []
+    for r in raw:
+        if not _is_mql(r):
+            continue
+        c, m = r.get("campaign") or {}, r.get("metrics") or {}
+        day, n = (r.get("segments") or {}).get("date"), round(float(m.get("conversions") or 0), 2)
+        if group_key is None:
+            out.append([day, c.get("name"), c.get("status"), c.get("advertisingChannelType"), n])
+            continue
+        if campaign_type(c.get("name"), c.get("advertisingChannelType")) not in ("Non-Brand", "Performance Max"):
+            continue
+        g = (r.get(group_key) or {}).get("name")
+        out.append([day, service_line(g) if service_line(g) != "Other" else service_line(c.get("name")), n])
+    return out
+
+
+def google_mql(cfg, start, end, store=None, search=None):
+    """MQLs from Google's own conversion action named MQL (a custom conversion column), by day, campaign and service line."""
+    from . import paid_gads as g, paid_store
+    cid = re.sub(r"\D", "", str(cfg.get("google") or ""))
+    problem = g.config_problem() if not search else None
+    if not cid or problem:
+        return _off(problem or GOOGLE_NOT_CONNECTED)
+    search = search or (lambda q: g.search(cid, q, store or paid_store))
+    try:
+        camp = mql_rows(search(GAQL_MQL_CAMPAIGNS % (start, end)))
+    except Exception as e:
+        log.warning("mchale: mql read failed (%s)", e)
+        return _off(str(e) if isinstance(e, g.AdsError) else "Google Ads MQLs could not be read right now.")
+    lines = []
+    for q, k in ((GAQL_MQL_AD_GROUPS, "adGroup"), (GAQL_MQL_ASSET_GROUPS, "assetGroup")):
+        try:
+            lines += mql_rows(search(q % (start, end)), k)
+        except Exception as e:
+            log.info("mchale: mql lines not read (%s)", e)
+    return {"connected": True, "problem": None, "campaigns": camp, "lines": lines}
+
+
 def payload(cfg, force=False, today=None):
     start, end = window(today)
     return {"start": start, "end": end, "google": google(cfg, start, end, force), "meta": meta(cfg, start, end, force),
             "google_lines": google_lines(cfg, start, end), "whatconverts": wc.report(start, end, force=force),
-            "hubspot": hs.report(start, end, force=force),
+            "google_mql": google_mql(cfg, start, end),
             "reddit": reddit.report(start, end, force=force),
             "openai": _off("OpenAI Ads is not connected: the only OpenAI variable on the server is the model key (OPENAI_API_KEY), which cannot read ad reporting. An OpenAI ads account key is needed.")}
