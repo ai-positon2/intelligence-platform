@@ -387,18 +387,19 @@ function repWeekly(a,b){
 var MQH='<th>MQLs</th><th>Cost / MQL</th>';
 function mqlOf(f){return connected("google_mql")?D.google_mql.campaigns.filter(f).reduce(function(x,r){return x+r[4];},0):null;}
 function mqCells(t,m){return '<td>'+(m==null?"-":num(m,1))+'</td><td>'+(m?money(t[2]/m,2):"-")+'</td>';}
+var SET_NAMES={A:"Markup A",B:"Markup B",C:"Baltimore"};
+function typeCard(k){
+  var order=["Brand","Demand Gen","Non-Brand","Performance Max","Search"];
+  var a=SETS[k][0],b=SETS[k][1],by={};
+  rRows("google",a,b,true).forEach(function(r){var t=campType(r.c,"google");(by[t]=by[t]||[]).push(r);});
+  var names=Object.keys(by).sort(function(x,y){var i=order.indexOf(x),j=order.indexOf(y);return (i<0?9:i)-(j<0?9:j);});
+  var all=[0,0,0,0],mqT=0;
+  var body=names.map(function(t){var v=tot(by[t],function(r){return [r.n[0],r.n[1],r.n[2],r.n[3]];});for(var i=0;i<4;i++)all[i]+=v[i];var mq=mqlOf(function(r){return r[0]>=a&&r[0]<=b&&String(r[2]).toUpperCase()==="ENABLED"&&campType({name:r[1]},"google")===t;});mqT+=mq||0;return '<tr><td>'+esc(t)+'</td>'+mcells(v,mqCells(v,mq))+'</tr>';}).join("")||'<tr><td colspan="8" class="empty">No active campaign spend in these dates.</td></tr>';
+  return '<h2>'+SET_NAMES[k]+'</h2><div class="hint">'+a+' to '+b+'</div><div class="scroll"><table><thead><tr><th>Campaign type</th>'+MH+MQH+'</tr></thead><tbody>'+body+'<tr class="grand"><td>Grand totals</td>'+mcells(all,mqCells(all,connected("google_mql")?mqT:null))+'</tr></tbody></table></div>';
+}
 function repTypes(){
   if(!connected("google"))return offCard("Performance by Campaign Type","google");
-  var order=["Brand","Demand Gen","Non-Brand","Performance Max","Search"],html="";
-  ["A","B","C"].forEach(function(k){
-    var a=SETS[k][0],b=SETS[k][1],by={};
-    rRows("google",a,b,true).forEach(function(r){var t=campType(r.c,"google");(by[t]=by[t]||[]).push(r);});
-    var names=Object.keys(by).sort(function(x,y){var i=order.indexOf(x),j=order.indexOf(y);return (i<0?9:i)-(j<0?9:j);});
-    var all=[0,0,0,0],mqT=0;
-    var body=names.map(function(t){var v=tot(by[t],function(r){return [r.n[0],r.n[1],r.n[2],r.n[3]];});for(var i=0;i<4;i++)all[i]+=v[i];var mq=mqlOf(function(r){return r[0]>=a&&r[0]<=b&&String(r[2]).toUpperCase()==="ENABLED"&&campType({name:r[1]},"google")===t;});mqT+=mq||0;return '<tr><td>'+esc(t)+'</td>'+mcells(v,mqCells(v,mq))+'</tr>';}).join("")||'<tr><td colspan="8" class="empty">No active campaign spend in these dates.</td></tr>';
-    html+='<div class="card c12"><h2>Set '+k+'</h2><div class="hint">'+a+' to '+b+'</div><div class="scroll"><table><thead><tr><th>Campaign type</th>'+MH+MQH+'</tr></thead><tbody>'+body+'<tr class="grand"><td>Grand totals</td>'+mcells(all,mqCells(all,connected("google_mql")?mqT:null))+'</tr></tbody></table></div></div>';
-  });
-  return '<div class="grid">'+html+'</div>';
+  return '<div class="grid">'+["A","B","C"].map(function(k){return '<div class="card c12" id="setcard'+k+'">'+typeCard(k)+'</div>';}).join("")+'</div>';
 }
 function repService(a,b){
   var L=D.google_lines;
@@ -470,7 +471,7 @@ function drawVisuals2(a,b){
 function renderReport(){
   if(!SETS)SETS=defaultSets();
   var b=lastSunday(addDays(D.end,-1)),a=addDays(weekStart(b),-28);a=a<D.start?D.start:a;   /* the latest five complete weeks (Monday to Sunday) */
-  var bar='<div class="setbar">'+["A","B","C"].map(function(k){return '<fieldset><legend>Set '+k+'</legend><input type="date" data-s="'+k+'" data-i="0" value="'+SETS[k][0]+'" min="'+D.start+'" max="'+D.end+'"> to <input type="date" data-s="'+k+'" data-i="1" value="'+SETS[k][1]+'" min="'+D.start+'" max="'+D.end+'"></fieldset>';}).join("")+'<span class="sub">Date filter for the campaign type tables below: this month so far, last month, and the month before. tables show the latest five complete weeks (Monday to Sunday).</span></div>';
+  var bar='<div class="setbar">'+["A","B","C"].map(function(k){return '<fieldset><legend>'+SET_NAMES[k]+'</legend><input type="date" data-s="'+k+'" data-i="0" value="'+SETS[k][0]+'" min="'+D.start+'" max="'+D.end+'"> to <input type="date" data-s="'+k+'" data-i="1" value="'+SETS[k][1]+'" min="'+D.start+'" max="'+D.end+'"></fieldset>';}).join("")+'<span class="sub">Date filter for the campaign type tables below: this month so far, last month, and the month before. tables show the latest five complete weeks (Monday to Sunday).</span></div>';
   $("report").innerHTML=sec("Channel summary (latest five complete weeks)")+repVisuals(a,b)+
     sec("WhatConverts &amp; Google Call Data Analysis")+'<div class="grid">'+repWeekly(a,b)+'</div>'+
     sec("Performance by Campaign Type")+bar+repTypes()+
@@ -479,7 +480,14 @@ function renderReport(){
     sec("Reddit Ads Weekly Performance")+repReddit(a,b)+
     sec("OpenAI Ads Weekly Performance")+repOpenAI(a,b);
   drawVisuals(a,b);
-  Array.prototype.forEach.call($("report").querySelectorAll("input[data-s]"),function(el){el.onchange=function(){var k=el.getAttribute("data-s"),i=+el.getAttribute("data-i");if(!el.value)return;SETS[k][i]=el.value;if(SETS[k][0]>SETS[k][1])SETS[k]=[SETS[k][1],SETS[k][0]];renderReport();};});
+  Array.prototype.forEach.call($("report").querySelectorAll("input[data-s]"),function(el){el.onchange=function(){
+    var k=el.getAttribute("data-s"),i=+el.getAttribute("data-i");if(!el.value)return;
+    var v=el.value;v=v<D.start?D.start:v>D.end?D.end:v;
+    SETS[k][i]=v;
+    if(SETS[k][0]>SETS[k][1])SETS[k][1-i]=v;   /* the other end follows, so a half-edited range never swaps into another set's dates */
+    Array.prototype.forEach.call($("report").querySelectorAll('input[data-s="'+k+'"]'),function(x){x.value=SETS[k][+x.getAttribute("data-i")];});
+    var c=$("setcard"+k);if(c)c.innerHTML=typeCard(k);   /* only this set's table is redrawn: the date boxes keep focus and the other sets are untouched */
+  };});
 }
 function showView(v){var ex=v==="explore";$("report").style.display="";$("app").style.display=ex?"":"none";document.body.setAttribute("data-view",v);
   $("chartBtn").className=ex?"on":"";$("chartBtn").textContent=ex?"Hide charts":"Show charts";$("chartBtn").setAttribute("data-v",ex?"report":"explore");
