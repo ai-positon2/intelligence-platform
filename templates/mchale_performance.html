@@ -78,7 +78,7 @@
 <body>
 <div class="wrap">
   <div class="bar">
-    <div><h1>{{ client.name }} performance</h1><div class="seg" id="views" style="margin:8px 0"><button data-v="report" class="on">Weekly report</button><button data-v="explore">Explore</button></div><div class="sub" id="sub">Google Ads, Meta Ads and WhatConverts leads in one place.</div></div>
+    <div><h1>{{ client.name }} performance</h1><div class="seg" id="views" style="margin:8px 0"><button data-v="explore" id="chartBtn">Show charts</button></div><div class="sub" id="sub">Google Ads, Meta Ads and WhatConverts leads in one place.</div></div>
     <div class="ctl">
       <div class="seg" id="presets" role="group" aria-label="Date range">
         <button data-p="7">7D</button><button data-p="14">14D</button><button data-p="30" class="on">30D</button><button data-p="90">90D</button>
@@ -444,8 +444,9 @@ function renderReport(){
     sec("OpenAI Ads Weekly Performance")+repOpenAI(a,b);
   Array.prototype.forEach.call($("report").querySelectorAll("input[data-s]"),function(el){el.onchange=function(){var k=el.getAttribute("data-s"),i=+el.getAttribute("data-i");if(!el.value)return;SETS[k][i]=el.value;if(SETS[k][0]>SETS[k][1])SETS[k]=[SETS[k][1],SETS[k][0]];renderReport();};});
 }
-function showView(v){$("report").style.display=v==="report"?"":"none";$("app").style.display=v==="report"?"none":"";document.body.setAttribute("data-view",v);Array.prototype.forEach.call($("views").children,function(b){b.className=b.getAttribute("data-v")===v?"on":"";});
-  var ex=v!=="report";["presets","plat"].forEach(function(i){$(i).style.display=ex?"":"none";});$("from").parentNode.style.display=ex?"":"none";$("to").parentNode.style.display=ex?"":"none";}
+function showView(v){var ex=v==="explore";$("report").style.display="";$("app").style.display=ex?"":"none";document.body.setAttribute("data-view",v);
+  $("chartBtn").className=ex?"on":"";$("chartBtn").textContent=ex?"Hide charts":"Show charts";$("chartBtn").setAttribute("data-v",ex?"report":"explore");
+  ["presets","plat"].forEach(function(i){$(i).style.display=ex?"":"none";});$("from").parentNode.style.display=ex?"":"none";$("to").parentNode.style.display=ex?"":"none";if(ex&&D)renderAll();}
 
 /* ---- shell ---- */
 function chips(){
