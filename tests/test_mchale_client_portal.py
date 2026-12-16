@@ -23,6 +23,8 @@ HOME = "/mchale"
 AG = HOME + "/agents/performance"
 DASH = AG + "/dashboard"
 DATA = DASH + "/data"
+AP = HOME + "/agents/ad-previews"
+AP_DASH = AP + "/dashboard/"
 
 
 def _client(email=None):
@@ -73,10 +75,10 @@ def test_the_single_address_list_is_exact_and_touches_no_other_client():
             assert not allowed(c, "sgreenberg@hh-cp.com") or c.get("open_to_all"), slug
 
 
-def test_the_portal_lists_only_the_performance_dashboard():
+def test_the_portal_lists_only_the_performance_dashboard_and_ad_previews():
     html = _client("a@mchalelandscape.com").get(HOME).data.decode()
-    assert "Performance Dashboard" in html and html.count("Open dashboard") == 1
-    for other in ("Soteri", "Beta Bionics", "42 North", "NorthStar", "Creative Analysis", "Ad Previews", "Slot Checker"):
+    assert "Performance Dashboard" in html and "Ad Previews" in html and html.count("Open dashboard") == 2
+    for other in ("Soteri", "Beta Bionics", "42 North", "NorthStar", "Creative Analysis", "Slot Checker"):
         assert other not in html, other
     assert 'src="%s"' % DASH in _client("a@mchalelandscape.com").get(AG + "/use").data.decode()
 
@@ -84,7 +86,7 @@ def test_the_portal_lists_only_the_performance_dashboard():
 def test_another_clients_agents_are_not_reachable_here():
     c = _client("a@mchalelandscape.com")
     assert c.get(HOME + "/agents/creative-analysis/dashboard/data?account=9557969390").status_code in (302, 404)
-    assert c.get(HOME + "/agents/ad-previews/dashboard/").status_code == 404
+    assert c.get(HOME + "/agents/slot-checker/dashboard/data").status_code in (302, 404)
 
 
 def test_dashboard_page_and_data_without_whatconverts_keys():
@@ -180,3 +182,32 @@ def test_other_clients_portals_do_not_show_mchale():
     for slug in ("soteriskin", "betabionics"):
         c = _client("a@position2.com")
         assert "McHale" not in c.get("/" + slug).data.decode(), slug
+
+
+class _Up:
+    def __init__(self, status=200, body=b"<html>ads</html>"):
+        self.status_code, self.headers = status, {"Content-Type": "text/html; charset=utf-8", "Content-Length": str(len(body))}
+        self.raw = type("R", (), {"stream": lambda s, n, decode_content=False: iter([body])})()
+
+    def close(self):
+        pass
+
+
+def test_ad_previews_pass_through_the_mchale_dashboard_behind_the_gate(monkeypatch):
+    calls = []
+    monkeypatch.setattr(appmod.requests, "request", lambda method, url, **kw: calls.append((method, url, kw)) or _Up())
+    monkeypatch.setenv("MCHALE_ADS_DASH_PASSWORD", "s3cret")
+    r = _client("a@mchalelandscape.com").get(AP_DASH)
+    assert r.status_code == 200 and b"s3cret" not in r.data
+    assert calls[0][1] == "https://adsdashboard.up.railway.app/mchale/" and calls[0][2]["headers"]["Authorization"].startswith("Basic ")
+    assert 'src="%s"' % (AP + "/dashboard") in _client("sgreenberg@hh-cp.com").get(AP + "/use").data.decode()
+
+
+def test_ad_previews_are_closed_to_outsiders_and_admin_paths_stay_closed(monkeypatch):
+    monkeypatch.setattr(appmod.requests, "request", lambda *a, **k: pytest.fail("must not reach the dashboard"))
+    assert _client().get(AP_DASH, follow_redirects=False).status_code in (302, 401, 403)
+    for no in ("x@gmail.com", "a@mchalelandscape.com.evil.com", "other@hh-cp.com"):
+        assert _client(no).get(AP_DASH).status_code == 403, no
+    c = _client("a@mchalelandscape.com")
+    for sub in ("api/comments/new", "api/comments/delete", "healthz", "../x"):
+        assert c.get(AP_DASH + sub).status_code == 404, sub
