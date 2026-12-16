@@ -134,6 +134,49 @@ def test_each_manager_is_mentioned_in_the_canvas_when_their_slack_id_is_known():
     assert "![](@U0ABC12345)" in cv.text and "**Divith**" in cv.text and "**Siddesh**" not in cv.text
 
 
+def _type_into(cv, manager, line):
+    """A person adds a check item under a manager's heading, as they would in Slack."""
+    out, done = [], False
+    for l in cv.text.split("\n"):
+        out.append(l)
+        if not done and manager in l and l.startswith(("**", "![](@")):
+            out += ["", line]
+            done = True
+    cv.text = "\n".join(out)
+
+
+def test_a_task_typed_into_the_canvas_is_kept_under_the_same_manager_on_every_run():
+    s, cv = Store(), FakeCanvas()
+    c.run(s, cv, groups=GROUPS, ask=asker(MORNING), now=MON)
+    _type_into(cv, "Divith", "- [ ] Tealium QBR: update the deck")
+    rec = c.run(s, cv, groups=GROUPS, ask=asker({}), now=MON.replace(hour=7), kind="hourly")
+    assert "- [ ] Tealium QBR: update the deck" in cv.text and rec["posted"]
+    k = dtd.item_id("Divith", "Tealium QBR: update the deck")
+    assert s.state_get(dtd.KEY_ITEMS)[k]["manual"] and s.state_get(dtd.KEY_ITEMS)[k]["am"] == "Divith"
+    cv.tick("Tealium QBR")
+    c.run(s, cv, groups=GROUPS, ask=asker(MORNING), now=TUE)                          # the next morning: still listed, now struck out
+    assert "- [x] Tealium QBR: update the deck" in cv.text and cv.text.count("Tealium QBR") == 1
+
+
+def test_a_typed_task_under_no_manager_or_too_many_unknown_items_are_not_taken_in():
+    s, cv = Store(), FakeCanvas()
+    c.run(s, cv, groups=GROUPS, ask=asker(MORNING), now=MON)
+    cv.text = "- [ ] stray line at the top\n" + cv.text
+    c.run(s, cv, groups=GROUPS, ask=asker({}), now=MON.replace(hour=7), kind="hourly")
+    assert not any(v.get("manual") for v in s.state_get(dtd.KEY_ITEMS).values())
+    for i in range(25):
+        _type_into(cv, "Divith", "- [ ] Typed task number %d about something" % (i * 7 + 1000))
+    rec = c.run(s, cv, groups=GROUPS, ask=asker({}), now=MON.replace(hour=9), kind="hourly")
+    assert any("unknown items" in e for e in rec["errors"]) and not any(v.get("manual") for v in s.state_get(dtd.KEY_ITEMS).values())
+
+
+def test_a_typed_task_is_found_in_the_html_slack_serves():
+    html = ('<h2>Wed 16 Dec 2026</h2><p><b>Mohit</b></p><ul class="checklist"><li class="checked">Soteri: done thing</li><li class="unchecked">Tealium QBR: update deck</li></ul>')
+    got = c.parse_manual(html, {dtd.norm("Soteri: done thing")}, ["Mohit", "Divith"])
+    assert got == [("Mohit", "Tealium QBR: update deck", False)]
+    assert c.parse_manual("**Mohit**\n\n- [ ] A typed one here\n", set(), ["Mohit"]) == [("Mohit", "A typed one here", False)]
+
+
 def test_a_failed_write_is_not_remembered_so_the_next_run_lists_the_items_again():
     s, cv = Store(), FakeCanvas()
     cv.fail_write = True

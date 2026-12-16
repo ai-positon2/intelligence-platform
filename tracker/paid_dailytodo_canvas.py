@@ -32,7 +32,7 @@ HOURLY_FROM = (4, 30)                 # 10:00 IST
 HOURLY_UNTIL = (13, 0)                # 18:30 IST
 HOURLY_GAP_MIN = 115
 WINDOW_HOURLY = "the last three hours"
-NOTE = "Kept up to date by the daily to-do agent: new tasks are added every two hours on weekdays. Tick a task when it is done: it is struck out and stays here for later days. Please do not type in this canvas, the agent rewrites it."
+NOTE = "Kept up to date by the daily to-do agent: new tasks are added every two hours on weekdays. Tick a task when it is done: it is struck out and stays here for later days. To add your own task, type it as a check item under your name: the agent keeps it."
 
 
 class CanvasError(RuntimeError):
@@ -82,8 +82,13 @@ _MD_ITEM = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+\[([ xX])\]\s+(.+?)\s*$", re.M)
 _LI = re.compile(r"<li\b([^>]*)>(.*?)</li>", re.S | re.I)
 
 
+def _plain(raw):
+    """An item's words as shown, without the date stamp, the tags or the escapes."""
+    return " ".join(_STAMP.sub("", html.unescape(re.sub(r"<[^>]+>", " ", raw)).replace("\\", "")).split())
+
+
 def _item_text(raw):
-    return dtd.norm(_STAMP.sub("", html.unescape(re.sub(r"<[^>]+>", " ", raw)).replace("\\", "")).strip())
+    return dtd.norm(_plain(raw))
 
 
 def parse_checks(content):
@@ -118,6 +123,54 @@ def apply_checks(items, checks, now):
                 items[k].update(status=want, doneBy="canvas" if ticked else "", doneAt=now.isoformat() if ticked else "")
                 changed += 1
     return changed
+
+
+_BLOCK = re.compile(r"<li\b([^>]*)>(.*?)</li>|<(p|h[1-6]|b|strong)\b[^>]*>(.*?)</\3>", re.S | re.I)
+MAX_MANUAL = 20                       # more new check items than this at once means the canvas was misread, not typed in
+
+
+def _who(text, names, people):
+    """The manager a heading line names (a Slack mention counts), or None."""
+    t = str(text or "")
+    m = re.search(r"!\[\]\(@([A-Z0-9]+)\)", t)
+    if m and people:
+        for am, sid in people.items():
+            if sid == m.group(1) and am in names:
+                return am
+    c = dtd.norm(html.unescape(re.sub(r"<[^>]+>", " ", re.sub(r"!\[\]\(@[A-Z0-9]+\)", " ", t))))
+    if not c or len(c) > 40:
+        return None
+    return next((am for am in names if dtd.norm(am) == c or dtd.norm(am).startswith(c + " ")), None)
+
+
+def parse_manual(content, known, names, people=None):
+    """[(manager, text, ticked)] for the check items in the canvas that the agent did not write: typed in by a person. `known` is every normalised item text
+    the agent has stored (any status); `names` the managers. The manager is the heading above the item; an item under no known manager is skipped."""
+    text = str(content or "")
+    seq = []                                                                        # ("h", line) or ("i", text, ticked) in document order
+    if _LI.search(text):
+        for m in _BLOCK.finditer(text):
+            if m.group(2) is not None:
+                attrs, inner = m.group(1), m.group(2)
+                one = parse_checks("<li%s>%s</li>" % (attrs, inner))
+                for k, v in one.items():
+                    seq.append(("i", _plain(inner), v))
+            else:
+                seq.append(("h", m.group(4)))
+    else:
+        for line in text.split("\n"):
+            mm = _MD_ITEM.match(line)
+            if mm:
+                seq.append(("i", _plain(mm.group(2)), mm.group(1).lower() == "x"))
+            elif line.strip():
+                seq.append(("h", line))
+    out, am = [], None
+    for e in seq:
+        if e[0] == "h":
+            am = _who(e[1], names, people) or am
+        elif e[1] and dtd.norm(e[1]) not in known and am:
+            out.append((am, e[1], e[2]))
+    return out
 
 
 # ── Writing ─────────────────────────────────────────────────────────────────
@@ -246,16 +299,26 @@ def run(store, canvas, *, groups, ask, now=None, skip=None, owner=None, kind="da
             return _finish(store, record)
         text = ""                                                                   # the morning list still goes into the canvas (ticks cannot be read, so the stored state is used)
     checks = parse_checks(text)
+    known = {dtd.norm(v["text"]) for v in items.values()}
+    names = list(dict.fromkeys(list(groups) + [v["am"] for v in items.values()]))
+    typed = [t for t in parse_manual(text, known, names, people)
+             if not any(v["am"] == t[0] and dtd.same_task(v["text"], t[1]) for v in items.values())]
+    if len(typed) > MAX_MANUAL:
+        record["errors"].append("Canvas read: %d unknown items found, so none were kept as typed in by a person." % len(typed))
+        typed = []
+    for am, t, ticked in typed:                                                     # a task a person typed into the canvas stays, under the same manager
+        items[dtd.item_id(am, t)] = {"am": am, "text": t, "status": "done" if ticked else "open", "firstOn": today, "lastOn": today, "manual": True,
+                                     "doneBy": "canvas" if ticked else "", "doneAt": now.isoformat() if ticked else ""}
     shown = [v for v in items.values() if v.get("lastOn") and v.get("status") in ("open", "done")]   # only what an earlier canvas run wrote
     if shown and not checks and len(text) > 200:
         record["errors"].append("Canvas read: the check list could not be found in what Slack returned, so nothing was written.")
         return _finish(store, record)
     apply_checks(items, checks, now)
     for v in items.values():
-        if v["status"] == "open" and skip(v["text"]):
+        if v["status"] == "open" and not v.get("manual") and skip(v["text"]):
             v["status"] = "removed"
     for k, v in list(items.items()):                                                # an open item moves to the manager its account belongs to
-        who = owner(v["text"], v["am"]) if v["status"] == "open" else None
+        who = owner(v["text"], v["am"]) if v["status"] == "open" and not v.get("manual") else None
         if who and who != v["am"]:
             del items[k]
             items.setdefault(dtd.item_id(who, v["text"]), dict(v, am=who))
