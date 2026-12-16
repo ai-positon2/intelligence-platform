@@ -6626,7 +6626,7 @@ def _todo_run(trigger, force=False):
         groups, skip = dtd.groups_from_rows(rows), (lambda text: paid_am.mentions_dropped(text, extra))
         channel = os.environ.get("FEEDBACK_TODO_CHANNEL", "").strip() or dtd.DEFAULT_CHANNEL
         if use_canvas:
-            rec = dtc.run(store, dtc.Canvas(), groups=groups, ask=ask, skip=skip, owner=paid_am.owner_of, kind=kind)
+            rec = dtc.run(store, dtc.Canvas(), groups=groups, ask=ask, skip=skip, owner=paid_am.owner_of, kind=kind, people=_am_people())
             if rec["errors"] and rec["errors"][0].startswith(("Canvas read", "Canvas write")) and not rec["posted"] and kind == "daily":       # the canvas cannot be read (a missing Slack scope): the list still goes out in the channel
                 log.warning("daily to-do canvas could not be read (%s): posting the list in the channel instead", rec["errors"][0])
                 dtd.run(store, market_radar_deliver, groups=groups, people=_am_people(), ask=lambda am, accounts, done: ask(am, accounts, done),

@@ -128,6 +128,12 @@ def test_the_morning_list_still_goes_into_the_canvas_when_the_ticks_cannot_be_re
     assert rec["posted"] and cv.writes == 1 and "D&J: reply to the invoice" in cv.text and rec["errors"][0].startswith("Canvas read")
 
 
+def test_each_manager_is_mentioned_in_the_canvas_when_their_slack_id_is_known():
+    s, cv = Store(), FakeCanvas()
+    c.run(s, cv, groups=GROUPS, ask=asker(MORNING), now=MON, people={"Siddesh": "U0ABC12345"})
+    assert "![](@U0ABC12345)" in cv.text and "**Divith**" in cv.text and "**Siddesh**" not in cv.text
+
+
 def test_a_failed_write_is_not_remembered_so_the_next_run_lists_the_items_again():
     s, cv = Store(), FakeCanvas()
     cv.fail_write = True

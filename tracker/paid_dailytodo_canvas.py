@@ -159,7 +159,14 @@ def _day(iso):
     return "%d %s" % (d.day, d.strftime("%b"))
 
 
-def render(items, now):
+def _heading(am, people):
+    """The manager's name as a Slack mention (a canvas shows it as @name and notifies them) when their Slack id is known, else in bold."""
+    people = people or {}
+    sid = people.get(am) or next((v for k, v in people.items() if k.lower() == am.lower()), "")
+    return "![](@%s)" % sid if sid and re.match(r"^[UW][A-Z0-9]{6,20}$", sid) else "**%s**" % _esc(am)
+
+
+def render(items, now, people=None):
     """The canvas as markdown: the title, a note, then one block per day, newest first, with a divider line above each."""
     today = now.date().isoformat()
     try:
@@ -189,7 +196,7 @@ def render(items, now):
         out += ["", "---", "", "## " + label, "", "_" + " · ".join(bits) + "_"]
         for am in sorted(mine, key=str.lower):
             rows = sorted(mine[am], key=lambda v: (dtd.is_review(v["text"]), v.get("firstOn", ""), v["text"]))
-            out += ["", "**%s**" % _esc(am), ""] + [_line(v, today) for v in rows]
+            out += ["", _heading(am, people), ""] + [_line(v, today) for v in rows]
     return "\n".join(out) + "\n"
 
 
@@ -223,7 +230,7 @@ def plan_new(items, am, fresh, today):
     return [k for k in items if k not in before and items[k]["am"] == am]
 
 
-def run(store, canvas, *, groups, ask, now=None, skip=None, owner=None, kind="daily"):
+def run(store, canvas, *, groups, ask, now=None, skip=None, owner=None, kind="daily", people=None):
     """One run. `ask(am, accounts, done_texts, listed_texts, kind)` returns the agent's answer text. Returns the run record {at, kind, managers, items, posted, errors}."""
     now = now or dt.datetime.now(dt.timezone.utc)
     today = now.date().isoformat()
@@ -287,7 +294,7 @@ def run(store, canvas, *, groups, ask, now=None, skip=None, owner=None, kind="da
         for k in ids:
             items[k]["lastOn"] = today
     record["items"] = new
-    md = render(items, now)
+    md = render(items, now, people)
     digest = hashlib.sha1(re.sub(r"updated [^_]*", "", md).encode("utf-8")).hexdigest()
     prev = store.state_get(KEY_STATE) or {}
     if digest != prev.get("digest") or kind == "daily":
