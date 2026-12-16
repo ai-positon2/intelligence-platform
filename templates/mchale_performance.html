@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+{# McHale Landscaping performance dashboard (/mchale/agents/performance/dashboard, shown in the portal's frame). Google Ads and Meta Ads by day and
+   campaign, plus WhatConverts leads as counts only (no lead names, phones or emails ever reach this page). The page filters dates, platform, lead type and
+   campaign itself from one payload (tracker/mchale_dashboard.py). A source that is not connected shows its own notice, never numbers. #}
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex" />
+  <title>Performance · {{ client.short }}</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
+  <style>
+    :root{--bg:#040510;--panel:#0d1020;--panel2:#12162b;--line:#232846;--text:#e8eaf6;--muted:#8d93b5;--g:#4ade80;--b:#5b9dff;--o:#fb923c;--p:#a78bfa;--r:#f87171;--y:#facc15}
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+    .wrap{max-width:1320px;margin:0 auto;padding:20px 22px 60px}
+    h1{font-size:22px;margin:0}
+    .sub{color:var(--muted);font-size:13px}
+    .bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:14px}
+    .ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+    .seg{display:inline-flex;gap:2px;padding:3px;border-radius:12px;background:var(--panel);border:1px solid var(--line)}
+    .seg button,.btn{font:inherit;font-size:12.5px;font-weight:600;border:none;background:none;color:var(--muted);padding:7px 12px;border-radius:9px;cursor:pointer}
+    .seg button.on{color:#06210f;background:var(--g)}
+    .btn{border:1px solid var(--line);background:var(--panel);color:var(--text)}
+    .btn:hover,.seg button:hover:not(.on){color:#fff;border-color:#3a4170}
+    button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--b);outline-offset:2px}
+    input[type=date],select{font:inherit;font-size:12.5px;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:6px 8px;color-scheme:dark}
+    select option{color:#000;background:#fff}
+    .chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+    .chip{font-size:12px;padding:5px 11px;border-radius:99px;border:1px solid var(--line);background:var(--panel);color:var(--muted);display:inline-flex;gap:7px;align-items:center}
+    .chip i{width:8px;height:8px;border-radius:50%;background:var(--g);display:inline-block}
+    .chip.off i{background:var(--r)}
+    .notice{border:1px solid #5b2b33;background:#1d0f16;color:#fecaca;border-radius:12px;padding:12px 14px;margin-bottom:12px;font-size:13px}
+    .notice b{color:#fff}
+    .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(168px,1fr));gap:10px;margin-bottom:14px}
+    .kpi{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:13px 14px;cursor:pointer;text-align:left;font:inherit;color:inherit}
+    .kpi:hover{border-color:#3a4170}
+    .kpi.on{border-color:var(--g);box-shadow:0 0 0 1px var(--g) inset}
+    .kpi .l{font-size:11.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+    .kpi .v{font-size:25px;font-weight:700;margin:3px 0 1px}
+    .kpi .d{font-size:12px;color:var(--muted)}
+    .up{color:var(--g)}.dn{color:var(--r)}
+    .kpi.na .v{color:var(--muted)}
+    .grid{display:grid;grid-template-columns:repeat(12,1fr);gap:12px;margin-bottom:12px}
+    .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px;min-width:0}
+    .card h2{font-size:13.5px;margin:0 0 2px}
+    .card .hint{color:var(--muted);font-size:12px;margin-bottom:10px}
+    .c12{grid-column:span 12}.c8{grid-column:span 8}.c7{grid-column:span 7}.c6{grid-column:span 6}.c5{grid-column:span 5}.c4{grid-column:span 4}
+    @media(max-width:900px){.c8,.c7,.c6,.c5,.c4{grid-column:span 12}}
+    .chart{position:relative;height:290px}
+    .chart.s{height:230px}
+    table{width:100%;border-collapse:collapse;font-size:12.5px}
+    th,td{padding:7px 8px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+    th:first-child,td:first-child{text-align:left;white-space:normal;max-width:300px;overflow-wrap:anywhere}
+    th{color:var(--muted);font-weight:600;font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;cursor:pointer;user-select:none}
+    tbody tr.pick{cursor:pointer}
+    tbody tr.pick:hover td{background:#171c36}
+    tr.sel td{background:#14301f}
+    .scroll{max-height:340px;overflow:auto}
+    .pill{display:inline-block;font-size:11px;padding:1px 8px;border-radius:99px;border:1px solid var(--line);color:var(--muted)}
+    .pill.g{color:var(--b);border-color:#27406b}.pill.m{color:var(--p);border-color:#443a75}
+    .crumb{display:none;margin-bottom:10px;padding:8px 12px;border-radius:10px;background:#14301f;border:1px solid #1f6b3a;font-size:12.5px}
+    .crumb.show{display:flex;gap:10px;align-items:center;justify-content:space-between}
+    .empty{color:var(--muted);padding:26px 8px;text-align:center}
+    #err{display:none}
+    .load{color:var(--muted);padding:40px;text-align:center}
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div class="bar">
+    <div><h1>{{ client.name }} performance</h1><div class="sub" id="sub">Google Ads, Meta Ads and WhatConverts leads in one place.</div></div>
+    <div class="ctl">
+      <div class="seg" id="presets" role="group" aria-label="Date range">
+        <button data-p="7">7D</button><button data-p="14">14D</button><button data-p="30" class="on">30D</button><button data-p="90">90D</button>
+        <button data-p="mtd">This month</button><button data-p="lm">Last month</button>
+      </div>
+      <label class="sub">From <input type="date" id="from"></label>
+      <label class="sub">To <input type="date" id="to"></label>
+      <div class="seg" id="plat" role="group" aria-label="Platform"><button data-v="all" class="on">All ads</button><button data-v="google">Google</button><button data-v="meta">Meta</button></div>
+      <button class="btn" id="refresh">Refresh</button>
+    </div>
+  </div>
+
+  <div class="chips" id="chips"></div>
+  <div id="notices"></div>
+  <div class="notice" id="err"></div>
+  <div class="crumb" id="crumb"><span id="crumbTxt"></span><button class="btn" id="clear">Clear filters</button></div>
+
+  <div id="app"><div class="load">Loading the numbers...</div></div>
+</div>
+
+<script src="{{ url_for('static', filename='vendor/chart.umd.js') }}"></script>
+<script>
+(function(){
+"use strict";
+var API = {{ data_url|tojson }};
+var COL = {google:"#5b9dff", meta:"#a78bfa", green:"#4ade80", orange:"#fb923c", yellow:"#facc15", red:"#f87171"};
+var TYPE_COL = {phone_call:"#4ade80", web_form:"#5b9dff", chat:"#a78bfa", email:"#facc15", text_message:"#fb923c", appointment:"#22d3ee", transaction:"#f472b6", event:"#94a3b8", other:"#64748b"};
+var TYPE_LBL = {phone_call:"Calls", web_form:"Forms", chat:"Chats", email:"Emails", text_message:"Texts", appointment:"Appointments", transaction:"Transactions", event:"Events", other:"Other"};
+var METRICS = {
+  cost:{label:"Ad spend", fmt:"$"}, impr:{label:"Impressions", fmt:"n"}, clicks:{label:"Clicks", fmt:"n"},
+  conv:{label:"Platform conversions", fmt:"n1"}, leads:{label:"WhatConverts leads", fmt:"n"}
+};
+var D = null, S = {from:null, to:null, plat:"all", type:null, camp:null, metric:"cost", sort:{k:"cost", d:-1}}, charts = {};
+
+function $(id){return document.getElementById(id);}
+function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
+function U(s){var p=s.split("-");return Date.UTC(+p[0],+p[1]-1,+p[2]);}
+function iso(t){return new Date(t).toISOString().slice(0,10);}
+function addDays(s,n){return iso(U(s)+n*864e5);}
+function span(a,b){return Math.round((U(b)-U(a))/864e5)+1;}
+function days(a,b){var o=[],n=span(a,b);for(var i=0;i<n;i++)o.push(addDays(a,i));return o;}
+function money(v,d){return "$"+(v||0).toLocaleString(undefined,{minimumFractionDigits:d==null?0:d,maximumFractionDigits:d==null?0:d});}
+function num(v,d){return (v||0).toLocaleString(undefined,{maximumFractionDigits:d||0});}
+function fmt(kind,v){return kind==="$"?money(v):kind==="n1"?num(v,1):num(v);}
+function pct(v){return (v*100).toFixed(2)+"%";}
+function connected(k){return D[k]&&D[k].connected;}
+function platOn(p){return connected(p)&&(S.plat==="all"||S.plat===p);}
+
+/* ---- ads: rows are [campaign index, day index, impressions, clicks, cost, conversions, value] ---- */
+function adRows(p,a,b){
+  var src=D[p],out=[];if(!platOn(p))return out;
+  src.rows.forEach(function(r){
+    var day=src.days[r[1]];if(day<a||day>b)return;
+    var c=src.campaigns[r[0]];if(S.camp&&S.camp!==p+":"+c.id)return;
+    out.push({p:p,c:c,day:day,n:r.slice(2)});
+  });
+  return out;
+}
+function allAds(a,b){return adRows("google",a,b).concat(adRows("meta",a,b));}
+function sumN(rows){var t=[0,0,0,0,0];rows.forEach(function(r){for(var i=0;i<5;i++)t[i]+=r.n[i];});return t;}
+
+/* ---- WhatConverts cube: [day,type,source,medium,campaign,keyword,page,leads,quotable,quote,sales] ---- */
+function wcRows(a,b,ignoreType){
+  if(!connected("whatconverts"))return [];
+  return D.whatconverts.rows.filter(function(r){return r[0]>=a&&r[0]<=b&&(ignoreType||!S.type||r[1]===S.type);});
+}
+function wcTotal(rows){var t={leads:0,quotable:0,quote:0,sales:0};rows.forEach(function(r){t.leads+=r[7];t.quotable+=r[8];t.quote+=r[9];t.sales+=r[10];});return t;}
+
+function period(){
+  var n=span(S.from,S.to),pb=addDays(S.from,-1),pa=addDays(pb,-(n-1));
+  return {a:S.from,b:S.to,pa:pa,pb:pb};
+}
+function metricsFor(a,b){
+  var ads=sumN(allAds(a,b)),w=wcTotal(wcRows(a,b));
+  return {cost:ads[2],impr:ads[0],clicks:ads[1],conv:ads[3],leads:w.leads,quote:w.quote,
+          ctr:ads[0]?ads[1]/ads[0]:0,cpc:ads[1]?ads[2]/ads[1]:0,cpl:(connected("whatconverts")&&w.leads&&ads[2])?ads[2]/w.leads:null};
+}
+
+/* ---- KPI cards ---- */
+function delta(cur,prev,lowerBetter){
+  if(cur==null||prev==null)return "";
+  if(!prev)return cur?'<span class="up">new</span> vs previous period':"";
+  var ch=(cur-prev)/prev,good=lowerBetter?ch<0:ch>0,cls=Math.abs(ch)<0.005?"":good?"up":"dn";
+  return '<span class="'+cls+'">'+(ch>0?"+":"")+(ch*100).toFixed(1)+'%</span> vs previous period';
+}
+function renderKpis(){
+  var P=period(),cur=metricsFor(P.a,P.b),prv=metricsFor(P.pa,P.pb),wcOn=connected("whatconverts"),adOn=platOn("google")||platOn("meta");
+  var cards=[
+    ["cost","Ad spend",adOn?money(cur.cost):"-",adOn?delta(cur.cost,prv.cost,false):"No ad source connected",!adOn],
+    ["impr","Impressions",adOn?num(cur.impr):"-",adOn?delta(cur.impr,prv.impr):"",!adOn],
+    ["clicks","Clicks",adOn?num(cur.clicks):"-",adOn?delta(cur.clicks,prv.clicks):"",!adOn],
+    ["ctr","CTR",adOn?pct(cur.ctr):"-",adOn?delta(cur.ctr,prv.ctr):"",!adOn,true],
+    ["conv","Platform conversions",adOn?num(cur.conv,1):"-",adOn?delta(cur.conv,prv.conv):"",!adOn],
+    ["leads","WhatConverts leads",wcOn?num(cur.leads):"Not connected",wcOn?delta(cur.leads,prv.leads):"No lead numbers until it is",!wcOn],
+    ["cpl","Cost per lead",cur.cpl!=null?money(cur.cpl,2):"-",cur.cpl!=null?delta(cur.cpl,prv.cpl,true):(wcOn?"Needs spend and leads":"Needs WhatConverts"),cur.cpl==null,true],
+    ["quote","Quoted value",wcOn?money(cur.quote):"-",wcOn?delta(cur.quote,prv.quote):"",!wcOn,true]
+  ];
+  $("kpis").innerHTML=cards.map(function(c){
+    return '<button class="kpi'+(S.metric===c[0]?" on":"")+(c[4]?" na":"")+'" data-m="'+c[0]+'" title="'+(c[5]?"Shown for reference":"Chart this")+'"><div class="l">'+c[1]+'</div><div class="v">'+c[2]+'</div><div class="d">'+c[3]+'</div></button>';
+  }).join("");
+  Array.prototype.forEach.call($("kpis").children,function(el){el.onclick=function(){var m=el.getAttribute("data-m");if(METRICS[m]){S.metric=m;renderTrend();renderKpis();}};});
+}
+
+/* ---- charts ---- */
+function chart(id,cfg){
+  if(charts[id])charts[id].destroy();
+  var el=$(id);if(!el)return;
+  Chart.defaults.color="#8d93b5";Chart.defaults.borderColor="#232846";
+  cfg.options=Object.assign({responsive:true,maintainAspectRatio:false,interaction:{mode:"index",intersect:false},plugins:{legend:{labels:{boxWidth:10,usePointStyle:true}}}},cfg.options||{});
+  charts[id]=new Chart(el.getContext("2d"),cfg);
+}
+function bucket(list){ /* weekly when the range is long */
+  if(list.length<=62)return {keys:list,of:function(d){return d;},lbl:function(k){return k.slice(5);}};
+  var of=function(d){var t=new Date(U(d)),w=(t.getUTCDay()+6)%7;return iso(U(d)-w*864e5);};
+  var seen={},keys=[];list.forEach(function(d){var k=of(d);if(!seen[k]){seen[k]=1;keys.push(k);}});
+  return {keys:keys,of:of,lbl:function(k){return "wk "+k.slice(5);}};
+}
+function renderTrend(){
+  var P=period(),list=days(P.a,P.b),bk=bucket(list),m=S.metric,ds=[],kind=METRICS[m]?METRICS[m].fmt:"n";
+  var title=(METRICS[m]||METRICS.cost).label;
+  $("trendT").textContent=title+(S.camp?" · one campaign":"")+(bk.keys.length<list.length?" (by week)":" (by day)");
+  if(m==="leads"){
+    if(!connected("whatconverts")){destroy("trend");$("trendWrap").innerHTML='<div class="empty">WhatConverts is not connected, so there are no lead numbers to chart.</div>';return;}
+    ensureCanvas("trend");
+    var types={};wcRows(P.a,P.b,true).forEach(function(r){types[r[1]]=1;});
+    Object.keys(types).sort().forEach(function(t){
+      if(S.type&&S.type!==t)return;
+      var v={};bk.keys.forEach(function(k){v[k]=0;});
+      wcRows(P.a,P.b).forEach(function(r){if(r[1]===t)v[bk.of(r[0])]+=r[7];});
+      ds.push({label:TYPE_LBL[t]||t,data:bk.keys.map(function(k){return v[k];}),backgroundColor:TYPE_COL[t]||"#64748b",stack:"s"});
+    });
+    chart("trend",{type:"bar",data:{labels:bk.keys.map(bk.lbl),datasets:ds},options:{scales:{x:{stacked:true},y:{stacked:true}}}});
+    return;
+  }
+  var idx={cost:2,impr:0,clicks:1,conv:3}[m];
+  ensureCanvas("trend");
+  ["google","meta"].forEach(function(p){
+    if(!platOn(p))return;
+    var v={};bk.keys.forEach(function(k){v[k]=0;});
+    adRows(p,P.a,P.b).forEach(function(r){v[bk.of(r.day)]+=r.n[idx];});
+    ds.push({label:p==="google"?"Google Ads":"Meta Ads",data:bk.keys.map(function(k){return v[k];}),borderColor:COL[p],backgroundColor:COL[p]+"33",fill:true,tension:.3,pointRadius:bk.keys.length>45?0:3});
+  });
+  if(!ds.length){destroy("trend");$("trendWrap").innerHTML='<div class="empty">No ad platform is connected for this view.</div>';return;}
+  chart("trend",{type:"line",data:{labels:bk.keys.map(bk.lbl),datasets:ds},options:{scales:{y:{beginAtZero:true,ticks:{callback:function(v){return kind==="$"?"$"+v:v;}}}},
+    plugins:{tooltip:{callbacks:{label:function(c){return c.dataset.label+": "+fmt(kind,c.parsed.y);}}}}}});
+}
+function destroy(id){if(charts[id]){charts[id].destroy();delete charts[id];}}
+function ensureCanvas(id){var w=$(id+"Wrap");if(!w.querySelector("canvas"))w.innerHTML='<canvas id="'+id+'"></canvas>';}
+
+function renderEfficiency(){
+  var P=period(),list=days(P.a,P.b),bk=bucket(list);
+  var wrap=$("effWrap");
+  if(!connected("whatconverts")||!(platOn("google")||platOn("meta"))){destroy("eff");wrap.innerHTML='<div class="empty">'+(connected("whatconverts")?"No ad platform is connected for this view.":"Needs WhatConverts to show leads against spend.")+'</div>';return;}
+  ensureCanvas("eff");
+  var sp={},ld={};bk.keys.forEach(function(k){sp[k]=0;ld[k]=0;});
+  allAds(P.a,P.b).forEach(function(r){sp[bk.of(r.day)]+=r.n[2];});
+  wcRows(P.a,P.b).forEach(function(r){ld[bk.of(r[0])]+=r[7];});
+  chart("eff",{data:{labels:bk.keys.map(bk.lbl),datasets:[
+    {type:"bar",label:"Ad spend",data:bk.keys.map(function(k){return Math.round(sp[k]);}),backgroundColor:"#5b9dff66",yAxisID:"y"},
+    {type:"line",label:"Leads",data:bk.keys.map(function(k){return ld[k];}),borderColor:COL.green,backgroundColor:COL.green,tension:.3,yAxisID:"y1"},
+    {type:"line",label:"Cost per lead",data:bk.keys.map(function(k){return ld[k]?+(sp[k]/ld[k]).toFixed(2):null;}),borderColor:COL.orange,backgroundColor:COL.orange,borderDash:[5,4],spanGaps:true,yAxisID:"y2",pointRadius:2}]},
+    options:{scales:{y:{beginAtZero:true,position:"left",ticks:{callback:function(v){return "$"+v;}}},y1:{beginAtZero:true,position:"right",grid:{drawOnChartArea:false}},y2:{display:false,beginAtZero:true}}}});
+}
+
+function renderTypes(){
+  var P=period(),by={};wcRows(P.a,P.b,true).forEach(function(r){by[r[1]]=(by[r[1]]||0)+r[7];});
+  var keys=Object.keys(by).sort(function(a,b){return by[b]-by[a];});
+  var wrap=$("typesWrap");
+  if(!connected("whatconverts")){destroy("types");wrap.innerHTML='<div class="empty">WhatConverts is not connected.</div>';return;}
+  if(!keys.length){destroy("types");wrap.innerHTML='<div class="empty">No leads in these dates.</div>';return;}
+  ensureCanvas("types");
+  chart("types",{type:"doughnut",data:{labels:keys.map(function(k){return TYPE_LBL[k]||k;}),datasets:[{data:keys.map(function(k){return by[k];}),backgroundColor:keys.map(function(k){return TYPE_COL[k]||"#64748b";}),borderColor:"#0d1020",borderWidth:2,
+    offset:keys.map(function(k){return k===S.type?14:0;})}]},
+    options:{cutout:"62%",onClick:function(e,els){if(!els.length)return;var k=keys[els[0].index];S.type=S.type===k?null:k;renderAll();},plugins:{legend:{position:"right",labels:{boxWidth:10,usePointStyle:true}}}}});
+}
+
+/* ---- tables ---- */
+function th(label,key,cur){return '<th data-k="'+key+'">'+label+(cur.k===key?(cur.d>0?" ▲":" ▼"):"")+"</th>";}
+function sortRows(rows,cur){return rows.sort(function(x,y){var a=x[cur.k],b=y[cur.k];if(typeof a==="string")return cur.d*a.localeCompare(b);return cur.d*((a||0)-(b||0));});}
+function renderCampaigns(){
+  var P=period(),by={};
+  allAds(P.a,P.b).forEach(function(r){
+    var k=r.p+":"+r.c.id,o=by[k]||(by[k]={key:k,name:r.c.name,p:r.p,status:r.c.status,impr:0,clicks:0,cost:0,conv:0});
+    o.impr+=r.n[0];o.clicks+=r.n[1];o.cost+=r.n[2];o.conv+=r.n[3];
+  });
+  if(S.camp&&!by[S.camp]){/* the picked campaign is outside this view */}
+  var rows=Object.keys(by).map(function(k){var o=by[k];o.ctr=o.impr?o.clicks/o.impr:0;o.cpc=o.clicks?o.cost/o.clicks:0;o.cpa=o.conv?o.cost/o.conv:0;return o;});
+  sortRows(rows,S.sort);
+  var wrap=$("campWrap");
+  if(!rows.length){wrap.innerHTML='<div class="empty">No ad activity in these dates for the platforms shown.</div>';return;}
+  var head='<tr>'+th("Campaign","name",S.sort)+th("Spend","cost",S.sort)+th("Impr.","impr",S.sort)+th("Clicks","clicks",S.sort)+th("CTR","ctr",S.sort)+th("CPC","cpc",S.sort)+th("Conv.","conv",S.sort)+th("Cost / conv.","cpa",S.sort)+'</tr>';
+  wrap.innerHTML='<table><thead>'+head+'</thead><tbody>'+rows.map(function(o){
+    return '<tr class="pick'+(S.camp===o.key?" sel":"")+'" data-k="'+esc(o.key)+'"><td><span class="pill '+(o.p==="google"?"g":"m")+'">'+(o.p==="google"?"Google":"Meta")+'</span> '+esc(o.name)+'</td><td>'+money(o.cost)+'</td><td>'+num(o.impr)+'</td><td>'+num(o.clicks)+'</td><td>'+pct(o.ctr)+'</td><td>'+money(o.cpc,2)+'</td><td>'+num(o.conv,1)+'</td><td>'+(o.conv?money(o.cpa,2):"-")+'</td></tr>';
+  }).join("")+'</tbody></table>';
+  Array.prototype.forEach.call(wrap.querySelectorAll("th"),function(h){h.onclick=function(){var k=h.getAttribute("data-k");S.sort=S.sort.k===k?{k:k,d:-S.sort.d}:{k:k,d:k==="name"?1:-1};renderCampaigns();};});
+  Array.prototype.forEach.call(wrap.querySelectorAll("tr.pick"),function(tr){tr.onclick=function(){var k=tr.getAttribute("data-k");S.camp=S.camp===k?null:k;renderAll();};});
+}
+function groupWc(rows,keyFn){
+  var by={};rows.forEach(function(r){var k=keyFn(r),o=by[k]||(by[k]={name:k,leads:0,quotable:0,quote:0});o.leads+=r[7];o.quotable+=r[8];o.quote+=r[9];});
+  return Object.keys(by).map(function(k){return by[k];}).sort(function(a,b){return b.leads-a.leads;});
+}
+function wcTable(id,title,rows,keyFn,limit){
+  var w=$(id);
+  if(!connected("whatconverts")){w.innerHTML='<div class="empty">WhatConverts is not connected.</div>';return;}
+  var g=groupWc(rows,keyFn).slice(0,limit||12);
+  if(!g.length){w.innerHTML='<div class="empty">No leads in these dates.</div>';return;}
+  var max=g[0].leads||1;
+  w.innerHTML='<table><thead><tr><th>'+title+'</th><th>Leads</th><th>Quotable</th><th>Quote value</th></tr></thead><tbody>'+g.map(function(o){
+    return '<tr><td>'+esc(o.name)+'<div style="height:3px;margin-top:4px;border-radius:2px;background:linear-gradient(90deg,#4ade80 '+(o.leads/max*100)+'%,transparent 0)"></div></td><td>'+num(o.leads)+'</td><td>'+num(o.quotable)+'</td><td>'+(o.quote?money(o.quote):"-")+'</td></tr>';
+  }).join("")+'</tbody></table>';
+}
+function renderLeadTables(){
+  var P=period(),rows=wcRows(P.a,P.b);
+  wcTable("srcWrap","Source / medium",rows,function(r){return r[2]+" / "+r[3];});
+  wcTable("lcWrap","Lead campaign",rows,function(r){return r[4];});
+  wcTable("kwWrap","Keyword",rows.filter(function(r){return r[5];}),function(r){return r[5];},15);
+  wcTable("pgWrap","Landing page",rows.filter(function(r){return r[6];}),function(r){return r[6];},12);
+  var t=wcTotal(rows);
+  $("leadNote").textContent=connected("whatconverts")?(num(t.leads)+" leads"+(S.type?" of type "+(TYPE_LBL[S.type]||S.type):"")+". Spam ("+num(D.whatconverts.spam)+") and duplicates ("+num(D.whatconverts.duplicates)+") over the last "+span(D.start,D.end)+" days are left out. Counts only: no names, phone numbers or emails are shown."):"";
+}
+
+/* ---- shell ---- */
+function chips(){
+  var c=[["Google Ads","google"],["Meta Ads","meta"],["WhatConverts","whatconverts"]];
+  $("chips").innerHTML=c.map(function(x){var ok=connected(x[1]);return '<span class="chip'+(ok?"":" off")+'"><i></i>'+x[0]+(ok?" connected":" not connected")+'</span>';}).join("");
+  $("notices").innerHTML=c.filter(function(x){return !connected(x[1]);}).map(function(x){
+    return '<div class="notice"><b>'+(x[1]==="whatconverts"?"WhatConverts not connected.":x[0]+" not connected.")+'</b> '+esc((D[x[1]]||{}).problem||"")+"</div>";}).join("");
+}
+function crumb(){
+  var parts=[];
+  if(S.camp){var p=S.camp.split(":")[0],id=S.camp.slice(p.length+1),c=(D[p].campaigns||[]).filter(function(x){return String(x.id)===id;})[0];parts.push("Campaign: "+(c?c.name:id));}
+  if(S.type)parts.push("Lead type: "+(TYPE_LBL[S.type]||S.type));
+  $("crumb").className="crumb"+(parts.length?" show":"");$("crumbTxt").textContent=parts.join("  ·  ");
+}
+function build(){
+  $("app").innerHTML=
+   '<div class="kpis" id="kpis"></div>'+
+   '<div class="grid"><div class="card c8"><h2 id="trendT"></h2><div class="hint">Click a card above to change the metric. Click a campaign below to see only that one.</div><div class="chart" id="trendWrap"><canvas id="trend"></canvas></div></div>'+
+   '<div class="card c4"><h2>Leads by type</h2><div class="hint">Click a slice to filter the leads views.</div><div class="chart" id="typesWrap"><canvas id="types"></canvas></div></div></div>'+
+   '<div class="grid"><div class="card c12"><h2>Spend, leads and cost per lead</h2><div class="hint">Ad spend from Google and Meta against WhatConverts leads.</div><div class="chart s" id="effWrap"><canvas id="eff"></canvas></div></div></div>'+
+   '<div class="grid"><div class="card c12"><h2>Campaigns</h2><div class="hint">Click a row to drill into one campaign; click a heading to sort.</div><div class="scroll" id="campWrap"></div></div></div>'+
+   '<div class="grid"><div class="card c6"><h2>Lead sources</h2><div class="hint" id="leadNote"></div><div class="scroll" id="srcWrap"></div></div><div class="card c6"><h2>Lead campaigns</h2><div class="hint">As tagged in WhatConverts.</div><div class="scroll" id="lcWrap"></div></div></div>'+
+   '<div class="grid"><div class="card c6"><h2>Keywords</h2><div class="scroll" id="kwWrap"></div></div><div class="card c6"><h2>Landing pages</h2><div class="scroll" id="pgWrap"></div></div></div>';
+}
+function renderAll(){crumb();renderKpis();renderTrend();renderTypes();renderEfficiency();renderCampaigns();renderLeadTables();}
+
+function setRange(a,b){
+  var lo=D.start,hi=D.end;a=a<lo?lo:a;b=b>hi?hi:b;if(a>b)a=b;S.from=a;S.to=b;$("from").value=a;$("to").value=b;$("from").min=$("to").min=lo;$("from").max=$("to").max=hi;
+}
+function preset(p){
+  var end=D.end,t=new Date(U(end));
+  if(p==="mtd")return setRange(iso(Date.UTC(t.getUTCFullYear(),t.getUTCMonth(),1)),end);
+  if(p==="lm"){var f=Date.UTC(t.getUTCFullYear(),t.getUTCMonth()-1,1),l=Date.UTC(t.getUTCFullYear(),t.getUTCMonth(),0);return setRange(iso(f),iso(l));}
+  setRange(addDays(end,-(+p-1)),end);
+}
+function mark(boxId,attr,val){Array.prototype.forEach.call($(boxId).children,function(b){b.className=b.getAttribute(attr)===String(val)?"on":"";});}
+
+function load(force){
+  $("err").style.display="none";
+  fetch(API+(force?"?fresh=1":""),{credentials:"same-origin"}).then(function(r){
+    if(!r.ok)throw new Error(r.status===403?"You do not have access to this dashboard.":"The numbers could not be loaded ("+r.status+").");
+    return r.json();
+  }).then(function(j){
+    var first=!D;D=j;build();
+    if(first||!S.from){preset("30");}else setRange(S.from,S.to);
+    $("sub").textContent="Data to "+D.end+" (last "+span(D.start,D.end)+" days available). Leads are counted by the day they came in (UTC).";
+    chips();renderAll();
+  }).catch(function(e){$("app").innerHTML="";$("err").style.display="block";$("err").textContent=e.message;});
+}
+$("presets").onclick=function(e){var p=e.target.getAttribute&&e.target.getAttribute("data-p");if(!p||!D)return;mark("presets","data-p",p);preset(p);renderAll();};
+$("plat").onclick=function(e){var v=e.target.getAttribute&&e.target.getAttribute("data-v");if(!v||!D)return;S.plat=v;if(S.camp&&v!=="all"&&S.camp.indexOf(v+":")!==0)S.camp=null;mark("plat","data-v",v);renderAll();};
+function custom(){if(!D)return;var a=$("from").value,b=$("to").value;if(!a||!b)return;if(a>b){var t=a;a=b;b=t;}Array.prototype.forEach.call($("presets").children,function(x){x.className="";});setRange(a,b);renderAll();}
+$("from").onchange=custom;$("to").onchange=custom;
+$("refresh").onclick=function(){load(true);};
+$("clear").onclick=function(){S.camp=null;S.type=null;renderAll();};
+load(false);
+})();
+</script>
+</body>
+</html>

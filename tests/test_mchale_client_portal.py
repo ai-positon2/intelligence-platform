@@ -1,0 +1,182 @@
+"""/mchale -- McHale Landscaping's own client portal: the Performance Dashboard (Google Ads, Meta Ads, WhatConverts).
+
+Pinned here: who gets in (@mchalelandscape.com, @position2.com, and exactly sgreenberg@hh-cp.com), who does not (look-alike domains, other
+addresses on the allowed single address's domain, other clients' users), the signed-out redirect, that no other client shows in the portal,
+the "WhatConverts not connected" state with no made-up numbers, and that no lead name, phone or email ever leaves tracker/mchale_whatconverts.
+"""
+import json
+import os
+import sys
+
+import pytest
+
+os.environ.setdefault("GOOGLE_CLIENT_ID", "test")
+os.environ.setdefault("GOOGLE_CLIENT_SECRET", "test")
+os.environ.setdefault("FLASK_SECRET_KEY", "test")
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import app as appmod  # noqa: E402
+from tracker import mchale_dashboard, mchale_whatconverts as wc  # noqa: E402
+
+HOME = "/mchale"
+AG = HOME + "/agents/performance"
+DASH = AG + "/dashboard"
+DATA = DASH + "/data"
+
+
+def _client(email=None):
+    c = appmod.app.test_client()
+    if email:
+        with c.session_transaction() as sess:
+            sess["google_user"] = {"email": email, "name": "T", "given_name": "T"}
+    return c
+
+
+@pytest.fixture(autouse=True)
+def _no_network(monkeypatch):
+    for k in ("WHATCONVERTS_API_TOKEN", "WHATCONVERTS_API_SECRET", "WHATCONVERTS_PROFILE_ID", "WHATCONVERTS_ACCOUNT_ID"):
+        monkeypatch.delenv(k, raising=False)
+    off = lambda *a, **k: {"connected": False, "problem": "off in tests"}   # noqa: E731
+    monkeypatch.setattr(mchale_dashboard, "google", off)
+    monkeypatch.setattr(mchale_dashboard, "meta", off)
+
+
+def test_signed_out_is_bounced_to_login():
+    for path in (HOME, AG, AG + "/use", DASH, DATA):
+        assert _client().get(path, follow_redirects=False).status_code in (302, 401, 403), path
+
+
+def test_who_gets_in():
+    for ok in ("a.b@mchalelandscape.com", "A.B@McHaleLandscape.com", "team@position2.com", "sgreenberg@hh-cp.com", "SGreenberg@HH-CP.com"):
+        assert _client(ok).get(HOME).status_code == 200, ok
+
+
+def test_who_is_kept_out():
+    for no in ("x@gmail.com", "a@mchalelandscape.com.evil.com", "a@notmchalelandscape.com", "a@sub.mchalelandscape.com",
+               "a@evilmchalelandscape.com", "sgreenberg@hh-cp.com.evil.com", "sgreenberg2@hh-cp.com", "other@hh-cp.com",
+               "xsgreenberg@hh-cp.com", "sgreenberg@hh-cp.co", "a@position.com", "a@soteriskin.com", "a@betabionics.com"):
+        c = _client(no)
+        for path in (HOME, AG + "/use", DASH, DATA):
+            assert c.get(path).status_code == 403, (no, path)
+    assert not appmod.CLIENTS["mchale"].get("open_to_all")
+
+
+def test_the_single_address_list_is_exact_and_touches_no_other_client():
+    allowed = appmod._client_allowed
+    mc = appmod.CLIENTS["mchale"]
+    assert allowed(mc, "sgreenberg@hh-cp.com") and not allowed(mc, "someone@hh-cp.com") and not allowed(mc, "")
+    assert not allowed(mc, None)
+    for slug, c in appmod.CLIENTS.items():
+        if slug != "mchale":
+            assert not c.get("emails"), slug
+            assert not allowed(c, "sgreenberg@hh-cp.com") or c.get("open_to_all"), slug
+
+
+def test_the_portal_lists_only_the_performance_dashboard():
+    html = _client("a@mchalelandscape.com").get(HOME).data.decode()
+    assert "Performance Dashboard" in html and html.count("Open dashboard") == 1
+    for other in ("Soteri", "Beta Bionics", "42 North", "NorthStar", "Creative Analysis", "Ad Previews", "Slot Checker"):
+        assert other not in html, other
+    assert 'src="%s"' % DASH in _client("a@mchalelandscape.com").get(AG + "/use").data.decode()
+
+
+def test_another_clients_agents_are_not_reachable_here():
+    c = _client("a@mchalelandscape.com")
+    assert c.get(HOME + "/agents/creative-analysis/dashboard/data?account=9557969390").status_code in (302, 404)
+    assert c.get(HOME + "/agents/ad-previews/dashboard/").status_code == 404
+
+
+def test_dashboard_page_and_data_without_whatconverts_keys():
+    c = _client("sgreenberg@hh-cp.com")
+    page = c.get(DASH)
+    assert page.status_code == 200 and b"McHale Landscaping performance" in page.data and b"Beta Bionics" not in page.data
+    r = c.get(DATA)
+    assert r.status_code == 200
+    j = r.get_json()
+    assert j["whatconverts"]["connected"] is False and "not connected" in j["whatconverts"]["problem"].lower()
+    assert "rows" not in j["whatconverts"]                      # no numbers at all
+    assert "WHATCONVERTS_API_TOKEN" in j["whatconverts"]["problem"]
+
+
+def test_missing_whatconverts_never_calls_the_api():
+    out = wc.report("2026-12-01", "2026-12-10", http=lambda *a, **k: pytest.fail("must not call WhatConverts"))
+    assert out["connected"] is False
+
+
+LEAD = {"lead_id": 991, "lead_type": "Phone_Call", "lead_status": "unique", "date_created": "2026-12-03T14:22:00Z", "quotable": "yes",
+        "quote_value": "1500.50", "sales_value": "0", "lead_source": "Google", "lead_medium": "CPC", "lead_campaign": "Lawn care",
+        "lead_keyword": "Lawn Care Near Me", "landing_url": "https://mchalelandscape.com/lawn?gclid=ABC123&email=jane@leak.com",
+        "contact_name": "Jane Roe", "caller_name": "Jane Roe", "caller_number": "+15551230001", "phone_number": "+15551230001",
+        "email_address": "jane@leak.com", "contact_email_address": "jane@leak.com", "ip_address": "10.9.8.7", "city": "Springfield",
+        "notes": "wants a quote for 12 Elm St", "call_transcription": "hi this is Jane", "recording": "https://x/rec.mp3", "gclid": "ABC123",
+        "spam": False, "duplicate": False}
+PII = ["Jane", "Roe", "5551230001", "leak.com", "10.9.8.7", "Springfield", "Elm St", "rec.mp3", "ABC123", "gclid"]
+
+
+def test_no_lead_name_phone_or_email_survives():
+    c = wc.clean(LEAD)
+    assert set(c) == {"day", "type", "status", "quotable", "quote", "sales", "source", "medium", "campaign", "keyword", "page", "spam", "duplicate"}
+    blob = json.dumps(c) + json.dumps(wc.aggregate([c]))
+    for p in PII:
+        assert p not in blob, p
+    assert c["page"] == "/lawn" and c["type"] == "phone_call" and c["day"] == "2026-12-03"
+
+
+def test_aggregate_counts_and_leaves_out_spam_and_duplicates():
+    good = wc.clean(LEAD)
+    spam = wc.clean(dict(LEAD, spam=True))
+    dup = wc.clean(dict(LEAD, duplicate="true"))
+    form = wc.clean(dict(LEAD, lead_type="web_form", quotable="no", quote_value="0"))
+    agg = wc.aggregate([good, good, spam, dup, form])
+    assert agg["spam"] == 1 and agg["duplicates"] == 1
+    assert sum(r[7] for r in agg["rows"]) == 3
+    calls = [r for r in agg["rows"] if r[1] == "phone_call"][0]
+    assert calls[7] == 2 and calls[8] == 2 and calls[9] == 3001.0
+
+
+def test_report_uses_basic_auth_pages_and_hides_secrets(monkeypatch):
+    monkeypatch.setenv("WHATCONVERTS_API_TOKEN", "tok-123")
+    monkeypatch.setenv("WHATCONVERTS_API_SECRET", "sec-456")
+    calls = []
+
+    class R:
+        status_code = 200
+
+        def __init__(self, body):
+            self.body = body
+
+        def json(self):
+            return self.body
+
+    def http(url, params=None, auth=None, **kw):
+        calls.append((url, dict(params), auth))
+        return R({"total_pages": 2, "leads": [LEAD]})
+
+    wc._cache.clear()
+    out = wc.report("2026-12-01", "2026-12-10", force=True, http=http)
+    assert out["connected"] is True and sum(r[7] for r in out["rows"]) == 2
+    assert [c[1]["page_number"] for c in calls] == [1, 2]
+    assert calls[0][0] == "https://app.whatconverts.com/api/v1/leads" and calls[0][2] == ("tok-123", "sec-456")
+    blob = json.dumps(out)
+    assert "tok-123" not in blob and "sec-456" not in blob
+    for p in PII:
+        assert p not in blob, p
+
+
+def test_a_refused_key_is_a_notice_not_numbers(monkeypatch):
+    monkeypatch.setenv("WHATCONVERTS_API_TOKEN", "t")
+    monkeypatch.setenv("WHATCONVERTS_API_SECRET", "s")
+
+    class R:
+        status_code = 401
+
+    wc._cache.clear()
+    out = wc.report("2026-12-01", "2026-12-10", force=True, http=lambda *a, **k: R())
+    assert out["connected"] is False and "refused" in out["problem"] and "rows" not in out
+
+
+def test_other_clients_portals_do_not_show_mchale():
+    for slug in ("soteriskin", "betabionics"):
+        c = _client("a@position2.com")
+        assert "McHale" not in c.get("/" + slug).data.decode(), slug
