@@ -3672,7 +3672,12 @@ CLIENTS = {
         "accent2":  "#5b9dff",
         "tagline":  "Your ads and leads, in one place.",
         "blurb":    "",
-        "agents":   ["performance"],
+        "agents":   ["performance", "ad-previews"],
+        # Ad Previews: the Railway ad preview dashboard (Google 2133861213), passed through /mchale/agents/ad-previews/dashboard/.
+        # When the Railway dashboard has a password (DASH_PASSWORD_MCHALE there), the same password in this env var lets the portal
+        # through while the Railway address itself stays closed.
+        "ad_preview_url": "https://adsdashboard.up.railway.app/mchale/",
+        "ad_preview_password_env": "MCHALE_ADS_DASH_PASSWORD",
         # Performance dashboard: Google Ads customer 2133861213 (the ad-preview dashboard's clients.json "mchale"); the Meta ad account is
         # MCHALE_META_ACCOUNT_ID when set on the server, else the one Meta account named McHale; WhatConverts reads
         # WHATCONVERTS_API_TOKEN and WHATCONVERTS_API_SECRET.
