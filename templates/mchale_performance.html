@@ -45,8 +45,8 @@
     .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px;min-width:0}
     .card h2{font-size:13.5px;margin:0 0 2px}
     .card .hint{color:var(--muted);font-size:12px;margin-bottom:10px}
-    .c12{grid-column:span 12}.c8{grid-column:span 8}.c7{grid-column:span 7}.c6{grid-column:span 6}.c5{grid-column:span 5}.c4{grid-column:span 4}
-    @media(max-width:900px){.c8,.c7,.c6,.c5,.c4{grid-column:span 12}}
+    .c3{grid-column:span 3}.c12{grid-column:span 12}.c8{grid-column:span 8}.c7{grid-column:span 7}.c6{grid-column:span 6}.c5{grid-column:span 5}.c4{grid-column:span 4}
+    @media(max-width:900px){.c3,.c8,.c7,.c6,.c5,.c4{grid-column:span 12}}
     .chart{position:relative;height:290px}
     .chart.s{height:230px}
     table{width:100%;border-collapse:collapse;font-size:12.5px}
@@ -71,6 +71,7 @@
     .setbar fieldset{border:1px solid var(--line);border-radius:10px;padding:4px 10px;display:flex;gap:6px;align-items:center}
     .setbar legend{font-size:11px;color:var(--muted);padding:0 4px}
     h3.sec{font-size:18px;margin:26px 0 10px;text-align:center}
+    .kv{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px;margin-top:8px}.kv span{display:block;font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}.kv b{font-size:17px}
     .grand td{font-weight:700;background:#161a31}
     .load{color:var(--muted);padding:40px;text-align:center}
   </style>
@@ -431,17 +432,53 @@ function repSimple(key,title,a,b){
 }
 function repReddit(a,b){return repSimple("reddit","Reddit Ads",a,b);}
 function repOpenAI(a,b){return repSimple("openai","OpenAI Ads",a,b);}
+var CH=[["Google Ads","google","#5b9dff"],["Meta Ads","meta","#a78bfa"],["Reddit Ads","reddit","#fb923c"],["OpenAI Ads","openai","#4ade80"]];
+function chanTotals(a,b){ /* per channel, per week: [impr, clicks, spend, leads] */
+  var ws=weeksIn(a,b).slice().reverse(),out=[];
+  CH.forEach(function(c){
+    if(!connected(c[1]))return;
+    var by={},rows=[];
+    if(c[1]==="google"||c[1]==="meta")rows=rRows(c[1],a,b,false).map(function(r){return [r.day,r.n[0],r.n[1],r.n[2],r.n[3]];});
+    else rows=D[c[1]].rows.filter(function(r){return r[0]>=a&&r[0]<=b;});
+    ws.forEach(function(k){by[k]=[0,0,0,0];});
+    rows.forEach(function(r){var k=weekStart(r[0]);if(!by[k])return;by[k][0]+=r[1];by[k][1]+=r[2];by[k][2]+=r[3];by[k][3]+=r[4];});
+    var t=[0,0,0,0];ws.forEach(function(k){for(var i=0;i<4;i++)t[i]+=by[k][i];});
+    out.push({name:c[0],col:c[2],by:by,t:t});
+  });
+  return {ws:ws,ch:out};
+}
+function repVisuals(a,b){try{return repVisuals2(a,b);}catch(e){return "";}}
+function repVisuals2(a,b){
+  var X=chanTotals(a,b);if(!X.ch.length)return "";
+  var cards=X.ch.map(function(c){var t=c.t;return '<div class="card c3" style="border-top:3px solid '+c.col+'"><h2>'+c.name+'</h2><div class="kv"><div><span>Ad spend</span><b>'+money(t[2],2)+'</b></div><div><span>Leads</span><b>'+num(t[3],1)+'</b></div><div><span>Cost / lead</span><b>'+(t[3]?money(t[2]/t[3],2):"-")+'</b></div><div><span>CTR</span><b>'+pct(t[0]?t[1]/t[0]:0)+'</b></div></div></div>';}).join("");
+  return '<div class="grid">'+cards+'</div>'+
+    '<div class="grid"><div class="card c6"><h2>Weekly ad spend by channel</h2><div class="chart s"><canvas id="rc1"></canvas></div></div>'+
+    '<div class="card c6"><h2>Weekly leads by channel</h2><div class="chart s"><canvas id="rc2"></canvas></div></div></div>'+
+    '<div class="grid"><div class="card c6"><h2>Share of ad spend</h2><div class="chart s"><canvas id="rc3"></canvas></div></div>'+
+    '<div class="card c6"><h2>Cost per lead by channel</h2><div class="chart s"><canvas id="rc4"></canvas></div></div></div>';
+}
+function drawVisuals(a,b){try{drawVisuals2(a,b);}catch(e){}}
+function drawVisuals2(a,b){
+  var X=chanTotals(a,b);if(!X.ch.length)return;
+  var lbl=X.ws.map(wk);
+  var ds=function(i){return X.ch.map(function(c){return {label:c.name,data:X.ws.map(function(k){return +c.by[k][i].toFixed(2);}),backgroundColor:c.col,borderRadius:4};});};
+  chart("rc1",{type:"bar",data:{labels:lbl,datasets:ds(2)},options:{scales:{x:{stacked:true,grid:{display:false}},y:{stacked:true,ticks:{callback:function(v){return "$"+v;}}}}}});
+  chart("rc2",{type:"bar",data:{labels:lbl,datasets:ds(3)},options:{scales:{x:{grid:{display:false}},y:{beginAtZero:true}}}});
+  chart("rc3",{type:"doughnut",data:{labels:X.ch.map(function(c){return c.name;}),datasets:[{data:X.ch.map(function(c){return +c.t[2].toFixed(2);}),backgroundColor:X.ch.map(function(c){return c.col;}),borderWidth:0}]},options:{cutout:"62%",plugins:{legend:{position:"right"}}}});
+  chart("rc4",{type:"bar",data:{labels:X.ch.map(function(c){return c.name;}),datasets:[{label:"Cost per lead",data:X.ch.map(function(c){return c.t[3]?+(c.t[2]/c.t[3]).toFixed(2):0;}),backgroundColor:X.ch.map(function(c){return c.col;}),borderRadius:6}]},options:{indexAxis:"y",plugins:{legend:{display:false}},scales:{x:{ticks:{callback:function(v){return "$"+v;}}},y:{grid:{display:false}}}}});
+}
 function renderReport(){
   if(!SETS)SETS=defaultSets();
   var b=lastSunday(addDays(D.end,-1)),a=addDays(weekStart(b),-28);a=a<D.start?D.start:a;   /* the latest five complete weeks (Monday to Sunday) */
-  var bar='<div class="setbar">'+["A","B","C"].map(function(k){return '<fieldset><legend>Set '+k+'</legend><input type="date" data-s="'+k+'" data-i="0" value="'+SETS[k][0]+'" min="'+D.start+'" max="'+D.end+'"> to <input type="date" data-s="'+k+'" data-i="1" value="'+SETS[k][1]+'" min="'+D.start+'" max="'+D.end+'"></fieldset>';}).join("")+'<span class="sub">Sets are the date ranges compared in the campaign type tables: this month so far, last month, and the month before. Weekly tables show the latest five complete weeks (Monday to Sunday).</span></div>';
-  $("report").innerHTML=bar+
+  var bar='<div class="setbar">'+["A","B","C"].map(function(k){return '<fieldset><legend>Set '+k+'</legend><input type="date" data-s="'+k+'" data-i="0" value="'+SETS[k][0]+'" min="'+D.start+'" max="'+D.end+'"> to <input type="date" data-s="'+k+'" data-i="1" value="'+SETS[k][1]+'" min="'+D.start+'" max="'+D.end+'"></fieldset>';}).join("")+'<span class="sub">Date filter for the campaign type tables below: this month so far, last month, and the month before. tables show the latest five complete weeks (Monday to Sunday).</span></div>';
+  $("report").innerHTML=sec("Channel summary (latest five complete weeks)")+repVisuals(a,b)+
     sec("WhatConverts &amp; Google Call Data Analysis")+'<div class="grid">'+repWeekly(a,b)+'</div>'+
-    sec("Performance by Campaign Type")+repTypes()+
+    sec("Performance by Campaign Type")+bar+repTypes()+
     sec("Google Ads: Service Line Campaign Weekly Performance")+repService(a,b)+
     sec("Meta Ads Weekly Performance")+repMeta(a,b)+
     sec("Reddit Ads Weekly Performance")+repReddit(a,b)+
     sec("OpenAI Ads Weekly Performance")+repOpenAI(a,b);
+  drawVisuals(a,b);
   Array.prototype.forEach.call($("report").querySelectorAll("input[data-s]"),function(el){el.onchange=function(){var k=el.getAttribute("data-s"),i=+el.getAttribute("data-i");if(!el.value)return;SETS[k][i]=el.value;if(SETS[k][0]>SETS[k][1])SETS[k]=[SETS[k][1],SETS[k][0]];renderReport();};});
 }
 function showView(v){var ex=v==="explore";$("report").style.display="";$("app").style.display=ex?"":"none";document.body.setAttribute("data-view",v);
