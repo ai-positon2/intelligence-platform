@@ -385,7 +385,7 @@ function repWeekly(a,b){
 var MQH='<th>MQLs</th><th>Cost / MQL</th>';
 function mqlOf(f){return connected("google_mql")?D.google_mql.campaigns.filter(f).reduce(function(x,r){return x+r[4];},0):null;}
 function mqCells(t,m){return '<td>'+(m==null?"-":num(m,1))+'</td><td>'+(m?money(t[2]/m,2):"-")+'</td>';}
-var SET_NAMES={A:"Markup A",B:"Markup B",C:"Baltimore"};
+var SET_NAMES={A:"Market Mapper A zip code",B:"Market Mapper B zip code",C:"Baltimore"};
 function typeCard(k){
   var order=["Brand","Demand Gen","Non-Brand","Performance Max","Search"];
   var a=SETS[k][0],b=SETS[k][1],by={};
