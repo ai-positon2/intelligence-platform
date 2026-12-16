@@ -331,3 +331,9 @@ def test_all_three_sets_start_on_the_current_month():
     from pathlib import Path
     html = Path(__file__).resolve().parents[1].joinpath("templates", "mchale_performance.html").read_text(encoding="utf-8")
     assert 'D.end.slice(0,8)+"01"' in html and "last month, and the month before" not in html
+
+
+def test_each_campaign_type_set_holds_only_the_campaigns_named_for_it():
+    from pathlib import Path
+    html = Path(__file__).resolve().parents[1].joinpath("templates", "mchale_performance.html").read_text(encoding="utf-8")
+    assert "function setOf(name)" in html and "setOf(r.c.name)!==k" in html and "setOf(r[1])===k" in html   # tables and MQLs both

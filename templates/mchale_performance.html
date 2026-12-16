@@ -386,14 +386,15 @@ var MQH='<th>MQLs</th><th>Cost / MQL</th>';
 function mqlOf(f){return connected("google_mql")?D.google_mql.campaigns.filter(f).reduce(function(x,r){return x+r[4];},0):null;}
 function mqCells(t,m){return '<td>'+(m==null?"-":num(m,1))+'</td><td>'+(m?money(t[2]/m,2):"-")+'</td>';}
 var SET_NAMES={A:"Market Mapper A zip code",B:"Market Mapper B zip code",C:"Baltimore"};
+function setOf(name){var m=/set[\s_-]*([abc])(?![a-z])/i.exec(name||"");return m?m[1].toUpperCase():"";}   /* the campaigns are named Set-A, Set-B and Set-C */
 function typeCard(k){
   var order=["Brand","Demand Gen","Non-Brand","Performance Max","Search"];
   var a=SETS[k][0],b=SETS[k][1],by={};
-  rRows("google",a,b,true).forEach(function(r){var t=campType(r.c,"google");(by[t]=by[t]||[]).push(r);});
+  rRows("google",a,b,true).forEach(function(r){if(setOf(r.c.name)!==k)return;var t=campType(r.c,"google");(by[t]=by[t]||[]).push(r);});
   var names=Object.keys(by).sort(function(x,y){var i=order.indexOf(x),j=order.indexOf(y);return (i<0?9:i)-(j<0?9:j);});
   var all=[0,0,0,0],mqT=0;
-  var body=names.map(function(t){var v=tot(by[t],function(r){return [r.n[0],r.n[1],r.n[2],r.n[3]];});for(var i=0;i<4;i++)all[i]+=v[i];var mq=mqlOf(function(r){return r[0]>=a&&r[0]<=b&&String(r[2]).toUpperCase()==="ENABLED"&&campType({name:r[1]},"google")===t;});mqT+=mq||0;return '<tr><td>'+esc(t)+'</td>'+mcells(v,mqCells(v,mq))+'</tr>';}).join("")||'<tr><td colspan="8" class="empty">No active campaign spend in these dates.</td></tr>';
-  return '<h2>'+SET_NAMES[k]+'</h2><div class="hint">'+a+' to '+b+'</div><div class="scroll"><table><thead><tr><th>Campaign type</th>'+MH+MQH+'</tr></thead><tbody>'+body+'<tr class="grand"><td>Grand totals</td>'+mcells(all,mqCells(all,connected("google_mql")?mqT:null))+'</tr></tbody></table></div>';
+  var body=names.map(function(t){var v=tot(by[t],function(r){return [r.n[0],r.n[1],r.n[2],r.n[3]];});for(var i=0;i<4;i++)all[i]+=v[i];var mq=mqlOf(function(r){return r[0]>=a&&r[0]<=b&&String(r[2]).toUpperCase()==="ENABLED"&&setOf(r[1])===k&&campType({name:r[1]},"google")===t;});mqT+=mq||0;return '<tr><td>'+esc(t)+'</td>'+mcells(v,mqCells(v,mq))+'</tr>';}).join("")||'<tr><td colspan="8" class="empty">No active Set-'+k+' campaign spend in these dates.</td></tr>';
+  return '<h2>'+SET_NAMES[k]+'</h2><div class="hint">'+a+' to '+b+' &middot; campaigns named Set-'+k+'</div><div class="scroll"><table><thead><tr><th>Campaign type</th>'+MH+MQH+'</tr></thead><tbody>'+body+'<tr class="grand"><td>Grand totals</td>'+mcells(all,mqCells(all,connected("google_mql")?mqT:null))+'</tr></tbody></table></div>';
 }
 function repTypes(){
   if(!connected("google"))return offCard("Performance by Campaign Type","google");
