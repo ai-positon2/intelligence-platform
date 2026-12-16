@@ -58,7 +58,7 @@ def counts_by_day(start, end, http=None):
     prop = _prop()
     body = {"filterGroups": [{"filters": [{"propertyName": prop, "operator": "GTE", "value": _ms(start)},
                                           {"propertyName": prop, "operator": "LTE", "value": _ms(end, True)}]}],
-            "properties": [prop], "limit": PAGE, "sorts": [{"propertyName": prop, "direction": "ASCENDING"}]}
+            "properties": [prop], "limit": PAGE}
     out, after = {}, None
     for _ in range(MAX_PAGES):
         if after:
@@ -72,7 +72,11 @@ def counts_by_day(start, end, http=None):
         if r.status_code == 429:
             raise HubSpotError("HubSpot is limiting requests right now. Try again in a few minutes.")
         if r.status_code >= 400:
-            raise HubSpotError("HubSpot answered with an error (%s)." % r.status_code)
+            try:
+                why = str((r.json() or {}).get("message") or "")[:220]
+            except Exception:
+                why = ""
+            raise HubSpotError("HubSpot answered with an error (%s)%s" % (r.status_code, ": " + why if why else "."))
         j = r.json()
         for c in j.get("results") or []:
             v = str(((c.get("properties") or {}).get(prop)) or "")[:10]
