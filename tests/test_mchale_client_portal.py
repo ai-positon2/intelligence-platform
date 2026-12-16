@@ -325,3 +325,9 @@ def test_the_campaign_type_sets_are_named_and_a_date_change_redraws_only_that_se
     # a half-edited range follows the date being typed (it never swaps into another set's dates) and only that set's card is redrawn
     assert "SETS[k][1-i]=v" in html and 'innerHTML=typeCard(k)' in html
     assert "SETS[k]=[SETS[k][1],SETS[k][0]]" not in html
+
+
+def test_all_three_sets_start_on_the_current_month():
+    from pathlib import Path
+    html = Path(__file__).resolve().parents[1].joinpath("templates", "mchale_performance.html").read_text(encoding="utf-8")
+    assert 'D.end.slice(0,8)+"01"' in html and "last month, and the month before" not in html

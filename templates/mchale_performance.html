@@ -346,10 +346,8 @@ function renderWeekly(){
 var SETS = null;
 function lastSunday(d){var t=new Date(U(d)),w=t.getUTCDay();return iso(U(d)-(w===0?0:w)*864e5);}
 function defaultSets(){
-  var y=+D.end.slice(0,4),m=+D.end.slice(5,7)-1,sets={};
-  ["A","B","C"].forEach(function(k,i){
-    var f=new Date(Date.UTC(y,m-i,1)),l=i===0?D.end:iso(Date.UTC(y,m-i+1,1)-864e5),from=iso(f.getTime());
-    sets[k]=[from<D.start?D.start:from,l<D.start?D.start:l];});
+  var from=D.end.slice(0,8)+"01",sets={};   /* all three sets start on this month so far; change any of them to compare other dates */
+  ["A","B","C"].forEach(function(k){sets[k]=[from<D.start?D.start:from,D.end];});
   return sets;
 }
 function rRows(p,a,b,activeOnly){
@@ -471,7 +469,7 @@ function drawVisuals2(a,b){
 function renderReport(){
   if(!SETS)SETS=defaultSets();
   var b=lastSunday(addDays(D.end,-1)),a=addDays(weekStart(b),-28);a=a<D.start?D.start:a;   /* the latest five complete weeks (Monday to Sunday) */
-  var bar='<div class="setbar">'+["A","B","C"].map(function(k){return '<fieldset><legend>'+SET_NAMES[k]+'</legend><input type="date" data-s="'+k+'" data-i="0" value="'+SETS[k][0]+'" min="'+D.start+'" max="'+D.end+'"> to <input type="date" data-s="'+k+'" data-i="1" value="'+SETS[k][1]+'" min="'+D.start+'" max="'+D.end+'"></fieldset>';}).join("")+'<span class="sub">Date filter for the campaign type tables below: this month so far, last month, and the month before. tables show the latest five complete weeks (Monday to Sunday).</span></div>';
+  var bar='<div class="setbar">'+["A","B","C"].map(function(k){return '<fieldset><legend>'+SET_NAMES[k]+'</legend><input type="date" data-s="'+k+'" data-i="0" value="'+SETS[k][0]+'" min="'+D.start+'" max="'+D.end+'"> to <input type="date" data-s="'+k+'" data-i="1" value="'+SETS[k][1]+'" min="'+D.start+'" max="'+D.end+'"></fieldset>';}).join("")+'<span class="sub">Date filter for the campaign type tables below: all three start on this month so far; change any set to compare other dates. The weekly tables show the latest five complete weeks (Monday to Sunday).</span></div>';
   $("report").innerHTML=sec("Channel summary (latest five complete weeks)")+repVisuals(a,b)+
     sec("WhatConverts &amp; Google Call Data Analysis")+'<div class="grid">'+repWeekly(a,b)+'</div>'+
     sec("Performance by Campaign Type")+bar+repTypes()+
