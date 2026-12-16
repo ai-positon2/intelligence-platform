@@ -14,6 +14,7 @@ import logging
 import os
 import re
 
+from . import mchale_hubspot as hs
 from . import mchale_whatconverts as wc
 
 log = logging.getLogger(__name__)
@@ -80,7 +81,72 @@ def meta(cfg, start, end, force=False, store=None):
         return _off(str(e) if isinstance(e, m.AdsError) else "Meta Ads could not be read right now. Try again in a minute.")
 
 
+# ── Design & Build and Landscaping, from the ad groups and asset groups of the Non-Brand and Performance Max campaigns ─────────────
+def campaign_type(name, channel):
+    n, c = (name or "").lower(), str(channel or "").upper()
+    if re.search(r"non[\s_-]?brand", n):
+        return "Non-Brand"
+    if "brand" in n:
+        return "Brand"
+    if "PERFORMANCE_MAX" in c or re.search(r"pmax|performance max", n):
+        return "Performance Max"
+    if "DEMAND_GEN" in c or re.search(r"demand ?gen", n):
+        return "Demand Gen"
+    return "Search" if "SEARCH" in c else "Other"
+
+
+def service_line(name):
+    n = (name or "").lower()
+    if re.search(r"design|build|hardscape|patio|outdoor living|pool", n):
+        return "Design & Build"
+    if re.search(r"landscap|lawn|maintenance|garden|tree|irrigation", n):
+        return "Landscaping"
+    return "Other"
+
+
+GAQL_AD_GROUPS = ("SELECT campaign.name, campaign.advertising_channel_type, ad_group.name, segments.date, metrics.impressions, metrics.clicks, "
+                  "metrics.cost_micros, metrics.conversions FROM ad_group WHERE segments.date BETWEEN '%s' AND '%s' AND metrics.impressions > 0")
+GAQL_ASSET_GROUPS = ("SELECT campaign.name, campaign.advertising_channel_type, asset_group.name, segments.date, metrics.impressions, metrics.clicks, "
+                     "metrics.cost_micros, metrics.conversions FROM asset_group WHERE segments.date BETWEEN '%s' AND '%s' AND metrics.impressions > 0")
+
+
+def service_rows(raw, group_key):
+    """[[day, service line, impressions, clicks, cost, conversions], ...], only Non-Brand and Performance Max campaigns."""
+    out = []
+    for r in raw:
+        c, g, m = r.get("campaign") or {}, r.get(group_key) or {}, r.get("metrics") or {}
+        if campaign_type(c.get("name"), c.get("advertisingChannelType")) not in ("Non-Brand", "Performance Max"):
+            continue
+        line = service_line(g.get("name")) if service_line(g.get("name")) != "Other" else service_line(c.get("name"))
+        out.append([(r.get("segments") or {}).get("date"), line, int(float(m.get("impressions") or 0)), int(float(m.get("clicks") or 0)),
+                    round(float(m.get("costMicros") or 0) / 1e6, 2), round(float(m.get("conversions") or 0), 2)])
+    return out
+
+
+def google_lines(cfg, start, end, store=None, search=None):
+    from . import paid_gads as g, paid_store
+    cid = re.sub(r"\D", "", str(cfg.get("google") or ""))
+    problem = g.config_problem() if not search else None
+    if not cid or problem:
+        return _off(problem or GOOGLE_NOT_CONNECTED)
+    search = search or (lambda q: g.search(cid, q, store or paid_store))
+    rows = []
+    try:
+        rows += service_rows(search(GAQL_AD_GROUPS % (start, end)), "adGroup")
+    except Exception as e:
+        log.warning("mchale: ad group read failed (%s)", e)
+        return _off(str(e) if isinstance(e, g.AdsError) else "Google Ads ad groups could not be read right now.")
+    try:
+        rows += service_rows(search(GAQL_ASSET_GROUPS % (start, end)), "assetGroup")
+    except Exception as e:                        # an account with no Performance Max has no asset groups: the ad groups still stand
+        log.info("mchale: asset groups not read (%s)", e)
+    return {"connected": True, "problem": None, "rows": rows}
+
+
 def payload(cfg, force=False, today=None):
     start, end = window(today)
     return {"start": start, "end": end, "google": google(cfg, start, end, force), "meta": meta(cfg, start, end, force),
-            "whatconverts": wc.report(start, end, force=force)}
+            "google_lines": google_lines(cfg, start, end), "whatconverts": wc.report(start, end, force=force),
+            "hubspot": hs.report(start, end, force=force),
+            "reddit": _off("Reddit Ads is not connected yet. No numbers are shown until it is."),
+            "openai": _off("OpenAI Ads is not connected yet. No numbers are shown until it is.")}

@@ -37,11 +37,12 @@ def _client(email=None):
 
 @pytest.fixture(autouse=True)
 def _no_network(monkeypatch):
-    for k in ("WHATCONVERTS_API_TOKEN", "WHATCONVERTS_API_SECRET", "WHATCONVERTS_PROFILE_ID", "WHATCONVERTS_ACCOUNT_ID"):
+    for k in ("WHATCONVERTS_API_TOKEN", "HATCONVERTS_API_TOKEN", "HUBSPOT_ACCESS_TOKEN", "HUBSPOT_PRIVATE_APP_TOKEN", "HUBSPOT_API_KEY", "HUBSPOT_TOKEN", "WHATCONVERTS_API_SECRET", "WHATCONVERTS_PROFILE_ID", "WHATCONVERTS_ACCOUNT_ID"):
         monkeypatch.delenv(k, raising=False)
     off = lambda *a, **k: {"connected": False, "problem": "off in tests"}   # noqa: E731
     monkeypatch.setattr(mchale_dashboard, "google", off)
     monkeypatch.setattr(mchale_dashboard, "meta", off)
+    monkeypatch.setattr(mchale_dashboard, "google_lines", off)
 
 
 def test_signed_out_is_bounced_to_login():
@@ -211,3 +212,44 @@ def test_ad_previews_are_closed_to_outsiders_and_admin_paths_stay_closed(monkeyp
     c = _client("a@mchalelandscape.com")
     for sub in ("api/comments/new", "api/comments/delete", "healthz", "../x"):
         assert c.get(AP_DASH + sub).status_code == 404, sub
+
+
+def test_the_misspelt_railway_token_name_is_read_too(monkeypatch):
+    monkeypatch.setenv("WHATCONVERTS_API_SECRET", "s")
+    assert wc.config_problem()
+    monkeypatch.setenv("HATCONVERTS_API_TOKEN", "t")
+    assert wc.config_problem() is None
+
+
+def test_campaign_types_and_service_lines_are_read_from_the_names():
+    d = mchale_dashboard
+    assert d.campaign_type("McHale | Non-Brand | Search", "SEARCH") == "Non-Brand"
+    assert d.campaign_type("McHale Brand", "SEARCH") == "Brand"
+    assert d.campaign_type("PMax - Design", "PERFORMANCE_MAX") == "Performance Max"
+    assert d.service_line("Hardscape and patios") == "Design & Build" and d.service_line("Lawn maintenance") == "Landscaping"
+    assert d.service_line("Misc") == "Other"
+
+
+def test_service_rows_keep_only_non_brand_and_performance_max():
+    raw = [{"campaign": {"name": "McHale Non-Brand", "advertisingChannelType": "SEARCH"}, "adGroup": {"name": "Patio design"}, "segments": {"date": "2026-12-01"},
+            "metrics": {"impressions": "10", "clicks": "2", "costMicros": "5000000", "conversions": "1"}},
+           {"campaign": {"name": "McHale Brand", "advertisingChannelType": "SEARCH"}, "adGroup": {"name": "Brand"}, "segments": {"date": "2026-12-01"},
+            "metrics": {"impressions": "99", "clicks": "9", "costMicros": "9000000", "conversions": "9"}}]
+    assert mchale_dashboard.service_rows(raw, "adGroup") == [["2026-12-01", "Design & Build", 10, 2, 5.0, 1.0]]
+
+
+def test_hubspot_counts_mqls_by_day_from_the_date_property_only(monkeypatch):
+    from tracker import mchale_hubspot as hs
+    assert hs.report("2026-12-01", "2026-12-07")["connected"] is False
+    monkeypatch.setenv("HUBSPOT_TOKEN", "x")
+    sent = []
+
+    class R:
+        status_code = 200
+
+        def json(self):
+            return {"results": [{"properties": {hs.DEFAULT_PROP: "2026-12-02T10:00:00Z"}}, {"properties": {hs.DEFAULT_PROP: "2026-12-02T11:00:00Z"}},
+                                {"properties": {hs.DEFAULT_PROP: "2026-12-03T01:00:00Z"}}]}
+    out = hs.counts_by_day("2026-12-01", "2026-12-07", http=lambda url, **kw: sent.append(kw) or R())
+    assert out == {"2026-12-02": 2, "2026-12-03": 1}
+    assert sent[0]["json"]["properties"] == [hs.DEFAULT_PROP]                      # no name, email or phone is ever requested

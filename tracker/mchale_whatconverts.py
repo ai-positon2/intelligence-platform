@@ -45,8 +45,13 @@ def _env(name):
     return (os.environ.get(name) or "").strip()
 
 
+def _token():
+    """The API token. Railway holds it today under the misspelt name HATCONVERTS_API_TOKEN, so that one is read too."""
+    return _env("WHATCONVERTS_API_TOKEN") or _env("HATCONVERTS_API_TOKEN")
+
+
 def config_problem():
-    if not (_env("WHATCONVERTS_API_TOKEN") and _env("WHATCONVERTS_API_SECRET")):
+    if not (_token() and _env("WHATCONVERTS_API_SECRET")):
         return NOT_CONNECTED
     return None
 
@@ -93,7 +98,7 @@ def clean(lead):
 def _get(params, http=None):
     http = http or requests.get
     try:
-        r = http(BASE + "/leads", params=params, auth=(_env("WHATCONVERTS_API_TOKEN"), _env("WHATCONVERTS_API_SECRET")),
+        r = http(BASE + "/leads", params=params, auth=(_token(), _env("WHATCONVERTS_API_SECRET")),
                  timeout=45, headers={"Accept": "application/json", "User-Agent": "Position2 client portal"})
     except requests.RequestException:
         raise WhatConvertsError("WhatConverts could not be reached. Try again in a minute.")
