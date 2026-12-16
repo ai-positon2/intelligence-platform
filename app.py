@@ -3519,7 +3519,25 @@ _AD_PREVIEWS_CLIENT_AGENT = {
     ],
     "tags": ["Meta", "Google Ads", "Comments", "Hourly"],
 }
-_CLIENT_ONLY_AGENTS = {a["slug"]: a for a in (_SLOT_CHECKER_CLIENT_AGENT, _CREATIVE_ANALYSIS_CLIENT_AGENT, _AD_PREVIEWS_CLIENT_AGENT)}
+# McHale Landscaping's performance dashboard (2026-12-16): Google Ads and Meta Ads by day and campaign plus WhatConverts leads as counts only.
+# Rendered by templates/mchale_performance.html from tracker/mchale_dashboard.py, behind the portal's own sign-in.
+_PERFORMANCE_CLIENT_AGENT = {
+    "slug": "performance",
+    "name": "Performance Dashboard",
+    "tagline": "Ads and leads, one view",
+    "ac": "#4ade80", "ac2": "#5b9dff",
+    "icon": _asvg("<path d=\"M4 20V10\"/><path d=\"M10 20V4\"/><path d=\"M16 20v-7\"/><path d=\"M22 20H2\"/>"),
+    "pill1": "Ads and leads", "pill2": "Google Ads, Meta Ads and WhatConverts",
+    "lead": ("Spend, clicks and conversions from Google and Meta next to the calls, forms and chats WhatConverts "
+             "counted, with date ranges, filters and a drill-down into each campaign."),
+    "trips": [
+        {"t": "What it does", "d": "Shows spend, leads and cost per lead over any dates, by platform, campaign and lead type."},
+        {"t": "How it works", "d": "Reads Google Ads, Meta Ads and WhatConverts, read only. Only counts are shown, never a lead's name, phone or email."},
+        {"t": "Best for", "d": "Seeing which campaigns and sources bring in calls and form fills."},
+    ],
+    "tags": ["Google Ads", "Meta Ads", "WhatConverts"],
+}
+_CLIENT_ONLY_AGENTS = {a["slug"]: a for a in (_SLOT_CHECKER_CLIENT_AGENT, _CREATIVE_ANALYSIS_CLIENT_AGENT, _AD_PREVIEWS_CLIENT_AGENT, _PERFORMANCE_CLIENT_AGENT)}
 
 CLIENTS = {
     "northstaranesthesia": {
@@ -3641,6 +3659,26 @@ CLIENTS = {
         "ad_preview_password_env": "BETABIONICS_ADS_DASH_PASSWORD",
         "hide_history": True,
     },
+    "mchale": {
+        "slug":     "mchale",
+        "name":     "McHale Landscaping",
+        "short":    "McHale",
+        "website":  "https://mchalelandscape.com/",
+        # Email domains allowed in addition to @position2.com (always allowed). Not open_to_all.
+        "domains":  ["mchalelandscape.com"],
+        # Single addresses allowed (exact match, nothing else on their domain): the client's agency contact.
+        "emails":   ["sgreenberg@hh-cp.com"],
+        "accent":   "#4ade80",
+        "accent2":  "#5b9dff",
+        "tagline":  "Your ads and leads, in one place.",
+        "blurb":    "",
+        "agents":   ["performance"],
+        # Performance dashboard: Google Ads customer 2133861213 (the ad-preview dashboard's clients.json "mchale"); the Meta ad account is
+        # MCHALE_META_ACCOUNT_ID when set on the server, else the one Meta account named McHale; WhatConverts reads
+        # WHATCONVERTS_API_TOKEN and WHATCONVERTS_API_SECRET.
+        "performance_dashboard": {"google": "2133861213", "meta_env": "MCHALE_META_ACCOUNT_ID", "meta_name": "mchale"},
+        "hide_history": True,
+    },
 }
 
 @app.template_filter("nodash")
@@ -3680,6 +3718,8 @@ def _client_live_dashboard(client, agent_slug):
         return bool(client.get("creative_accounts"))
     if agent_slug == "ad-previews":
         return bool(client.get("ad_preview_url"))
+    if agent_slug == "performance":
+        return bool(client.get("performance_dashboard"))
     return False
 
 def _client_external_tool(client, agent_slug):
@@ -3726,6 +3766,9 @@ def _client_allowed(client, email):
         return True
     email = (email or "").lower()
     if _is_staff_email(email):
+        return True
+    # A single outside address, matched whole (a look-alike such as a@hh-cp.com.evil.com or b@hh-cp.com is not it).
+    if email.strip() in {str(x).strip().lower() for x in client.get("emails", [])}:
         return True
     return any(email.endswith("@" + d.lower()) for d in client.get("domains", []))
 
@@ -3884,6 +3927,14 @@ def _client_agent_dashboard(client_slug, agent_slug):
         resp.headers.update({"Cache-Control": "no-cache, no-store, must-revalidate",
                              "Pragma": "no-cache", "Expires": "0"})
         return resp
+    # McHale's performance dashboard: the page draws from the gated data route below.
+    if _client_live_dashboard(client, agent_slug) and agent_slug == "performance":
+        resp = make_response(render_template(
+            "mchale_performance.html", user=_get_user(), client=client,
+            data_url="/%s/agents/%s/dashboard/data" % (client_slug, agent_slug)))
+        resp.headers.update({"Cache-Control": "no-cache, no-store, must-revalidate",
+                             "Pragma": "no-cache", "Expires": "0"})
+        return resp
     # Ad Previews: the pass-through lives under .../dashboard/ (the page's links are relative to it).
     if _client_live_dashboard(client, agent_slug) and agent_slug == "ad-previews":
         return redirect("/%s/agents/%s/dashboard/" % (client_slug, agent_slug))
@@ -3914,6 +3965,11 @@ def _client_dashboard_data(client_slug, agent_slug):
         return _linkedin_data_response(client["linkedin_sheet"], force)
     if agent_slug == "slot-checker":
         return _slot_checker_data_json(force)
+    if agent_slug == "performance":
+        from tracker import mchale_dashboard
+        resp = jsonify(mchale_dashboard.payload(client["performance_dashboard"], force=force))
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
     if agent_slug == "creative-analysis":
         account = str(request.args.get("account") or "")
         if account not in {a["id"] for a in client["creative_accounts"]}:

@@ -1,0 +1,86 @@
+"""McHale Landscaping performance dashboard: one payload from Google Ads, Meta Ads and WhatConverts (all read only).
+
+Each source answers on its own. One that is not connected or fails comes back as {"connected": False, "problem": "..."} and the page
+says so; no number is ever made up. The browser filters the dates, platform and campaign itself, so the payload carries daily rows:
+
+  google / meta: {campaigns: [{id, name, status, type}], days: [...], rows: [[campaign index, day index, impressions, clicks, cost,
+                  conversions, conversion value], ...]}   (conversions on Meta are its lead results)
+  whatconverts : tracker/mchale_whatconverts.report(): counts only, never a lead's name, phone or email.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import logging
+import os
+import re
+
+from . import mchale_whatconverts as wc
+
+log = logging.getLogger(__name__)
+
+WINDOW_DAYS = 180
+GOOGLE_NOT_CONNECTED = "Google Ads is not connected for McHale."
+META_NONE = "No Meta ad account is set up for McHale yet."
+
+
+def window(today=None, days=WINDOW_DAYS):
+    end = today or dt.date.today()
+    return (end - dt.timedelta(days=days - 1)).isoformat(), end.isoformat()
+
+
+def _slim(parsed):
+    """Keep what the page draws: campaign names, days and the first five numbers of every row."""
+    return {"connected": True, "problem": None,
+            "campaigns": [{"id": c["id"], "name": c["name"], "status": c.get("status", ""), "type": c.get("type", "")} for c in parsed["campaigns"]],
+            "days": parsed["days"], "rows": [r[:7] for r in parsed["rows"]]}
+
+
+def _off(problem):
+    return {"connected": False, "problem": problem}
+
+
+def google(cfg, start, end, force=False, store=None):
+    from . import paid_gads as g, paid_store
+    cid = re.sub(r"\D", "", str(cfg.get("google") or ""))
+    if not cid:
+        return _off(GOOGLE_NOT_CONNECTED)
+    problem = g.config_problem()
+    if problem:
+        return _off(problem)
+    try:
+        return _slim(g.campaign_days(store or paid_store, cid, start, end, force=force))
+    except Exception as e:                       # the platform's own errors carry a message fit for the page
+        log.warning("mchale: google read failed (%s)", e)
+        return _off(str(e) if isinstance(e, g.AdsError) else "Google Ads could not be read right now. Try again in a minute.")
+
+
+def meta_account(cfg, store=None):
+    """The Meta ad account: MCHALE_META_ACCOUNT_ID when set, else the one account whose name says McHale. None when neither."""
+    from . import paid_meta as m, paid_store
+    fixed = m.norm_id(os.environ.get(cfg.get("meta_env") or "MCHALE_META_ACCOUNT_ID") or cfg.get("meta") or "")
+    accounts = m.list_accounts(store or paid_store)
+    if fixed:
+        return next((a for a in accounts if a["id"] == fixed), {"id": fixed, "currency": "USD"})
+    hits = [a for a in accounts if (cfg.get("meta_name") or "mchale") in a["name"].lower()]
+    return hits[0] if len(hits) == 1 else None
+
+
+def meta(cfg, start, end, force=False, store=None):
+    from . import paid_meta as m, paid_store
+    problem = m.config_problem()
+    if problem:
+        return _off(problem)
+    try:
+        acct = meta_account(cfg, store)
+        if not acct:
+            return _off(META_NONE)
+        return _slim(m.campaign_days(store or paid_store, acct["id"], start, end, currency=acct.get("currency") or "USD", force=force))
+    except Exception as e:
+        log.warning("mchale: meta read failed (%s)", e)
+        return _off(str(e) if isinstance(e, m.AdsError) else "Meta Ads could not be read right now. Try again in a minute.")
+
+
+def payload(cfg, force=False, today=None):
+    start, end = window(today)
+    return {"start": start, "end": end, "google": google(cfg, start, end, force), "meta": meta(cfg, start, end, force),
+            "whatconverts": wc.report(start, end, force=force)}
