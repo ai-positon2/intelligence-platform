@@ -42,7 +42,7 @@ def _chunks(start, end):
 
 
 def _fetch(a, b, fields, http):
-    params = [("aggregation_level", "ad_account"), ("time_granularity", "daily"), ("limit", "100"),
+    params = [("aggregation_level", "campaign"), ("time_granularity", "daily"), ("limit", "100"),
               ("time_ranges[]", json.dumps({"type": "date_range", "since": a, "until": b, "timezone": "America/New_York"}))]
     params += [("fields[]", f) for f in fields]
     try:
@@ -59,16 +59,16 @@ def _fetch(a, b, fields, http):
 
 
 def daily(start, end, http=None):
-    """[[day, impressions, clicks, spend, conversions], ...]"""
+    """([[day, impressions, clicks, spend, conversions], ...], [[day, campaign, impressions, clicks, spend, conversions], ...])"""
     http = http or requests
-    out = {}
+    out, camps = {}, []
     for a, b in _chunks(start, end):
         try:
-            data = _fetch(a, b, ["readable_time", "impressions", "clicks", "spend", "conversions"], http)
+            data = _fetch(a, b, ["readable_time", "campaign_id", "campaign_name", "impressions", "clicks", "spend", "conversions"], http)
         except OpenAIAdsError as e:
             if "conversions" not in str(e).lower():
                 raise
-            data = _fetch(a, b, ["readable_time", "impressions", "clicks", "spend"], http)   # an account without conversion tracking
+            data = _fetch(a, b, ["readable_time", "campaign_id", "campaign_name", "impressions", "clicks", "spend"], http)   # an account without conversion tracking
         for m in data:
             day = str(m.get("readable_time") or "")[:10]
             if not day:
@@ -78,20 +78,23 @@ def daily(start, end, http=None):
             o[2] += int(float(m.get("clicks") or 0))
             o[3] += float(m.get("spend") or 0)             # major currency units, not micros
             o[4] += float(m.get("conversions") or 0)
-    return [[d, i, c, round(s, 2), round(v, 2)] for d, i, c, s, v in sorted(out.values())]
+            camps.append([day, str(m.get("campaign_name") or m.get("campaign_id") or "Campaign"), int(float(m.get("impressions") or 0)),
+                          int(float(m.get("clicks") or 0)), round(float(m.get("spend") or 0), 2), round(float(m.get("conversions") or 0), 2)])
+    return [[d, i, c, round(s, 2), round(v, 2)] for d, i, c, s, v in sorted(out.values())], camps
 
 
 def report(start, end, force=False, http=None):
     problem = config_problem()
     if problem:
-        return {"connected": False, "problem": problem, "rows": []}
+        return {"connected": False, "problem": problem, "rows": [], "campaigns": []}
     key = (start, end)
     with _lock:
         hit = _cache.get(key)
         if hit and not force and time.time() - hit[0] < TTL_S:
             return hit[1]
     try:
-        res = {"connected": True, "problem": None, "rows": daily(start, end, http)}
+        rows, camps = daily(start, end, http)
+        res = {"connected": True, "problem": None, "rows": rows, "campaigns": camps}
     except OpenAIAdsError as e:
         return {"connected": False, "problem": str(e), "rows": []}
     except Exception:

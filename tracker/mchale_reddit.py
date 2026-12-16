@@ -91,13 +91,12 @@ def _account(http, tok):
 
 
 def daily(start, end, http=None):
-    """[[day, impressions, clicks, spend, conversions], ...]"""
+    """([[day, impressions, clicks, spend, conversions], ...], [[day, campaign, impressions, clicks, spend, conversions], ...])"""
     http = http or requests
     tok = _access(http)
     acct = _account(http, tok)
     body = {"data": {"starts_at": start + "T00:00:00Z", "ends_at": (dt.date.fromisoformat(end) + dt.timedelta(days=1)).isoformat() + "T00:00:00Z",
-                     "fields": ["IMPRESSIONS", "CLICKS", "SPEND", "CONVERSION_SIGNUP_TOTAL_VALUE"], "breakdowns": ["DATE"]}}
-    body["data"]["fields"] = ["IMPRESSIONS", "CLICKS", "SPEND"]
+                     "fields": ["IMPRESSIONS", "CLICKS", "SPEND"], "breakdowns": ["DATE", "CAMPAIGN_ID"]}}
     try:
         r = http.post("%s/ad_accounts/%s/reports" % (API, acct), json=body,
                       headers={"Authorization": "Bearer " + tok, "User-Agent": UA}, timeout=60)
@@ -105,7 +104,12 @@ def daily(start, end, http=None):
         raise RedditError("Reddit could not be reached. Try again in a minute.")
     if r.status_code >= 400:
         _fail(r, "the report")
-    out = {}
+    names = {}
+    c = _get(http, tok, "/ad_accounts/%s/campaigns" % acct)
+    if c.status_code < 400:
+        for x in (c.json() or {}).get("data") or []:
+            names[str(x.get("id"))] = x.get("name")
+    out, camps = {}, []
     for m in ((r.json() or {}).get("data") or {}).get("metrics") or []:
         day = str(m.get("date") or m.get("day") or "")[:10]
         if not day:
@@ -114,21 +118,25 @@ def daily(start, end, http=None):
         o = out.setdefault(day, [day, 0, 0, 0.0, 0])
         o[1] += int(float(m.get("impressions") or 0))
         o[2] += int(float(m.get("clicks") or 0))
-        o[3] += spend / 1e6 if spend > 1e5 else spend        # Reddit reports spend in micros
-    return [[d, i, c, round(s, 2), v] for d, i, c, s, v in sorted(out.values())]
+        sp = spend / 1e6 if spend > 1e5 else spend            # Reddit reports spend in micros
+        o[3] += sp
+        cid = str(m.get("campaign_id") or "")
+        camps.append([day, names.get(cid) or cid or "Campaign", int(float(m.get("impressions") or 0)), int(float(m.get("clicks") or 0)), round(sp, 2), 0])
+    return [[d, i, c, round(s, 2), v] for d, i, c, s, v in sorted(out.values())], camps
 
 
 def report(start, end, force=False, http=None):
     problem = config_problem()
     if problem:
-        return {"connected": False, "problem": problem, "rows": []}
+        return {"connected": False, "problem": problem, "rows": [], "campaigns": []}
     key = (start, end)
     with _lock:
         hit = _cache.get(key)
         if hit and not force and time.time() - hit[0] < TTL_S:
             return hit[1]
     try:
-        res = {"connected": True, "problem": None, "rows": daily(start, end, http)}
+        rows, camps = daily(start, end, http)
+        res = {"connected": True, "problem": None, "rows": rows, "campaigns": camps}
     except RedditError as e:
         return {"connected": False, "problem": str(e), "rows": []}
     except Exception:

@@ -275,7 +275,7 @@ def test_reddit_report_reads_spend_in_micros_and_shows_errors():
     for k in ("REDDIT_CLIENT_ID", "REDDIT_CLIENT_SECRET", "REDDIT_REFRESH_TOKEN"):
         os.environ[k] = "x"
     try:
-        assert rd.daily("2026-12-01", "2026-12-02", H()) == [["2026-12-01", 100, 5, 12.5, 0]]
+        assert rd.daily("2026-12-01", "2026-12-02", H())[0] == [["2026-12-01", 100, 5, 12.5, 0]]
         class Bad(H):
             def post(self, url, **kw):
                 return R(401, {"message": "no"})
@@ -304,10 +304,11 @@ def test_openai_ads_daily_rows_and_errors_shown(monkeypatch):
 
     class H:
         def get(self, url, params=None, **kw):
-            assert ("aggregation_level", "ad_account") in params
+            assert ("aggregation_level", "campaign") in params
             return R(200, {"data": [{"readable_time": "2026-12-01", "impressions": 10, "clicks": 2, "spend": 4.5}]})
 
-    assert oa.daily("2026-12-01", "2026-12-02", H()) == [["2026-12-01", 10, 2, 4.5, 0.0]]
+    assert oa.daily("2026-12-01", "2026-12-02", H())[0] == [["2026-12-01", 10, 2, 4.5, 0.0]]
+    assert oa.daily("2026-12-01", "2026-12-02", H())[1][0][1:] == ["Campaign", 10, 2, 4.5, 0.0]
     class Bad:
         def get(self, *a, **k): return R(403, {"error": "no"})
     out = oa.report("2026-12-01", "2026-12-02", force=True, http=Bad())
