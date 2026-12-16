@@ -292,3 +292,25 @@ def test_mql_rows_use_the_conversion_action_named_mql():
            {"campaign": {"name": "P2_PMax_Design", "status": "ENABLED", "advertisingChannelType": "PERFORMANCE_MAX"},
             "segments": {"date": "2026-12-01", "conversionActionName": "Phone call"}, "metrics": {"conversions": 9}}]
     assert mchale_dashboard.mql_rows(raw) == [["2026-12-01", "P2_PMax_Design", "ENABLED", "PERFORMANCE_MAX", 2.0]]
+
+
+def test_openai_ads_daily_rows_and_errors_shown(monkeypatch):
+    from tracker import mchale_openai as oa
+    monkeypatch.setenv("OPENAI_ADS_API_KEY", "k")
+
+    class R:
+        def __init__(self, code, js): self.status_code, self._j, self.text = code, js, ""
+        def json(self): return self._j
+
+    class H:
+        def get(self, url, params=None, **kw):
+            assert ("aggregation_level", "ad_account") in params
+            return R(200, {"data": [{"readable_time": "2026-12-01", "impressions": 10, "clicks": 2, "spend": 4.5}]})
+
+    assert oa.daily("2026-12-01", "2026-12-02", H()) == [["2026-12-01", 10, 2, 4.5, 0.0]]
+    class Bad:
+        def get(self, *a, **k): return R(403, {"error": "no"})
+    out = oa.report("2026-12-01", "2026-12-02", force=True, http=Bad())
+    assert out["connected"] is False and "403" in out["problem"]
+    monkeypatch.delenv("OPENAI_ADS_API_KEY")
+    assert oa.report("2026-12-01", "2026-12-02", force=True)["connected"] is False
