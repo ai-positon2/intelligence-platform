@@ -56,7 +56,11 @@
     tbody tr.pick{cursor:pointer}
     tbody tr.pick:hover td{background:#171c36}
     tr.sel td{background:#14301f}
-    .scroll{max-height:340px;overflow:auto}
+    .scroll{max-height:340px;overflow:auto;scrollbar-width:thin;scrollbar-color:#262c4d transparent}
+    .scroll::-webkit-scrollbar{width:8px;height:8px}
+    .scroll::-webkit-scrollbar-track,.scroll::-webkit-scrollbar-corner{background:transparent}
+    .scroll::-webkit-scrollbar-thumb{background:#262c4d;border-radius:8px}
+    .scroll::-webkit-scrollbar-thumb:hover{background:#3a4170}
     .pill{display:inline-block;font-size:11px;padding:1px 8px;border-radius:99px;border:1px solid var(--line);color:var(--muted)}
     .pill.g{color:var(--b);border-color:#27406b}.pill.m{color:var(--p);border-color:#443a75}
     .crumb{display:none;margin-bottom:10px;padding:8px 12px;border-radius:10px;background:#14301f;border:1px solid #1f6b3a;font-size:12.5px}
@@ -352,9 +356,11 @@ function rRows(p,a,b,activeOnly){
 }
 function tot(rows,get){var t=[0,0,0,0];rows.forEach(function(r){var n=get?get(r):r.n;t[0]+=n[0];t[1]+=n[1];t[2]+=n[2];t[3]+=n[3];});return t;}
 function mcells(t,extra){ /* t = [impr, clicks, spend, leads] */
-  return '<td>'+num(t[0])+'</td><td>'+num(t[1])+'</td><td>'+pct(t[0]?t[1]/t[0]:0)+'</td><td>'+(t[1]?money(t[2]/t[1],2):"-")+'</td><td>'+money(t[2],2)+'</td><td>'+num(t[3],1)+'</td><td>'+(t[3]?money(t[2]/t[3],2):"-")+'</td>'+(extra||"");
+  return '<td>'+money(t[2],2)+'</td><td>'+num(t[1])+'</td><td>'+num(t[0])+'</td><td>'+pct(t[0]?t[1]/t[0]:0)+'</td><td>'+(t[1]?money(t[2]/t[1],2):"-")+'</td><td>'+num(t[3],1)+'</td><td>'+(t[1]?pct(t[3]/t[1]):"-")+'</td><td>'+(t[3]?money(t[2]/t[3],2):"-")+'</td>'+(extra||"");
 }
-var MH='<th>Impressions</th><th>Clicks</th><th>CTR</th><th>CPC</th><th>Ad spend</th><th>Leads</th><th>Cost / lead</th>';
+var MH='<th>Ad spend</th><th>Clicks</th><th>Impressions</th><th>CTR</th><th>CPC</th><th>Leads</th><th>Lead rate</th><th>Cost / lead</th>';
+var MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+function wk(k){var p=k.split("-");return MON[+p[1]-1]+" "+(+p[2])+", "+p[0];}
 function sec(t){return '<h3 class="sec">'+t+'</h3>';}
 function offCard(title,key){return '<div class="card c12"><h2>'+title+'</h2><div class="notice" style="margin:8px 0 0"><b>Not connected.</b> '+esc((D[key]||{}).problem||"")+'</div></div>';}
 function weeksIn(a,b){var seen={},ks=[];days(a,b).forEach(function(d){var k=weekStart(d);if(!seen[k]){seen[k]=1;ks.push(k);}});return ks.reverse();}
@@ -362,19 +368,22 @@ function dayInWeek(k,d){return weekStart(d)===k;}
 
 function repWeekly(a,b){
   if(!connected("google"))return offCard("Weekly Lead Metrics","google");
-  var ws=weeksIn(a,b),wcOn=connected("whatconverts"),hsOn=connected("hubspot");
-  var rows=rRows("google",a,b,false),g=[0,0,0,0],T={wc:0,mql:0,s:0,l:0};
+  var ws=weeksIn(a,b),wcOn=connected("whatconverts"),mqOn=connected("google_mql");
+  var rows=rRows("google",a,b,false),g=[0,0,0,0],T={wc:0,mql:0};
   var body=ws.map(function(k){
     var t=tot(rows.filter(function(r){return dayInWeek(k,r.day);}),function(r){return [r.n[0],r.n[1],r.n[2],r.n[3]];});
     var w=wcOn?wcRows(a,b,true).filter(function(r){return dayInWeek(k,r[0]);}).reduce(function(x,r){return x+r[7];},0):null;
-    var m=hsOn?Object.keys(D.hubspot.days).filter(function(d){return d>=a&&d<=b&&dayInWeek(k,d);}).reduce(function(x,d){return x+D.hubspot.days[d];},0):null;
+    var m=mqOn?D.google_mql.campaigns.filter(function(r){return r[0]>=a&&r[0]<=b&&dayInWeek(k,r[0]);}).reduce(function(x,r){return x+r[4];},0):null;
     for(var i=0;i<4;i++)g[i]+=t[i];if(w!=null)T.wc+=w;if(m!=null)T.mql+=m;
-    return '<tr><td>'+k+'</td>'+mcells(t,'<td>'+(w==null?"-":num(w))+'</td><td>'+(m==null?"-":num(m))+'</td><td>'+(m?money(t[2]/m,2):"-")+'</td>')+'</tr>';
+    return '<tr><td>'+wk(k)+'</td>'+mcells(t,'<td>'+(w==null?"-":num(w))+'</td><td>'+(m==null?"-":num(m,1))+'</td><td>'+(m?money(t[2]/m,2):"-")+'</td>')+'</tr>';
   }).join("");
-  return '<div class="card c12"><h2>Weekly Lead Metrics (Google Ads, WhatConverts, HubSpot)</h2><div class="hint">Leads are Google conversions. WhatConverts leads and HubSpot MQLs (by the day they became one) are counts only.</div><div class="scroll"><table><thead><tr><th>Week</th>'+MH+'<th>WhatConverts leads</th><th>MQLs</th><th>Cost / MQL</th></tr></thead><tbody>'+body+
-    '<tr class="grand"><td>Grand totals</td>'+mcells(g,'<td>'+(wcOn?num(T.wc):"-")+'</td><td>'+(hsOn?num(T.mql):"-")+'</td><td>'+(hsOn&&T.mql?money(g[2]/T.mql,2):"-")+'</td>')+'</tr></tbody></table></div>'+
-    (wcOn?"":'<div class="notice" style="margin-top:8px">'+esc(D.whatconverts.problem||"")+'</div>')+(hsOn?"":'<div class="notice" style="margin-top:8px">'+esc((D.hubspot||{}).problem||"")+'</div>')+'</div>';
+  return '<div class="card c12"><h2>Weekly Lead Metrics (Google Ads, WhatConverts)</h2><div class="hint">Leads are Google conversions. MQLs are Google\'s own MQL conversion. Latest five weeks.</div><div class="scroll"><table><thead><tr><th>Week</th>'+MH+'<th>WhatConverts leads</th><th>MQLs</th><th>Cost / MQL</th></tr></thead><tbody>'+body+
+    '<tr class="grand"><td>Grand totals</td>'+mcells(g,'<td>'+(wcOn?num(T.wc):"-")+'</td><td>'+(mqOn?num(T.mql,1):"-")+'</td><td>'+(mqOn&&T.mql?money(g[2]/T.mql,2):"-")+'</td>')+'</tr></tbody></table></div>'+
+    (wcOn?"":'<div class="notice" style="margin-top:8px">'+esc(D.whatconverts.problem||"")+'</div>')+(mqOn?"":'<div class="notice" style="margin-top:8px">'+esc((D.google_mql||{}).problem||"")+'</div>')+'</div>';
 }
+var MQH='<th>MQLs</th><th>Cost / MQL</th>';
+function mqlOf(f){return connected("google_mql")?D.google_mql.campaigns.filter(f).reduce(function(x,r){return x+r[4];},0):null;}
+function mqCells(t,m){return '<td>'+(m==null?"-":num(m,1))+'</td><td>'+(m?money(t[2]/m,2):"-")+'</td>';}
 function repTypes(){
   if(!connected("google"))return offCard("Performance by Campaign Type","google");
   var order=["Brand","Demand Gen","Non-Brand","Performance Max","Search"],html="";
@@ -382,9 +391,9 @@ function repTypes(){
     var a=SETS[k][0],b=SETS[k][1],by={};
     rRows("google",a,b,true).forEach(function(r){var t=campType(r.c,"google");(by[t]=by[t]||[]).push(r);});
     var names=Object.keys(by).sort(function(x,y){var i=order.indexOf(x),j=order.indexOf(y);return (i<0?9:i)-(j<0?9:j);});
-    var all=[0,0,0,0];
-    var body=names.map(function(t){var v=tot(by[t],function(r){return [r.n[0],r.n[1],r.n[2],r.n[3]];});for(var i=0;i<4;i++)all[i]+=v[i];return '<tr><td>'+esc(t)+'</td>'+mcells(v)+'</tr>';}).join("")||'<tr><td colspan="8" class="empty">No active campaign spend in these dates.</td></tr>';
-    html+='<div class="card c12"><h2>Set '+k+'</h2><div class="hint">'+a+' to '+b+'</div><div class="scroll"><table><thead><tr><th>Campaign type</th>'+MH+'</tr></thead><tbody>'+body+'<tr class="grand"><td>Grand totals</td>'+mcells(all)+'</tr></tbody></table></div></div>';
+    var all=[0,0,0,0],mqT=0;
+    var body=names.map(function(t){var v=tot(by[t],function(r){return [r.n[0],r.n[1],r.n[2],r.n[3]];});for(var i=0;i<4;i++)all[i]+=v[i];var mq=mqlOf(function(r){return r[0]>=a&&r[0]<=b&&String(r[2]).toUpperCase()==="ENABLED"&&campType({name:r[1]},"google")===t;});mqT+=mq||0;return '<tr><td>'+esc(t)+'</td>'+mcells(v,mqCells(v,mq))+'</tr>';}).join("")||'<tr><td colspan="8" class="empty">No active campaign spend in these dates.</td></tr>';
+    html+='<div class="card c12"><h2>Set '+k+'</h2><div class="hint">'+a+' to '+b+'</div><div class="scroll"><table><thead><tr><th>Campaign type</th>'+MH+MQH+'</tr></thead><tbody>'+body+'<tr class="grand"><td>Grand totals</td>'+mcells(all,mqCells(all,connected("google_mql")?mqT:null))+'</tr></tbody></table></div></div>';
   });
   return '<div class="grid">'+html+'</div>';
 }
@@ -393,19 +402,19 @@ function repService(a,b){
   if(!connected("google_lines"))return offCard("Google Ads, service line performance","google_lines");
   var ws=weeksIn(a,b),html="";
   ["Design & Build","Landscaping"].forEach(function(line){
-    var rows=L.rows.filter(function(r){return r[0]>=a&&r[0]<=b&&r[1]===line;}),g=[0,0,0,0];
-    var body=ws.map(function(k){var t=tot(rows.filter(function(r){return dayInWeek(k,r[0]);}),function(r){return [r[2],r[3],r[4],r[5]];});for(var i=0;i<4;i++)g[i]+=t[i];return '<tr><td>'+k+'</td>'+mcells(t)+'</tr>';}).join("");
-    html+='<div class="card c12"><h2>'+esc(line)+'</h2><div class="scroll"><table><thead><tr><th>Week</th>'+MH+'</tr></thead><tbody>'+body+'<tr class="grand"><td>Totals for '+esc(line)+'</td>'+mcells(g)+'</tr></tbody></table></div></div>';
+    var rows=L.rows.filter(function(r){return r[0]>=a&&r[0]<=b&&r[1]===line;}),g=[0,0,0,0],mqT=0,mqRows=connected("google_mql")?D.google_mql.lines.filter(function(r){return r[0]>=a&&r[0]<=b&&r[1]===line;}):null;
+    var body=ws.map(function(k){var t=tot(rows.filter(function(r){return dayInWeek(k,r[0]);}),function(r){return [r[2],r[3],r[4],r[5]];});for(var i=0;i<4;i++)g[i]+=t[i];var mq=mqRows?mqRows.filter(function(r){return dayInWeek(k,r[0]);}).reduce(function(x,r){return x+r[2];},0):null;mqT+=mq||0;return '<tr><td>'+wk(k)+'</td>'+mcells(t,mqCells(t,mq))+'</tr>';}).join("");
+    html+='<div class="card c12"><h2>'+esc(line)+'</h2><div class="scroll"><table><thead><tr><th>Week</th>'+MH+MQH+'</tr></thead><tbody>'+body+'<tr class="grand"><td>Totals for '+esc(line)+'</td>'+mcells(g,mqCells(g,mqRows?mqT:null))+'</tr></tbody></table></div></div>';
   });
   return '<div class="grid">'+html+'</div>';
 }
 function repMeta(a,b){
   if(!connected("meta"))return offCard("Meta Ads Weekly Performance","meta");
   var ws=weeksIn(a,b),rows=rRows("meta",a,b,false),g=[0,0,0,0];
-  var wow=ws.map(function(k){var t=tot(rows.filter(function(r){return dayInWeek(k,r.day);}));for(var i=0;i<4;i++)g[i]+=t[i];return '<tr><td>'+k+'</td>'+mcells(t)+'</tr>';}).join("");
+  var wow=ws.map(function(k){var t=tot(rows.filter(function(r){return dayInWeek(k,r.day);}));for(var i=0;i<4;i++)g[i]+=t[i];return '<tr><td>'+wk(k)+'</td>'+mcells(t)+'</tr>';}).join("");
   var camps={};rows.forEach(function(r){(camps[r.c.name]=camps[r.c.name]||[]).push(r);});
   var cb=Object.keys(camps).sort().map(function(n){
-    var all=[0,0,0,0],inner=ws.map(function(k){var rr=camps[n].filter(function(r){return dayInWeek(k,r.day);});if(!rr.length)return "";var t=tot(rr);for(var i=0;i<4;i++)all[i]+=t[i];return '<tr><td>'+esc(n)+' · '+k+'</td>'+mcells(t)+'</tr>';}).join("");
+    var all=[0,0,0,0],inner=ws.map(function(k){var rr=camps[n].filter(function(r){return dayInWeek(k,r.day);});if(!rr.length)return "";var t=tot(rr);for(var i=0;i<4;i++)all[i]+=t[i];return '<tr><td>'+esc(n)+' · '+wk(k)+'</td>'+mcells(t)+'</tr>';}).join("");
     return inner+'<tr class="grand"><td>Totals for '+esc(n)+'</td>'+mcells(all)+'</tr>';}).join("");
   return '<div class="grid"><div class="card c12"><h2>WoW Performance</h2><div class="scroll"><table><thead><tr><th>Week</th>'+MH+'</tr></thead><tbody>'+wow+'<tr class="grand"><td>Grand totals</td>'+mcells(g)+'</tr></tbody></table></div></div>'+
     '<div class="card c12"><h2>Campaign Performance WoW</h2><div class="scroll"><table><thead><tr><th>Campaign</th>'+MH+'</tr></thead><tbody>'+cb+'</tbody></table></div></div></div>';
@@ -413,13 +422,13 @@ function repMeta(a,b){
 function repReddit(a,b){
   if(!connected("reddit"))return offCard("Reddit Ads","reddit");
   var ws=weeksIn(a,b),g=[0,0,0,0],rows=D.reddit.rows;
-  var body=ws.map(function(k){var t=tot(rows.filter(function(r){return r[0]>=a&&r[0]<=b&&dayInWeek(k,r[0]);}),function(r){return [r[1],r[2],r[3],r[4]];});for(var i=0;i<4;i++)g[i]+=t[i];return '<tr><td>'+k+'</td>'+mcells(t)+'</tr>';}).join("");
+  var body=ws.map(function(k){var t=tot(rows.filter(function(r){return r[0]>=a&&r[0]<=b&&dayInWeek(k,r[0]);}),function(r){return [r[1],r[2],r[3],r[4]];});for(var i=0;i<4;i++)g[i]+=t[i];return '<tr><td>'+wk(k)+'</td>'+mcells(t)+'</tr>';}).join("");
   return '<div class="grid"><div class="card c12"><h2>Reddit Ads</h2><div class="scroll"><table><thead><tr><th>Week</th>'+MH+'</tr></thead><tbody>'+body+'<tr class="grand"><td>Grand totals</td>'+mcells(g)+'</tr></tbody></table></div></div></div>';
 }
 function renderReport(){
   if(!SETS)SETS=defaultSets();
-  var a=addDays(D.end,-55),b=D.end;a=a<D.start?D.start:a;   /* the last eight weeks */
-  var bar='<div class="setbar">'+["A","B","C"].map(function(k){return '<fieldset><legend>Set '+k+'</legend><input type="date" data-s="'+k+'" data-i="0" value="'+SETS[k][0]+'" min="'+D.start+'" max="'+D.end+'"> to <input type="date" data-s="'+k+'" data-i="1" value="'+SETS[k][1]+'" min="'+D.start+'" max="'+D.end+'"></fieldset>';}).join("")+'<span class="sub">Sets are the date ranges compared in the campaign type tables. Weekly tables show the last eight weeks.</span></div>';
+  var a=addDays(weekStart(D.end),-28),b=D.end;a=a<D.start?D.start:a;   /* the latest five weeks */
+  var bar='<div class="setbar">'+["A","B","C"].map(function(k){return '<fieldset><legend>Set '+k+'</legend><input type="date" data-s="'+k+'" data-i="0" value="'+SETS[k][0]+'" min="'+D.start+'" max="'+D.end+'"> to <input type="date" data-s="'+k+'" data-i="1" value="'+SETS[k][1]+'" min="'+D.start+'" max="'+D.end+'"></fieldset>';}).join("")+'<span class="sub">Sets are the date ranges compared in the campaign type tables. Weekly tables show the latest five weeks.</span></div>';
   $("report").innerHTML=bar+
     sec("WhatConverts &amp; Google Call Data Analysis")+'<div class="grid">'+repWeekly(a,b)+'</div>'+
     sec("Performance by Campaign Type")+repTypes()+
@@ -434,7 +443,7 @@ function showView(v){$("report").style.display=v==="report"?"":"none";$("app").s
 
 /* ---- shell ---- */
 function chips(){
-  var c=[["Google Ads","google"],["Meta Ads","meta"],["WhatConverts","whatconverts"],["HubSpot","hubspot"],["Reddit Ads","reddit"],["OpenAI Ads","openai"]];
+  var c=[["Google Ads","google"],["Meta Ads","meta"],["WhatConverts","whatconverts"],["Reddit Ads","reddit"],["OpenAI Ads","openai"]];
   $("chips").innerHTML=c.map(function(x){var ok=connected(x[1]);return '<span class="chip'+(ok?"":" off")+'"><i></i>'+x[0]+(ok?" connected":" not connected")+'</span>';}).join("");
   $("notices").innerHTML=c.filter(function(x){return !connected(x[1])&&x[1]!=="reddit"&&x[1]!=="openai";}).map(function(x){
     return '<div class="notice"><b>'+(x[1]==="whatconverts"?"WhatConverts not connected.":x[0]+" not connected.")+'</b> '+esc((D[x[1]]||{}).problem||"")+"</div>";}).join("");
