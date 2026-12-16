@@ -15,6 +15,7 @@ import os
 import re
 
 from . import mchale_hubspot as hs
+from . import mchale_reddit as reddit
 from . import mchale_whatconverts as wc
 
 log = logging.getLogger(__name__)
@@ -148,5 +149,5 @@ def payload(cfg, force=False, today=None):
     return {"start": start, "end": end, "google": google(cfg, start, end, force), "meta": meta(cfg, start, end, force),
             "google_lines": google_lines(cfg, start, end), "whatconverts": wc.report(start, end, force=force),
             "hubspot": hs.report(start, end, force=force),
-            "reddit": _off("Reddit Ads is not connected yet. No numbers are shown until it is."),
-            "openai": _off("OpenAI Ads is not connected yet. No numbers are shown until it is.")}
+            "reddit": reddit.report(start, end, force=force),
+            "openai": _off("OpenAI Ads is not connected: the only OpenAI variable on the server is the model key (OPENAI_API_KEY), which cannot read ad reporting. An OpenAI ads account key is needed.")}

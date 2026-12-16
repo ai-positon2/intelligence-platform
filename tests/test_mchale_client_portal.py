@@ -253,3 +253,33 @@ def test_hubspot_counts_mqls_by_day_from_the_date_property_only(monkeypatch):
     out = hs.counts_by_day("2026-12-01", "2026-12-07", http=lambda url, **kw: sent.append(kw) or R())
     assert out == {"2026-12-02": 2, "2026-12-03": 1}
     assert sent[0]["json"]["properties"] == [hs.DEFAULT_PROP]                      # no name, email or phone is ever requested
+
+
+def test_reddit_report_reads_spend_in_micros_and_shows_errors():
+    from tracker import mchale_reddit as rd
+
+    class R:
+        def __init__(self, code, js): self.status_code, self._j, self.text = code, js, ""
+        def json(self): return self._j
+
+    class H:
+        def post(self, url, **kw):
+            if "access_token" in url:
+                return R(200, {"access_token": "t"})
+            return R(200, {"data": {"metrics": [{"date": "2026-12-01", "impressions": 100, "clicks": 5, "spend": 12500000}]}})
+        def get(self, url, **kw):
+            return R(200, {"data": [{"id": "a2_x"}]})
+
+    import os
+    for k in ("REDDIT_CLIENT_ID", "REDDIT_CLIENT_SECRET", "REDDIT_REFRESH_TOKEN"):
+        os.environ[k] = "x"
+    try:
+        assert rd.daily("2026-12-01", "2026-12-02", H()) == [["2026-12-01", 100, 5, 12.5, 0]]
+        class Bad(H):
+            def post(self, url, **kw):
+                return R(401, {"message": "no"})
+        out = rd.report("2026-12-01", "2026-12-02", force=True, http=Bad())
+        assert out["connected"] is False and "401" in out["problem"]
+    finally:
+        for k in ("REDDIT_CLIENT_ID", "REDDIT_CLIENT_SECRET", "REDDIT_REFRESH_TOKEN"):
+            os.environ.pop(k, None)
