@@ -345,8 +345,10 @@ function renderWeekly(){
 var SETS = null;
 function lastSunday(d){var t=new Date(U(d)),w=t.getUTCDay();return iso(U(d)-(w===0?0:w)*864e5);}
 function defaultSets(){
-  var end=lastSunday(D.end);if(end===D.end&&false)end=D.end;
-  var sets={};["A","B","C"].forEach(function(k,i){var to=addDays(end,-28*i),from=addDays(to,-27);sets[k]=[from<D.start?D.start:from,to<D.start?D.start:to];});
+  var y=+D.end.slice(0,4),m=+D.end.slice(5,7)-1,sets={};
+  ["A","B","C"].forEach(function(k,i){
+    var f=new Date(Date.UTC(y,m-i,1)),l=i===0?D.end:iso(Date.UTC(y,m-i+1,1)-864e5),from=iso(f.getTime());
+    sets[k]=[from<D.start?D.start:from,l<D.start?D.start:l];});
   return sets;
 }
 function rRows(p,a,b,activeOnly){
@@ -372,12 +374,12 @@ function repWeekly(a,b){
   var rows=rRows("google",a,b,false),g=[0,0,0,0],T={wc:0,mql:0};
   var body=ws.map(function(k){
     var t=tot(rows.filter(function(r){return dayInWeek(k,r.day);}),function(r){return [r.n[0],r.n[1],r.n[2],r.n[3]];});
-    var w=wcOn?wcRows(a,b,true).filter(function(r){return dayInWeek(k,r[0]);}).reduce(function(x,r){return x+r[7];},0):null;
+    var w=wcOn?wcRows(a,b,true).filter(function(r){return dayInWeek(k,r[0]);}).reduce(function(x,r){return x+r[8];},0):null;
     var m=mqOn?D.google_mql.campaigns.filter(function(r){return r[0]>=a&&r[0]<=b&&dayInWeek(k,r[0]);}).reduce(function(x,r){return x+r[4];},0):null;
     for(var i=0;i<4;i++)g[i]+=t[i];if(w!=null)T.wc+=w;if(m!=null)T.mql+=m;
     return '<tr><td>'+wk(k)+'</td>'+mcells(t,'<td>'+(w==null?"-":num(w))+'</td><td>'+(m==null?"-":num(m,1))+'</td><td>'+(m?money(t[2]/m,2):"-")+'</td>')+'</tr>';
   }).join("");
-  return '<div class="card c12"><h2>Weekly Lead Metrics (Google Ads, WhatConverts)</h2><div class="hint">Leads are Google conversions. MQLs are Google\'s own MQL conversion. Latest five weeks.</div><div class="scroll"><table><thead><tr><th>Week</th>'+MH+'<th>WhatConverts leads</th><th>MQLs</th><th>Cost / MQL</th></tr></thead><tbody>'+body+
+  return '<div class="card c12"><h2>Weekly Lead Metrics (Google Ads, WhatConverts)</h2><div class="hint">Leads are Google conversions. Quotable leads are WhatConverts leads marked quotable: yes. MQLs are Google\'s own MQL conversion. Latest five weeks.</div><div class="scroll"><table><thead><tr><th>Week</th>'+MH+'<th>Quotable leads (WhatConverts)</th><th>MQLs</th><th>Cost / MQL</th></tr></thead><tbody>'+body+
     '<tr class="grand"><td>Grand totals</td>'+mcells(g,'<td>'+(wcOn?num(T.wc):"-")+'</td><td>'+(mqOn?num(T.mql,1):"-")+'</td><td>'+(mqOn&&T.mql?money(g[2]/T.mql,2):"-")+'</td>')+'</tr></tbody></table></div>'+
     (wcOn?"":'<div class="notice" style="margin-top:8px">'+esc(D.whatconverts.problem||"")+'</div>')+(mqOn?"":'<div class="notice" style="margin-top:8px">'+esc((D.google_mql||{}).problem||"")+'</div>')+'</div>';
 }
@@ -423,14 +425,16 @@ function repSimple(key,title,a,b){
   if(!connected(key))return offCard(title,key);
   var ws=weeksIn(a,b),g=[0,0,0,0],rows=D[key].rows;
   var body=ws.map(function(k){var t=tot(rows.filter(function(r){return r[0]>=a&&r[0]<=b&&dayInWeek(k,r[0]);}),function(r){return [r[1],r[2],r[3],r[4]];});for(var i=0;i<4;i++)g[i]+=t[i];return '<tr><td>'+wk(k)+'</td>'+mcells(t)+'</tr>';}).join("");
-  return '<div class="grid"><div class="card c12"><h2>'+title+'</h2><div class="scroll"><table><thead><tr><th>Week</th>'+MH+'</tr></thead><tbody>'+body+'<tr class="grand"><td>Grand totals</td>'+mcells(g)+'</tr></tbody></table></div></div></div>';
+  var camps={},cr=(D[key].campaigns||[]).filter(function(r){return r[0]>=a&&r[0]<=b;});cr.forEach(function(r){(camps[r[1]]=camps[r[1]]||[]).push(r);});
+  var cb=Object.keys(camps).sort().map(function(n){var all=[0,0,0,0],inner=ws.map(function(k){var rr=camps[n].filter(function(r){return dayInWeek(k,r[0]);});if(!rr.length)return "";var t=tot(rr,function(r){return [r[2],r[3],r[4],r[5]];});for(var i=0;i<4;i++)all[i]+=t[i];return '<tr><td>'+esc(n)+' · '+wk(k)+'</td>'+mcells(t)+'</tr>';}).join("");return inner+'<tr class="grand"><td>Totals for '+esc(n)+'</td>'+mcells(all)+'</tr>';}).join("");
+  return '<div class="grid"><div class="card c12"><h2>'+title+' WoW Performance</h2><div class="scroll"><table><thead><tr><th>Week</th>'+MH+'</tr></thead><tbody>'+body+'<tr class="grand"><td>Grand totals</td>'+mcells(g)+'</tr></tbody></table></div></div>'+(cb?'<div class="card c12"><h2>'+title+' Campaign Performance WoW</h2><div class="scroll"><table><thead><tr><th>Campaign</th>'+MH+'</tr></thead><tbody>'+cb+'</tbody></table></div></div>':"")+'</div>';
 }
 function repReddit(a,b){return repSimple("reddit","Reddit Ads",a,b);}
 function repOpenAI(a,b){return repSimple("openai","OpenAI Ads",a,b);}
 function renderReport(){
   if(!SETS)SETS=defaultSets();
-  var a=addDays(weekStart(D.end),-28),b=D.end;a=a<D.start?D.start:a;   /* the latest five weeks */
-  var bar='<div class="setbar">'+["A","B","C"].map(function(k){return '<fieldset><legend>Set '+k+'</legend><input type="date" data-s="'+k+'" data-i="0" value="'+SETS[k][0]+'" min="'+D.start+'" max="'+D.end+'"> to <input type="date" data-s="'+k+'" data-i="1" value="'+SETS[k][1]+'" min="'+D.start+'" max="'+D.end+'"></fieldset>';}).join("")+'<span class="sub">Sets are the date ranges compared in the campaign type tables. Weekly tables show the latest five weeks.</span></div>';
+  var b=lastSunday(addDays(D.end,-1)),a=addDays(weekStart(b),-28);a=a<D.start?D.start:a;   /* the latest five complete weeks (Monday to Sunday) */
+  var bar='<div class="setbar">'+["A","B","C"].map(function(k){return '<fieldset><legend>Set '+k+'</legend><input type="date" data-s="'+k+'" data-i="0" value="'+SETS[k][0]+'" min="'+D.start+'" max="'+D.end+'"> to <input type="date" data-s="'+k+'" data-i="1" value="'+SETS[k][1]+'" min="'+D.start+'" max="'+D.end+'"></fieldset>';}).join("")+'<span class="sub">Sets are the date ranges compared in the campaign type tables: this month so far, last month, and the month before. Weekly tables show the latest five complete weeks (Monday to Sunday).</span></div>';
   $("report").innerHTML=bar+
     sec("WhatConverts &amp; Google Call Data Analysis")+'<div class="grid">'+repWeekly(a,b)+'</div>'+
     sec("Performance by Campaign Type")+repTypes()+
