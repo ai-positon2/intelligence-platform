@@ -114,11 +114,18 @@ def test_when_the_canvas_cannot_be_read_nothing_is_written_and_nothing_is_lost()
     s, cv = Store(), FakeCanvas()
     c.run(s, cv, groups=GROUPS, ask=asker(MORNING), now=MON)
     cv.fail_read, before = True, cv.text
-    rec = c.run(s, cv, groups=GROUPS, ask=asker(MORNING), now=TUE)
+    rec = c.run(s, cv, groups=GROUPS, ask=asker(MORNING), now=TUE, kind="hourly")
     assert rec["errors"][0].startswith("Canvas read") and cv.text == before
     cv.fail_read, cv.text = False, "<p>" + "no check list here " * 30 + "</p>"
     rec = c.run(s, cv, groups=GROUPS, ask=asker(MORNING), now=TUE)
     assert "check list could not be found" in rec["errors"][0] and "no check list" in cv.text
+
+
+def test_the_morning_list_still_goes_into_the_canvas_when_the_ticks_cannot_be_read():
+    s, cv = Store(), FakeCanvas()
+    cv.fail_read = True
+    rec = c.run(s, cv, groups=GROUPS, ask=asker(MORNING), now=MON)
+    assert rec["posted"] and cv.writes == 1 and "D&J: reply to the invoice" in cv.text and rec["errors"][0].startswith("Canvas read")
 
 
 def test_a_failed_write_is_not_remembered_so_the_next_run_lists_the_items_again():

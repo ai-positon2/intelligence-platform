@@ -233,9 +233,11 @@ def run(store, canvas, *, groups, ask, now=None, skip=None, owner=None, kind="da
     items = dtd._items(store)
     try:
         text = canvas.read()
-    except Exception as e:                                                          # noqa: BLE001 (nothing is written when the ticks cannot be read: it would undo them)
+    except Exception as e:                                                          # noqa: BLE001
         record["errors"].append("Canvas read: %s" % str(e)[:200])
-        return _finish(store, record)
+        if kind != "daily":                                                         # an hourly rewrite could undo ticks made since the morning: write nothing
+            return _finish(store, record)
+        text = ""                                                                   # the morning list still goes into the canvas (ticks cannot be read, so the stored state is used)
     checks = parse_checks(text)
     shown = [v for v in items.values() if v.get("lastOn") and v.get("status") in ("open", "done")]   # only what an earlier canvas run wrote
     if shown and not checks and len(text) > 200:
