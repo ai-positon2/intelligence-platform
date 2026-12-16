@@ -63,13 +63,18 @@
     .crumb.show{display:flex;gap:10px;align-items:center;justify-content:space-between}
     .empty{color:var(--muted);padding:26px 8px;text-align:center}
     #err{display:none}
+    .setbar{display:flex;flex-wrap:wrap;gap:14px;margin-bottom:12px;align-items:center}
+    .setbar fieldset{border:1px solid var(--line);border-radius:10px;padding:4px 10px;display:flex;gap:6px;align-items:center}
+    .setbar legend{font-size:11px;color:var(--muted);padding:0 4px}
+    h3.sec{font-size:18px;margin:26px 0 10px;text-align:center}
+    .grand td{font-weight:700;background:#161a31}
     .load{color:var(--muted);padding:40px;text-align:center}
   </style>
 </head>
 <body>
 <div class="wrap">
   <div class="bar">
-    <div><h1>{{ client.name }} performance</h1><div class="sub" id="sub">Google Ads, Meta Ads and WhatConverts leads in one place.</div></div>
+    <div><h1>{{ client.name }} performance</h1><div class="seg" id="views" style="margin:8px 0"><button data-v="report" class="on">Weekly report</button><button data-v="explore">Explore</button></div><div class="sub" id="sub">Google Ads, Meta Ads and WhatConverts leads in one place.</div></div>
     <div class="ctl">
       <div class="seg" id="presets" role="group" aria-label="Date range">
         <button data-p="7">7D</button><button data-p="14">14D</button><button data-p="30" class="on">30D</button><button data-p="90">90D</button>
@@ -87,7 +92,8 @@
   <div class="notice" id="err"></div>
   <div class="crumb" id="crumb"><span id="crumbTxt"></span><button class="btn" id="clear">Clear filters</button></div>
 
-  <div id="app"><div class="load">Loading the numbers...</div></div>
+  <div id="report"></div>
+  <div id="app" style="display:none"><div class="load">Loading the numbers...</div></div>
 </div>
 
 <script src="{{ url_for('static', filename='vendor/chart.umd.js') }}"></script>
@@ -330,11 +336,101 @@ function renderWeekly(){
   $("weeklyWrap").innerHTML=h||'<div class="empty">No data in these dates.</div>';
 }
 
+
+/* ---- weekly report (the layout of the weekly Metabase report: weeks, campaign types by set, service lines, Meta, Reddit, OpenAI) ---- */
+var SETS = null;
+function lastSunday(d){var t=new Date(U(d)),w=t.getUTCDay();return iso(U(d)-(w===0?0:w)*864e5);}
+function defaultSets(){
+  var end=lastSunday(D.end);if(end===D.end&&false)end=D.end;
+  var sets={};["A","B","C"].forEach(function(k,i){var to=addDays(end,-28*i),from=addDays(to,-27);sets[k]=[from<D.start?D.start:from,to<D.start?D.start:to];});
+  return sets;
+}
+function rRows(p,a,b,activeOnly){
+  var src=D[p],out=[];if(!connected(p))return out;
+  src.rows.forEach(function(r){var day=src.days[r[1]];if(day<a||day>b)return;var c=src.campaigns[r[0]];if(activeOnly&&String(c.status).toUpperCase()!=="ENABLED")return;out.push({p:p,c:c,day:day,n:r.slice(2)});});
+  return out;
+}
+function tot(rows,get){var t=[0,0,0,0];rows.forEach(function(r){var n=get?get(r):r.n;t[0]+=n[0];t[1]+=n[1];t[2]+=n[2];t[3]+=n[3];});return t;}
+function mcells(t,extra){ /* t = [impr, clicks, spend, leads] */
+  return '<td>'+num(t[0])+'</td><td>'+num(t[1])+'</td><td>'+pct(t[0]?t[1]/t[0]:0)+'</td><td>'+(t[1]?money(t[2]/t[1],2):"-")+'</td><td>'+money(t[2])+'</td><td>'+num(t[3],1)+'</td><td>'+(t[3]?money(t[2]/t[3],2):"-")+'</td>'+(extra||"");
+}
+var MH='<th>Impressions</th><th>Clicks</th><th>CTR</th><th>CPC</th><th>Ad spend</th><th>Leads</th><th>Cost / lead</th>';
+function sec(t){return '<h3 class="sec">'+t+'</h3>';}
+function offCard(title,key){return '<div class="card c12"><h2>'+title+'</h2><div class="notice" style="margin:8px 0 0"><b>Not connected.</b> '+esc((D[key]||{}).problem||"")+'</div></div>';}
+function weeksIn(a,b){var seen={},ks=[];days(a,b).forEach(function(d){var k=weekStart(d);if(!seen[k]){seen[k]=1;ks.push(k);}});return ks.reverse();}
+function dayInWeek(k,d){return weekStart(d)===k;}
+
+function repWeekly(a,b){
+  if(!connected("google"))return offCard("Weekly Lead Metrics","google");
+  var ws=weeksIn(a,b),wcOn=connected("whatconverts"),hsOn=connected("hubspot");
+  var rows=rRows("google",a,b,false),g=[0,0,0,0],T={wc:0,mql:0,s:0,l:0};
+  var body=ws.map(function(k){
+    var t=tot(rows.filter(function(r){return dayInWeek(k,r.day);}),function(r){return [r.n[0],r.n[1],r.n[2],r.n[3]];});
+    var w=wcOn?wcRows(a,b,true).filter(function(r){return dayInWeek(k,r[0]);}).reduce(function(x,r){return x+r[7];},0):null;
+    var m=hsOn?Object.keys(D.hubspot.days).filter(function(d){return d>=a&&d<=b&&dayInWeek(k,d);}).reduce(function(x,d){return x+D.hubspot.days[d];},0):null;
+    for(var i=0;i<4;i++)g[i]+=t[i];if(w!=null)T.wc+=w;if(m!=null)T.mql+=m;
+    return '<tr><td>Week of '+k+'</td>'+mcells(t,'<td>'+(w==null?"-":num(w))+'</td><td>'+(m==null?"-":num(m))+'</td><td>'+(m?money(t[2]/m,2):"-")+'</td>')+'</tr>';
+  }).join("");
+  return '<div class="card c12"><h2>Weekly Lead Metrics (Google Ads, WhatConverts, HubSpot)</h2><div class="hint">Leads are Google conversions. WhatConverts leads and HubSpot MQLs (by the day they became one) are counts only. Weeks start on Monday.</div><div class="scroll"><table><thead><tr><th>Week</th>'+MH+'<th>WhatConverts leads</th><th>MQLs</th><th>Cost / MQL</th></tr></thead><tbody>'+body+
+    '<tr class="grand"><td>Grand totals</td>'+mcells(g,'<td>'+(wcOn?num(T.wc):"-")+'</td><td>'+(hsOn?num(T.mql):"-")+'</td><td>'+(hsOn&&T.mql?money(g[2]/T.mql,2):"-")+'</td>')+'</tr></tbody></table></div>'+
+    (wcOn?"":'<div class="notice" style="margin-top:8px">'+esc(D.whatconverts.problem||"")+'</div>')+(hsOn?"":'<div class="notice" style="margin-top:8px">'+esc((D.hubspot||{}).problem||"")+'</div>')+'</div>';
+}
+function repTypes(){
+  if(!connected("google"))return offCard("Performance by Campaign Type","google");
+  var order=["Brand","Demand Gen","Non-Brand","Performance Max","Search"],html="";
+  ["A","B","C"].forEach(function(k){
+    var a=SETS[k][0],b=SETS[k][1],by={};
+    rRows("google",a,b,true).forEach(function(r){var t=campType(r.c,"google");(by[t]=by[t]||[]).push(r);});
+    var names=Object.keys(by).sort(function(x,y){var i=order.indexOf(x),j=order.indexOf(y);return (i<0?9:i)-(j<0?9:j);});
+    var all=[0,0,0,0];
+    var body=names.map(function(t){var v=tot(by[t],function(r){return [r.n[0],r.n[1],r.n[2],r.n[3]];});for(var i=0;i<4;i++)all[i]+=v[i];return '<tr><td>'+esc(t)+'</td>'+mcells(v)+'</tr>';}).join("")||'<tr><td colspan="8" class="empty">No active campaign spend in these dates.</td></tr>';
+    html+='<div class="card c4"><h2>Set '+k+'</h2><div class="hint">'+a+' to '+b+'</div><div class="scroll"><table><thead><tr><th>Campaign type</th>'+MH+'</tr></thead><tbody>'+body+'<tr class="grand"><td>Grand totals</td>'+mcells(all)+'</tr></tbody></table></div></div>';
+  });
+  return '<div class="grid">'+html+'</div>';
+}
+function repService(a,b){
+  var L=D.google_lines;
+  if(!connected("google_lines"))return offCard("Google Ads, service line performance","google_lines");
+  var ws=weeksIn(a,b),html="";
+  ["Design & Build","Landscaping"].forEach(function(line){
+    var rows=L.rows.filter(function(r){return r[0]>=a&&r[0]<=b&&r[1]===line;}),g=[0,0,0,0];
+    var body=ws.map(function(k){var t=tot(rows.filter(function(r){return dayInWeek(k,r[0]);}),function(r){return [r[2],r[3],r[4],r[5]];});for(var i=0;i<4;i++)g[i]+=t[i];return '<tr><td>Week of '+k+'</td>'+mcells(t)+'</tr>';}).join("");
+    html+='<div class="card c6"><h2>'+esc(line)+'</h2><div class="scroll"><table><thead><tr><th>Week</th>'+MH+'</tr></thead><tbody>'+body+'<tr class="grand"><td>Totals for '+esc(line)+'</td>'+mcells(g)+'</tr></tbody></table></div></div>';
+  });
+  return '<div class="grid">'+html+'</div><div class="hint" style="text-align:center">From the ad groups and asset groups of the Non-Brand and Performance Max campaigns, combined. The service line is read from the group name.</div>';
+}
+function repMeta(a,b){
+  if(!connected("meta"))return offCard("Meta Ads Weekly Performance","meta");
+  var ws=weeksIn(a,b),rows=rRows("meta",a,b,false),g=[0,0,0,0];
+  var wow=ws.map(function(k){var t=tot(rows.filter(function(r){return dayInWeek(k,r.day);}));for(var i=0;i<4;i++)g[i]+=t[i];return '<tr><td>Week of '+k+'</td>'+mcells(t)+'</tr>';}).join("");
+  var camps={};rows.forEach(function(r){(camps[r.c.name]=camps[r.c.name]||[]).push(r);});
+  var cb=Object.keys(camps).sort().map(function(n){
+    var all=[0,0,0,0],inner=ws.map(function(k){var rr=camps[n].filter(function(r){return dayInWeek(k,r.day);});if(!rr.length)return "";var t=tot(rr);for(var i=0;i<4;i++)all[i]+=t[i];return '<tr><td>'+esc(n)+' · week of '+k+'</td>'+mcells(t)+'</tr>';}).join("");
+    return inner+'<tr class="grand"><td>Totals for '+esc(n)+'</td>'+mcells(all)+'</tr>';}).join("");
+  return '<div class="grid"><div class="card c12"><h2>WoW Performance</h2><div class="scroll"><table><thead><tr><th>Week</th>'+MH+'</tr></thead><tbody>'+wow+'<tr class="grand"><td>Grand totals</td>'+mcells(g)+'</tr></tbody></table></div></div>'+
+    '<div class="card c12"><h2>Campaign Performance WoW</h2><div class="scroll"><table><thead><tr><th>Campaign</th>'+MH+'</tr></thead><tbody>'+cb+'</tbody></table></div></div></div>';
+}
+function renderReport(){
+  if(!SETS)SETS=defaultSets();
+  var a=addDays(D.end,-55),b=D.end;a=a<D.start?D.start:a;   /* the last eight weeks */
+  var bar='<div class="setbar">'+["A","B","C"].map(function(k){return '<fieldset><legend>Set '+k+'</legend><input type="date" data-s="'+k+'" data-i="0" value="'+SETS[k][0]+'" min="'+D.start+'" max="'+D.end+'"> to <input type="date" data-s="'+k+'" data-i="1" value="'+SETS[k][1]+'" min="'+D.start+'" max="'+D.end+'"></fieldset>';}).join("")+'<span class="sub">Sets are the date ranges compared in the campaign type tables. Weekly tables show the last eight weeks.</span></div>';
+  $("report").innerHTML=bar+
+    sec("WhatConverts &amp; Google Call Data Analysis")+'<div class="grid">'+repWeekly(a,b)+'</div>'+
+    sec("Performance by Campaign Type (active campaigns)")+repTypes()+
+    sec("Google Ads: Service Line Campaign Weekly Performance")+repService(a,b)+
+    sec("Meta Ads Weekly Performance")+repMeta(a,b)+
+    sec("Reddit Ads Weekly Performance")+'<div class="grid">'+offCard("Reddit Ads","reddit")+'</div>'+
+    sec("OpenAI Ads Weekly Performance")+'<div class="grid">'+offCard("OpenAI Ads","openai")+'</div>';
+  Array.prototype.forEach.call($("report").querySelectorAll("input[data-s]"),function(el){el.onchange=function(){var k=el.getAttribute("data-s"),i=+el.getAttribute("data-i");if(!el.value)return;SETS[k][i]=el.value;if(SETS[k][0]>SETS[k][1])SETS[k]=[SETS[k][1],SETS[k][0]];renderReport();};});
+}
+function showView(v){$("report").style.display=v==="report"?"":"none";$("app").style.display=v==="report"?"none":"";document.body.setAttribute("data-view",v);Array.prototype.forEach.call($("views").children,function(b){b.className=b.getAttribute("data-v")===v?"on":"";});
+  var ex=v!=="report";["presets","plat"].forEach(function(i){$(i).style.display=ex?"":"none";});$("from").parentNode.style.display=ex?"":"none";$("to").parentNode.style.display=ex?"":"none";}
+
 /* ---- shell ---- */
 function chips(){
-  var c=[["Google Ads","google"],["Meta Ads","meta"],["WhatConverts","whatconverts"]];
+  var c=[["Google Ads","google"],["Meta Ads","meta"],["WhatConverts","whatconverts"],["HubSpot","hubspot"],["Reddit Ads","reddit"],["OpenAI Ads","openai"]];
   $("chips").innerHTML=c.map(function(x){var ok=connected(x[1]);return '<span class="chip'+(ok?"":" off")+'"><i></i>'+x[0]+(ok?" connected":" not connected")+'</span>';}).join("");
-  $("notices").innerHTML=c.filter(function(x){return !connected(x[1]);}).map(function(x){
+  $("notices").innerHTML=c.filter(function(x){return !connected(x[1])&&x[1]!=="reddit"&&x[1]!=="openai";}).map(function(x){
     return '<div class="notice"><b>'+(x[1]==="whatconverts"?"WhatConverts not connected.":x[0]+" not connected.")+'</b> '+esc((D[x[1]]||{}).problem||"")+"</div>";}).join("");
 }
 function crumb(){
@@ -354,7 +450,7 @@ function build(){
    '<div class="grid"><div class="card c6"><h2>Lead sources</h2><div class="hint" id="leadNote"></div><div class="scroll" id="srcWrap"></div></div><div class="card c6"><h2>Lead campaigns</h2><div class="hint">As tagged in WhatConverts.</div><div class="scroll" id="lcWrap"></div></div></div>'+
    '<div class="grid"><div class="card c6"><h2>Keywords</h2><div class="scroll" id="kwWrap"></div></div><div class="card c6"><h2>Landing pages</h2><div class="scroll" id="pgWrap"></div></div></div>';
 }
-function renderAll(){crumb();renderKpis();renderTrend();renderTypes();renderEfficiency();renderWeekly();renderCampaigns();renderLeadTables();}
+function renderAll(){crumb();renderKpis();renderTrend();renderTypes();renderEfficiency();renderWeekly();renderCampaigns();renderLeadTables();renderReport();}
 
 function setRange(a,b){
   var lo=D.start,hi=D.end;a=a<lo?lo:a;b=b>hi?hi:b;if(a>b)a=b;S.from=a;S.to=b;$("from").value=a;$("to").value=b;$("from").min=$("to").min=lo;$("from").max=$("to").max=hi;
@@ -376,7 +472,7 @@ function load(force){
     var first=!D;D=j;build();
     if(first||!S.from){preset("30");}else setRange(S.from,S.to);
     $("sub").textContent="Data to "+D.end+" (last "+span(D.start,D.end)+" days available). Leads are counted by the day they came in (UTC).";
-    chips();renderAll();
+    chips();renderAll();showView(document.body.getAttribute("data-view")||"report");
   }).catch(function(e){$("app").innerHTML="";$("err").style.display="block";$("err").textContent=e.message;});
 }
 $("presets").onclick=function(e){var p=e.target.getAttribute&&e.target.getAttribute("data-p");if(!p||!D)return;mark("presets","data-p",p);preset(p);renderAll();};
@@ -384,6 +480,7 @@ $("plat").onclick=function(e){var v=e.target.getAttribute&&e.target.getAttribute
 function custom(){if(!D)return;var a=$("from").value,b=$("to").value;if(!a||!b)return;if(a>b){var t=a;a=b;b=t;}Array.prototype.forEach.call($("presets").children,function(x){x.className="";});setRange(a,b);renderAll();}
 $("from").onchange=custom;$("to").onchange=custom;
 document.addEventListener("click",function(e){if(!e.target.closest||!e.target.closest("#grp"))return;var g=e.target.getAttribute&&e.target.getAttribute("data-g");if(!g||!D)return;S.grp=g;if(g!=="campaign")S.camp=null;mark("grp","data-g",g);renderAll();});
+$("views").onclick=function(e){var v=e.target.getAttribute&&e.target.getAttribute("data-v");if(v&&D)showView(v);};
 $("refresh").onclick=function(){load(true);};
 $("clear").onclick=function(){S.camp=null;S.type=null;renderAll();};
 load(false);
