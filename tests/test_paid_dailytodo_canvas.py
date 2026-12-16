@@ -244,3 +244,16 @@ def test_the_canvas_lookup_is_sent_as_form_fields_not_json(monkeypatch):
     monkeypatch.setattr(c.requests, "get", lambda url, **kw: R())
     assert c.Canvas("F1", "xoxb-t").read() == "- [ ] a task"
     assert "files.info" in seen[0][0] and "data" in seen[0][1] and "json" not in seen[0][1]
+
+
+def test_plain_text_typed_under_a_manager_is_an_ad_hoc_task_but_the_agents_own_lines_are_not():
+    md = ("# Account Managers Task List\n\n*" + c.NOTE + "*\n\n---\n\n## Wed 16 Dec 2026\n\n*3 items · 1 done · updated 2:05 pm IST*\n\n**Mohit**\n\n"
+          "* [ ] Known task here\n\nCall Vinay about the DSP audiences before Friday\n\n* Ask the client for the new logo\n")
+    got = c.parse_manual(md, {dtd.norm("Known task here")}, ["Mohit"])
+    assert got == [("Mohit", "Call Vinay about the DSP audiences before Friday", False), ("Mohit", "Ask the client for the new logo", False)]
+    html = '<h1>Account Managers Task List</h1><p><i>Kept up to date</i></p><h2>Wed 16 Dec 2026</h2><p><b>Mohit</b></p><p>Send Tealium the QBR deck</p>'
+    assert c.parse_manual(html, set(), ["Mohit"]) == [("Mohit", "Send Tealium the QBR deck", False)]
+
+
+def test_the_note_invites_people_to_type_in_the_canvas():
+    assert "do not type" not in c.NOTE.lower() and "typing" in c.NOTE.lower()
