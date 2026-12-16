@@ -419,12 +419,14 @@ function repMeta(a,b){
   return '<div class="grid"><div class="card c12"><h2>WoW Performance</h2><div class="scroll"><table><thead><tr><th>Week</th>'+MH+'</tr></thead><tbody>'+wow+'<tr class="grand"><td>Grand totals</td>'+mcells(g)+'</tr></tbody></table></div></div>'+
     '<div class="card c12"><h2>Campaign Performance WoW</h2><div class="scroll"><table><thead><tr><th>Campaign</th>'+MH+'</tr></thead><tbody>'+cb+'</tbody></table></div></div></div>';
 }
-function repReddit(a,b){
-  if(!connected("reddit"))return offCard("Reddit Ads","reddit");
-  var ws=weeksIn(a,b),g=[0,0,0,0],rows=D.reddit.rows;
+function repSimple(key,title,a,b){
+  if(!connected(key))return offCard(title,key);
+  var ws=weeksIn(a,b),g=[0,0,0,0],rows=D[key].rows;
   var body=ws.map(function(k){var t=tot(rows.filter(function(r){return r[0]>=a&&r[0]<=b&&dayInWeek(k,r[0]);}),function(r){return [r[1],r[2],r[3],r[4]];});for(var i=0;i<4;i++)g[i]+=t[i];return '<tr><td>'+wk(k)+'</td>'+mcells(t)+'</tr>';}).join("");
-  return '<div class="grid"><div class="card c12"><h2>Reddit Ads</h2><div class="scroll"><table><thead><tr><th>Week</th>'+MH+'</tr></thead><tbody>'+body+'<tr class="grand"><td>Grand totals</td>'+mcells(g)+'</tr></tbody></table></div></div></div>';
+  return '<div class="grid"><div class="card c12"><h2>'+title+'</h2><div class="scroll"><table><thead><tr><th>Week</th>'+MH+'</tr></thead><tbody>'+body+'<tr class="grand"><td>Grand totals</td>'+mcells(g)+'</tr></tbody></table></div></div></div>';
 }
+function repReddit(a,b){return repSimple("reddit","Reddit Ads",a,b);}
+function repOpenAI(a,b){return repSimple("openai","OpenAI Ads",a,b);}
 function renderReport(){
   if(!SETS)SETS=defaultSets();
   var a=addDays(weekStart(D.end),-28),b=D.end;a=a<D.start?D.start:a;   /* the latest five weeks */
@@ -435,7 +437,7 @@ function renderReport(){
     sec("Google Ads: Service Line Campaign Weekly Performance")+repService(a,b)+
     sec("Meta Ads Weekly Performance")+repMeta(a,b)+
     sec("Reddit Ads Weekly Performance")+repReddit(a,b)+
-    sec("OpenAI Ads Weekly Performance")+'<div class="grid">'+offCard("OpenAI Ads","openai")+'</div>';
+    sec("OpenAI Ads Weekly Performance")+repOpenAI(a,b);
   Array.prototype.forEach.call($("report").querySelectorAll("input[data-s]"),function(el){el.onchange=function(){var k=el.getAttribute("data-s"),i=+el.getAttribute("data-i");if(!el.value)return;SETS[k][i]=el.value;if(SETS[k][0]>SETS[k][1])SETS[k]=[SETS[k][1],SETS[k][0]];renderReport();};});
 }
 function showView(v){$("report").style.display=v==="report"?"":"none";$("app").style.display=v==="report"?"none":"";document.body.setAttribute("data-view",v);Array.prototype.forEach.call($("views").children,function(b){b.className=b.getAttribute("data-v")===v?"on":"";});

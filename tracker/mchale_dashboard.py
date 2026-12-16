@@ -14,6 +14,7 @@ import logging
 import os
 import re
 
+from . import mchale_openai as openai_ads
 from . import mchale_reddit as reddit
 from . import mchale_whatconverts as wc
 
@@ -201,4 +202,4 @@ def payload(cfg, force=False, today=None):
             "google_lines": google_lines(cfg, start, end), "whatconverts": wc.report(start, end, force=force),
             "google_mql": google_mql(cfg, start, end),
             "reddit": reddit.report(start, end, force=force),
-            "openai": _off("OpenAI Ads is not connected: the only OpenAI variable on the server is the model key (OPENAI_API_KEY), which cannot read ad reporting. An OpenAI ads account key is needed.")}
+            "openai": openai_ads.report(start, end, force=force)}
