@@ -157,7 +157,7 @@ def test_a_meta_account_that_is_unsettled_is_alerted_and_its_pages_and_activity_
     w.activities = [{"event_type": "ad_account_add_user_to_role", "event_time": (dt.datetime.combine(d(1), dt.time(0), tzinfo=dt.timezone.utc)).strftime("%Y-%m-%dT%H:%M:%S+0000"), "actor_name": "jim@client.com"}]
     r = run(s, w, dv, d(1), accounts=[A, B, M])
     text = dv.emails[0]["text"]
-    assert r["read"] == 3 and "The ad account is unsettled (a payment failed)" in text and "1 Page lost or unpublished" in text and "Ad account add user to role by jim@client.com" in text
+    assert r["read"] == 3 and "Meta payment issue: the ad account is on hold, unsettled (a payment failed)" in text and "1 Page lost or unpublished" in text and "Ad account add user to role by jim@client.com" in text
     assert "jim@client.com outside Position2 made 1 change" in text
 
 

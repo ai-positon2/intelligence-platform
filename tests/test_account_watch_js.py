@@ -193,7 +193,7 @@ def test_a_meta_account_shows_its_status_checks_and_a_row_opens_and_closes(repor
     out = page({"responses": [{"match": "/gads/accounts", "body": {"accounts": [{"id": "act_1234567", "name": "Meta Co", "currency": "USD", "platform": "meta"}]}}, {"match": "/segments/accounts", "body": ACCTS},
                               {"match": "/watch/report", "body": reports["meta"]}], "steps": [{"platform": "meta"}, {"pickMeta": "act_1234567"}]})
     lst = out["el"]["#list"]["html"]
-    assert "Meta Co" in lst and 'class="bi-mk">Meta' in lst and "The ad account is unsettled (a payment failed)" in lst and "The Pages are still connected" in lst and "99 percent of the spend cap is used" in lst
+    assert "Meta Co" in lst and 'class="bi-mk">Meta' in lst and "Meta payment issue: the ad account is on hold, unsettled (a payment failed)" in lst and "The Pages are still connected" in lst and "99 percent of the spend cap is used" in lst
     closed = opened(reports, "one", [{"fire": ["#list", {".bi-head": {}, ".bi-row": {"dataset": {"id": "1234567890"}}}]}])
     assert "What was found" not in closed["el"]["#list"]["html"] and 'aria-expanded="false"' in closed["el"]["#list"]["html"]
 
