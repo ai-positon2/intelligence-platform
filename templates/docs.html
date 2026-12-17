@@ -11,7 +11,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&family=Bricolage+Grotesque:opsz,wght@12..96,400..800&display=swap" rel="stylesheet" />
   <script src="/static/js/theme.js"></script>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/docs.css') }}?v=3">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/docs_guide.css') }}?v=1">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/docs_guide.css') }}?v=2">
 </head>
 <body class="dx-page gd-page">
 
@@ -123,7 +123,7 @@
           <a class="gd-agent" href="{{ it.href }}" data-q="{{ (it.name ~ ' ' ~ it.line ~ ' ' ~ g.title)|lower }}">
             <span class="gd-an">{{ it.name }}</span>
             <span class="gd-al">{{ it.line }}</span>
-            <span class="gd-go" aria-hidden="true">Open →</span>
+            <span class="gd-go" aria-hidden="true">→</span>
           </a>
           {% endfor %}
         </div>
@@ -155,7 +155,7 @@
         <a class="gd-agent" href="{{ it.href }}">
           <span class="gd-an">{{ it.name }}</span>
           <span class="gd-al">{{ it.line }}</span>
-          <span class="gd-go" aria-hidden="true">Open →</span>
+          <span class="gd-go" aria-hidden="true">→</span>
         </a>
         {% endfor %}
       </div>
