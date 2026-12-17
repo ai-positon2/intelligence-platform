@@ -38,3 +38,4 @@ duckdb>=1.5.0
 cryptography>=42.0.0
 # Ad Copy Checker: the dictionary for the spelling check (soft: without it spelling is reported as not checked)
 pyspellchecker>=0.8.1
+markdown-it-py>=3.0.0
