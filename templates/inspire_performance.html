@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+{# Inspire Aesthetics performance dashboard (/inspire/agents/performance/dashboard, shown in the portal's frame). For each of the group's practices:
+   the deck's slide 3 (weekly call outcomes from Liine), slide 4 (Google Ads performance by week and by month) and slide 5 (Local Services
+   performance by week and by month). Google Ads and the Liine leads sheet arrive as one payload (tracker/inspire_dashboard.py), counts only; every
+   section draws from it and has its own week or month choice. A source that is not connected shows its own notice, never numbers. #}
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex" />
+  <title>Performance · {{ client.short }}</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
+  <style>
+    :root{--bg:#040510;--panel:#0d1020;--panel2:#12162b;--line:#232846;--text:#e8eaf6;--muted:#8d93b5;--g:#4ade80;--b:#5b9dff;--o:#fb923c;--p:#a78bfa;--r:#f87171;--y:#facc15}
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+    .wrap{max-width:1320px;margin:0 auto;padding:20px 22px 60px}
+    h1{font-size:22px;margin:0}
+    .sub{color:var(--muted);font-size:13px}
+    .bar{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-start;justify-content:space-between;margin-bottom:14px}
+    .ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+    .seg{display:inline-flex;flex-wrap:wrap;gap:2px;padding:3px;border-radius:12px;background:var(--panel);border:1px solid var(--line)}
+    .seg button,.btn{font:inherit;font-size:12.5px;font-weight:600;border:none;background:none;color:var(--muted);padding:7px 12px;border-radius:9px;cursor:pointer}
+    .seg button.on{color:#06210f;background:var(--g)}
+    .btn{border:1px solid var(--line);background:var(--panel);color:var(--text)}
+    .btn:hover,.seg button:hover:not(.on){color:#fff;border-color:#3a4170}
+    button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--b);outline-offset:2px}
+    select{font:inherit;font-size:12.5px;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:6px 8px;color-scheme:dark}
+    select option{color:#000;background:#fff}
+    label.sub{display:inline-flex;gap:6px;align-items:center}
+    .notice{border:1px solid #5b2b33;background:#1d0f16;color:#fecaca;border-radius:12px;padding:12px 14px;margin-bottom:12px;font-size:13px}
+    .notice.info{border-color:#27406b;background:#0f1a2e;color:#cfe1ff}
+    .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(168px,1fr));gap:10px;margin-bottom:14px}
+    .kpi{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:13px 14px}
+    .kpi .l{font-size:11.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+    .kpi .v{font-size:25px;font-weight:700;margin:3px 0 1px}
+    .kpi .d{font-size:12px;color:var(--muted)}
+    .up{color:var(--g)}.dn{color:var(--r)}
+    .grid{display:grid;grid-template-columns:repeat(12,1fr);gap:12px;margin-bottom:12px}
+    .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px;min-width:0}
+    .card h2{font-size:13.5px;margin:0 0 2px}
+    .card .hint{color:var(--muted);font-size:12px;margin-bottom:10px}
+    .c12{grid-column:span 12}.c6{grid-column:span 6}
+    @media(max-width:900px){.c6{grid-column:span 12}}
+    .chart{position:relative;height:280px}
+    table{width:100%;border-collapse:collapse;font-size:12.5px}
+    th,td{padding:7px 8px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+    th:first-child,td:first-child{text-align:left}
+    th{color:var(--muted);font-weight:600;font-size:11.5px;text-transform:uppercase;letter-spacing:.05em}
+    .scroll{overflow:auto;scrollbar-width:thin;scrollbar-color:#262c4d transparent}
+    .scroll::-webkit-scrollbar{width:8px;height:8px}
+    .scroll::-webkit-scrollbar-track,.scroll::-webkit-scrollbar-corner{background:transparent}
+    .scroll::-webkit-scrollbar-thumb{background:#262c4d;border-radius:8px}
+    .grand td{font-weight:700;background:#161a31}
+    tr.opp td{color:var(--g);font-weight:600}
+    .sec{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin:26px 0 10px}
+    .sec h3{font-size:18px;margin:0}
+    .empty{color:var(--muted);padding:26px 8px;text-align:center}
+    .load{color:var(--muted);padding:40px;text-align:center}
+    .note{color:var(--muted);font-size:12px;margin-top:8px}
+    .surg{margin:0 0 10px;font-size:13px}
+    details{margin-top:26px;color:var(--muted);font-size:12.5px}
+    details summary{cursor:pointer;color:var(--text);font-weight:600}
+    details ul{margin:8px 0 0;padding-left:18px}
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div class="bar">
+    <div>
+      <h1>{{ client.name }} performance</h1>
+      <div class="sub" id="sub">Weekly call outcomes, Google Ads and Local Services for each practice.</div>
+    </div>
+    <div class="ctl">
+      <label class="sub"><input type="checkbox" id="partial"> Include this week so far</label>
+      <button class="btn" id="refresh">Refresh</button>
+    </div>
+  </div>
+  <div class="seg" id="accts" role="group" aria-label="Practice" style="margin-bottom:14px"></div>
+
+  <div id="notices"></div>
+  <div id="app"><div class="load">Loading the numbers...</div></div>
+</div>
+
+<script src="{{ url_for('static', filename='vendor/chart.umd.js') }}"></script>
+<script>
+(function(){
+"use strict";
+var API = {{ data_url|tojson }};
+var CAT_COL = {"Opportunity":"#4ade80","Job Inquiry":"#22d3ee","Call Back":"#5b9dff","Reschedule":"#a78bfa","General":"#94a3b8","Spam":"#f87171","Wrong":"#fb923c","Unknown":"#facc15","Other":"#64748b"};
+var D = null, S = {acct:"inspire", partial:false, calls:6, wow:4, mom:3, lwow:4, lmom:3}, charts = {};
+
+function $(id){return document.getElementById(id);}
+function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
+function U(s){var p=s.split("-");return Date.UTC(+p[0],+p[1]-1,+p[2]);}
+function iso(t){return new Date(t).toISOString().slice(0,10);}
+function addDays(s,n){return iso(U(s)+n*864e5);}
+var MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+function pad(n){return (n<10?"0":"")+n;}
+function monday(s){var d=new Date(U(s));return addDays(s,-((d.getUTCDay()+6)%7));}
+function wlabel(s){var p=s.split("-");return MON[+p[1]-1]+" "+p[2]+", "+p[0];}
+function dshort(s){var p=s.split("-");return MON[+p[1]-1]+" "+(+p[2]);}
+function mlabel(m){var p=m.split("-");return MON[+p[1]-1]+"-"+p[0].slice(2);}
+function monthEnd(m){var p=m.split("-").map(Number);return iso(Date.UTC(p[0],p[1],0));}
+function money(v,d){return "$"+(v||0).toLocaleString(undefined,{minimumFractionDigits:d||0,maximumFractionDigits:d||0});}
+function num(v){return Math.round(v||0).toLocaleString();}
+function div(a,b){return b>0?a/b:null;}
+function dash(v,f){return v==null?"–":f(v);}
+
+/* ---- the periods: complete Monday weeks (this week too, when asked), calendar months up to the current one ---- */
+function weeksList(n){
+  var last=S.partial?monday(D.end):addDays(monday(D.end),-7),o=[];
+  for(var i=n-1;i>=0;i--)o.push(addDays(last,-7*i));
+  return o;
+}
+function monthsList(n){
+  var p=D.end.split("-").map(Number),o=[];
+  for(var i=n-1;i>=0;i--){var d=new Date(Date.UTC(p[0],p[1]-1-i,1));o.push(d.getUTCFullYear()+"-"+pad(d.getUTCMonth()+1));}
+  return o;
+}
+function wrange(w){return [w,addDays(w,6)];}
+function mrange(m){return [m+"-01",monthEnd(m)];}
+
+/* ---- sums over a period, for the chosen practice ---- */
+function pick(k){return S.acct==="all"||S.acct===k;}
+function gOn(){return D.google&&D.google.connected;}
+function lOn(){return D.liine&&D.liine.connected;}
+function G(kind,r){
+  if(!gOn())return null;
+  var o={impr:0,clicks:0,cost:0};
+  D.google.rows.forEach(function(x){
+    if(x[1]!==kind||x[2]<r[0]||x[2]>r[1]||!pick(x[0]))return;
+    o.impr+=x[3];o.clicks+=x[4];o.cost+=x[5];
+  });
+  return o;
+}
+function L(kind,r){
+  if(!lOn())return null;
+  var o={n:0,ob:0,calls:0,forms:0,opp:0,surg:0,cat:{},catOb:{}};
+  D.liine.rows.forEach(function(x){
+    if(x[1]!==kind||x[2]<r[0]||x[2]>r[1]||!pick(x[0]))return;
+    var c=x[6],name=D.categories[x[3]];
+    o.n+=c;o.cat[name]=(o.cat[name]||0)+c;
+    if(x[4]===1){o.ob+=c;o.catOb[name]=(o.catOb[name]||0)+c;}
+    else if(x[4]===0)o.calls+=c;else o.forms+=c;
+    if(name==="Opportunity"){o.opp+=c;if(x[5])o.surg+=c;}
+  });
+  return o;
+}
+function span(a,b){return [a,b];}
+
+/* ---- rows of the deck's tables ---- */
+function gRow(r){
+  var g=G("g",r),l=L("g",r),tot=l?l.n:null,ob=l?l.ob+l.forms:null;
+  return {g:g,l:l,spend:g?g.cost:null,impr:g?g.impr:null,clicks:g?g.clicks:null,
+    ctr:g?div(g.clicks,g.impr):null,cpc:g?div(g.cost,g.clicks):null,
+    calls:l?l.calls:null,ob:ob,tot:tot,cpa:g&&l?div(g.cost,tot):null,opp:l?l.opp:null,cpo:g&&l?div(g.cost,l.opp):null};
+}
+function lRow(r){
+  var g=G("l",r),l=L("l",r);
+  return {spend:g?g.cost:null,impr:g?g.impr:null,leads:l?l.n:null,cpl:g&&l?div(g.cost,l.n):null,opp:l?l.opp:null,cpo:g&&l?div(g.cost,l.opp):null,
+    clicks:g?g.clicks:null};
+}
+function gCells(x){
+  return [dash(x.spend,function(v){return money(v);}),dash(x.impr,num),dash(x.clicks,num),dash(x.ctr,function(v){return (v*100).toFixed(2)+"%";}),
+    dash(x.cpc,function(v){return money(v,2);}),dash(x.calls,num),dash(x.ob,num),dash(x.tot,num),dash(x.cpa,function(v){return money(v);}),
+    dash(x.opp,num),dash(x.cpo,function(v){return money(v);})];
+}
+function lCells(x){
+  return [dash(x.spend,function(v){return money(v);}),dash(x.impr,num),dash(x.leads,num),dash(x.cpl,function(v){return money(v);}),
+    dash(x.opp,num),dash(x.cpo,function(v){return money(v);})];
+}
+var G_HEAD=["Ad Spend","Impressions","Clicks","CTR","CPC","Calls","Online Booking","Total Conv.","CPA","Opportunity","CPO"];
+var L_HEAD=["Ad Spend","Impressions","Leads","CPL","Opportunity","CPO"];
+function perfTable(first,head,rows,totalLabel,totalCells){
+  var h="<div class='scroll'><table><thead><tr><th>"+first+"</th>"+head.map(function(t){return "<th>"+t+"</th>";}).join("")+"</tr></thead><tbody>";
+  rows.forEach(function(r){h+="<tr><td>"+esc(r[0])+"</td>"+r[1].map(function(c){return "<td>"+c+"</td>";}).join("")+"</tr>";});
+  h+="<tr class='grand'><td>"+totalLabel+"</td>"+totalCells.map(function(c){return "<td>"+c+"</td>";}).join("")+"</tr></tbody></table></div>";
+  return h;
+}
+
+/* ---- charts ---- */
+function drop(id){if(charts[id]){charts[id].destroy();delete charts[id];}}
+function combo(id,labels,spend,lineA,nameA,lineB,nameB){
+  drop(id);var el=$(id);if(!el||!window.Chart)return;
+  charts[id]=new Chart(el.getContext("2d"),{data:{labels:labels,datasets:[
+    {type:"bar",label:"Ad spend",data:spend,backgroundColor:"#5b9dff",yAxisID:"y",order:3},
+    {type:"line",label:nameA,data:lineA,borderColor:"#4ade80",backgroundColor:"#4ade80",yAxisID:"y1",tension:.25,order:1},
+    {type:"line",label:nameB,data:lineB,borderColor:"#fb923c",backgroundColor:"#fb923c",yAxisID:"y1",tension:.25,order:2}]},
+    options:{responsive:true,maintainAspectRatio:false,interaction:{mode:"index",intersect:false},
+      plugins:{legend:{labels:{color:"#8d93b5",boxWidth:12}}},
+      scales:{x:{ticks:{color:"#8d93b5"},grid:{color:"#1a1f3a"}},
+        y:{position:"left",ticks:{color:"#8d93b5",callback:function(v){return "$"+v;}},grid:{color:"#1a1f3a"}},
+        y1:{position:"right",ticks:{color:"#8d93b5"},grid:{drawOnChartArea:false},beginAtZero:true}}}});
+}
+function callsChart(weeks,cats,vals){
+  drop("ch_calls");var el=$("ch_calls");if(!el||!window.Chart)return;
+  charts.ch_calls=new Chart(el.getContext("2d"),{type:"bar",data:{labels:weeks.map(dshort),
+    datasets:cats.map(function(c){return {label:c,data:vals[c],backgroundColor:CAT_COL[c]||"#64748b"};})},
+    options:{responsive:true,maintainAspectRatio:false,interaction:{mode:"index",intersect:false},
+      plugins:{legend:{labels:{color:"#8d93b5",boxWidth:12}}},
+      scales:{x:{stacked:true,ticks:{color:"#8d93b5"},grid:{color:"#1a1f3a"}},y:{stacked:true,beginAtZero:true,ticks:{color:"#8d93b5",precision:0},grid:{color:"#1a1f3a"}}}}});
+}
+
+/* ---- the sections ---- */
+function selHtml(id,opts,cur,unit){
+  return "<label class='sub'>"+unit+" <select id='"+id+"'>"+opts.map(function(o){return "<option value='"+o+"'"+(o===cur?" selected":"")+">"+o+"</option>";}).join("")+"</select></label>";
+}
+function selOpts(id,key,opts,onchange){
+  var el=$(id);if(el)el.onchange=function(){S[key]=+el.value;onchange();};
+}
+function renderKpis(){
+  var w=weeksList(2),a=wrange(w[1]),b=wrange(w[0]),x=gRow(a),y=gRow(b),lx=lRow(a),ly=lRow(b);
+  function card(l,v,pv,fmt,lowerBetter){
+    var d="";
+    if(v!=null&&pv!=null&&pv>0){var ch=(v-pv)/pv,good=lowerBetter?ch<=0:ch>=0;d="<span class='"+(good?"up":"dn")+"'>"+(ch>=0?"+":"")+(ch*100).toFixed(0)+"%</span> vs the week before";}
+    else d="no earlier week to compare";
+    return "<div class='kpi'><div class='l'>"+l+"</div><div class='v'>"+dash(v,fmt)+"</div><div class='d'>"+d+"</div></div>";
+  }
+  var m=function(v){return money(v);};
+  var wk=wlabel(w[1]);
+  $("kpis").innerHTML=
+    "<div class='sub' style='grid-column:1/-1'>Week of "+wk+" (Monday to Sunday)</div>"+
+    card("Google Ads spend",x.spend,y.spend,m,false)+card("Total conversions",x.tot,y.tot,num,false)+card("CPA",x.cpa,y.cpa,m,true)+
+    card("Opportunities",x.opp,y.opp,num,false)+card("CPO",x.cpo,y.cpo,m,true)+
+    (lx.spend>0||(lx.leads||0)>0?card("LSA spend",lx.spend,ly.spend,m,false)+card("LSA leads",lx.leads,ly.leads,num,false):"");
+}
+function renderCalls(){
+  var el=$("calls");
+  if(!lOn()){el.innerHTML="<div class='empty'>"+esc((D.liine&&D.liine.problem)||"The Liine sheet is not connected.")+"</div>";drop("ch_calls");return;}
+  var ws=weeksList(S.calls),per=ws.map(function(w){return L("g",wrange(w));}),all=L("g",[ws[0],addDays(ws[ws.length-1],6)]);
+  var cats=D.categories.filter(function(c){return c!=="Other"||all.cat.Other>0;});
+  var h="<div class='scroll'><table><thead><tr><th>Type</th>"+ws.map(function(w){return "<th>"+wlabel(w)+"</th>";}).join("")+"<th>Total</th></tr></thead><tbody>";
+  var vals={};
+  cats.forEach(function(c){
+    vals[c]=per.map(function(p){return p.cat[c]||0;});
+    h+="<tr"+(c==="Opportunity"?" class='opp'":"")+"><td>"+c+"</td>"+per.map(function(p){
+      var n=p.cat[c]||0;return "<td>"+(c==="Opportunity"?n+" ("+(p.catOb[c]||0)+")":n)+"</td>";}).join("")+"<td>"+(all.cat[c]||0)+"</td></tr>";
+  });
+  h+="<tr class='grand'><td>All leads (calls, forms and online bookings)</td>"+per.map(function(p){return "<td>"+p.n+" ("+p.ob+")</td>";}).join("")+"<td>"+all.n+"</td></tr></tbody></table></div>";
+  var last=per[per.length-1];
+  var s="<div class='surg'><b>"+dshort(ws[ws.length-1])+"</b>, Surgical accounted for "+last.surg+" out of "+last.opp+" opportunities.</div>";
+  el.innerHTML=s+h+"<div class='note'>Online booking totals are in parentheses. Weeks run Monday to Sunday.</div>";
+  callsChart(ws,cats,vals);
+}
+function renderGoogle(){
+  var el=$("gwow"),el2=$("gmom");
+  if(!gOn()){var m="<div class='empty'>"+esc((D.google&&D.google.problem)||"Google Ads is not connected.")+"</div>";el.innerHTML=m;el2.innerHTML=m;drop("ch_gw");drop("ch_gm");return;}
+  var ws=weeksList(S.wow),rows=ws.slice().reverse().map(function(w){return [wlabel(w),gCells(gRow(wrange(w)))];});
+  el.innerHTML=perfTable("Week",G_HEAD,rows,"Totals For Google Ads",gCells(gRow([ws[0],addDays(ws[ws.length-1],6)])));
+  var series=ws.map(function(w){return gRow(wrange(w));});
+  combo("ch_gw",ws.map(dshort),series.map(function(x){return Math.round(x.spend||0);}),series.map(function(x){return x.tot;}),"Total conversions",series.map(function(x){return x.opp;}),"Opportunities");
+  var ms=monthsList(S.mom),mrows=ms.slice().reverse().map(function(m){return [mlabel(m),gCells(gRow(mrange(m)))];});
+  el2.innerHTML=perfTable("Month",G_HEAD,mrows,"Totals For Google Ads",gCells(gRow([mrange(ms[0])[0],mrange(ms[ms.length-1])[1]])));
+  var ser=ms.map(function(m){return gRow(mrange(m));});
+  combo("ch_gm",ms.map(mlabel),ser.map(function(x){return Math.round(x.spend||0);}),ser.map(function(x){return x.tot;}),"Total conversions",ser.map(function(x){return x.opp;}),"Opportunities");
+}
+function hasLsa(){
+  var a=[D.start,D.end],g=G("l",a),l=L("l",a);
+  return (g&&(g.cost>0||g.impr>0))||(l&&l.n>0);
+}
+function renderLsa(){
+  var box=$("lsaBox");
+  if(!hasLsa()){box.style.display="none";return;}
+  box.style.display="";
+  var el=$("lwow"),el2=$("lmom");
+  if(!gOn()&&!lOn()){var m="<div class='empty'>Google Ads and the Liine sheet are not connected.</div>";el.innerHTML=m;el2.innerHTML=m;return;}
+  var ws=weeksList(S.lwow),rows=ws.slice().reverse().map(function(w){return [wlabel(w),lCells(lRow(wrange(w)))];});
+  el.innerHTML=perfTable("Week",L_HEAD,rows,"Totals For LSA Ads",lCells(lRow([ws[0],addDays(ws[ws.length-1],6)])));
+  var s=ws.map(function(w){return lRow(wrange(w));});
+  combo("ch_lw",ws.map(dshort),s.map(function(x){return Math.round(x.spend||0);}),s.map(function(x){return x.leads;}),"Leads",s.map(function(x){return x.opp;}),"Opportunities");
+  var ms=monthsList(S.lmom),mrows=ms.slice().reverse().map(function(m){return [mlabel(m),lCells(lRow(mrange(m)))];});
+  el2.innerHTML=perfTable("Month",L_HEAD,mrows,"Totals For LSA Ads",lCells(lRow([mrange(ms[0])[0],mrange(ms[ms.length-1])[1]])));
+  var t=ms.map(function(m){return lRow(mrange(m));});
+  combo("ch_lm",ms.map(mlabel),t.map(function(x){return Math.round(x.spend||0);}),t.map(function(x){return x.leads;}),"Leads",t.map(function(x){return x.opp;}),"Opportunities");
+}
+function notices(){
+  var o=[];
+  if(D.google&&!D.google.connected)o.push("<div class='notice'><b>Google Ads:</b> "+esc(D.google.problem||"not connected")+"</div>");
+  if(D.google&&D.google.connected){
+    var n=D.google.notes||{};Object.keys(n).forEach(function(k){
+      var a=D.accounts.filter(function(x){return x.key===k;})[0];
+      if(S.acct==="all"||S.acct===k)o.push("<div class='notice'><b>Google Ads, "+esc(a?a.name:k)+":</b> "+esc(n[k])+"</div>");});
+  }
+  if(D.liine&&!D.liine.connected)o.push("<div class='notice'><b>Liine leads:</b> "+esc(D.liine.problem||"not connected")+"</div>");
+  $("notices").innerHTML=o.join("");
+}
+function details(){
+  var h="<details><summary>How these numbers are counted</summary><ul>"+
+    "<li>Spend, impressions and clicks come from Google Ads. Local Services campaigns are counted on their own (LSA tables) and never added to the Google Ads tables.</li>"+
+    "<li>Calls, online bookings and opportunities come from the Liine leads sheet, by the date of the lead. Total Conv. is every call, form and online booking; Online Booking includes form leads; CPA is spend divided by Total Conv.; CPO is spend divided by opportunities.</li>"+
+    "<li>Weeks run Monday to Sunday and show complete weeks unless 'Include this week so far' is ticked. The current month is month to date.</li>"+
+    "<li>Only counts are shown. No patient name, phone number or email is read into this page.</li>";
+  var li=D.liine;
+  if(li&&li.connected){
+    h+="<li>Liine sheet read "+esc(li.read_at||"")+", "+num(li.read_rows)+" rows from "+esc((li.tabs||[]).join(", "))+(li.first?", leads from "+li.first+" to "+li.last:"")+". It refreshes with the platform's daily update.</li>";
+    var sk=li.skipped||{};
+    if(sk.no_date)h+="<li>"+num(sk.no_date)+" rows had no readable date and are not counted.</li>";
+    if((sk.other_channel||[]).length)h+="<li>Leads from other channels are not counted here: "+sk.other_channel.map(function(p){return esc(p[0])+" ("+num(p[1])+")";}).join(", ")+".</li>";
+    if((sk.other_source||[]).length)h+="<li>Leads from sources that are not one of the practices: "+sk.other_source.map(function(p){return esc(p[0])+" ("+num(p[1])+")";}).join(", ")+".</li>";
+  }
+  return h+"</ul></details>";
+}
+function skeleton(){
+  var w=function(id){return "<div class='card c12'><div id='"+id+"'></div></div>";};
+  $("app").innerHTML=
+    "<div class='kpis' id='kpis'></div>"+
+    "<div class='sec'><h3>Google Ads WoW Calls Data Performance</h3><div class='ctl' id='ctl_calls'></div></div>"+
+    "<div class='grid'><div class='card c12' id='calls'></div><div class='card c12'><h2>Weekly leads by type</h2><div class='hint'>Calls, forms and online bookings from Google Ads.</div><div class='chart'><canvas id='ch_calls'></canvas></div></div></div>"+
+    "<div class='sec'><h3>Google Performance Update</h3><div class='ctl' id='ctl_g'></div></div>"+
+    "<div class='grid'><div class='card c12'><h2>Week over week</h2><div id='gwow'></div></div><div class='card c12'><h2>Month over month</h2><div id='gmom'></div></div>"+
+    "<div class='card c6'><h2>Weekly spend and results</h2><div class='chart'><canvas id='ch_gw'></canvas></div></div><div class='card c6'><h2>Monthly spend and results</h2><div class='chart'><canvas id='ch_gm'></canvas></div></div></div>"+
+    "<div id='lsaBox'><div class='sec'><h3>LSA Performance Update</h3><div class='ctl' id='ctl_l'></div></div>"+
+    "<div class='grid'><div class='card c12'><h2>Week over week</h2><div id='lwow'></div></div><div class='card c12'><h2>Month over month</h2><div id='lmom'></div></div>"+
+    "<div class='card c6'><h2>Weekly spend and leads</h2><div class='chart'><canvas id='ch_lw'></canvas></div></div><div class='card c6'><h2>Monthly spend and leads</h2><div class='chart'><canvas id='ch_lm'></canvas></div></div></div></div>"+
+    "<div id='how'></div>";
+  $("ctl_calls").innerHTML=selHtml("s_calls",["4","6","8","12"],String(S.calls),"Weeks");
+  $("ctl_g").innerHTML=selHtml("s_wow",["4","6","8","12"],String(S.wow),"Weeks")+selHtml("s_mom",["3","6"],String(S.mom),"Months");
+  $("ctl_l").innerHTML=selHtml("s_lwow",["4","6","8","12"],String(S.lwow),"Weeks")+selHtml("s_lmom",["3","6"],String(S.lmom),"Months");
+  /* each choice redraws only its own section */
+  selOpts("s_calls","calls",null,renderCalls);
+  selOpts("s_wow","wow",null,renderGoogle);selOpts("s_mom","mom",null,renderGoogle);
+  selOpts("s_lwow","lwow",null,renderLsa);selOpts("s_lmom","lmom",null,renderLsa);
+  $("how").innerHTML=details();
+}
+function drawAll(){
+  notices();renderKpis();renderCalls();renderGoogle();renderLsa();
+}
+function accts(){
+  var h=D.accounts.map(function(a){return "<button data-a='"+a.key+"'"+(S.acct===a.key?" class='on'":"")+">"+esc(a.name)+"</button>";}).join("")+
+    "<button data-a='all'"+(S.acct==="all"?" class='on'":"")+">All practices</button>";
+  $("accts").innerHTML=h;
+  Array.prototype.forEach.call($("accts").querySelectorAll("button"),function(b){
+    b.onclick=function(){S.acct=b.getAttribute("data-a");accts();drawAll();};
+  });
+}
+function load(fresh){
+  $("app").innerHTML="<div class='load'>Loading the numbers...</div>";
+  fetch(API+(fresh?"?fresh=1":""),{credentials:"same-origin"}).then(function(r){
+    if(!r.ok)throw new Error("The numbers could not be loaded ("+r.status+").");
+    return r.json();
+  }).then(function(d){
+    D=d;skeleton();accts();drawAll();
+  }).catch(function(e){
+    $("app").innerHTML="<div class='notice'>"+esc(e.message||"The numbers could not be loaded.")+"</div>";
+  });
+}
+$("refresh").onclick=function(){load(true);};
+$("partial").onchange=function(){S.partial=this.checked;if(D)drawAll();};
+load(false);
+})();
+</script>
+</body>
+</html>
