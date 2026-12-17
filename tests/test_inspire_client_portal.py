@@ -26,7 +26,7 @@ from tracker import inspire_dashboard as dash, inspire_liine as liine  # noqa: E
 
 REAL_REPORT = liine.report                      # the fixture below swaps the module attribute
 
-HOME = "/inspire"
+HOME = "/inspireaesthetics"
 AG = HOME + "/agents/performance"
 DASH = AG + "/dashboard"
 DATA = DASH + "/data"
@@ -68,9 +68,9 @@ def test_who_is_kept_out():
 
 
 def test_the_single_address_list_is_exact_and_touches_no_other_client():
-    assert appmod.CLIENTS["inspire"]["emails"] == ["scott@sales-linker.com"]
-    assert appmod.CLIENTS["inspire"]["domains"] == ["inspireaesthetics.com"]
-    assert not appmod.CLIENTS["inspire"].get("open_to_all")
+    assert appmod.CLIENTS["inspireaesthetics"]["emails"] == ["scott@sales-linker.com"]
+    assert appmod.CLIENTS["inspireaesthetics"]["domains"] == ["inspireaesthetics.com"]
+    assert not appmod.CLIENTS["inspireaesthetics"].get("open_to_all")
     assert "inspire" not in appmod.CLIENTS["mchale"]["domains"][0]
     assert not _client("a@inspireaesthetics.com").get("/mchale").status_code == 200
 
@@ -295,13 +295,13 @@ def test_the_eight_google_accounts_are_named_by_google_ads_and_nothing_else_is_r
              ("7395576762", "Inspire Aesthetics"), ("2048733325", "Southern Coastal"), ("1105892184", "Millard Plastic Surgery"),
              ("1300586568", "Daniel I. Shapiro, M.D., P.C."), ("1472407899", "EPSTEIN"), ("9999999999", "Marietta Imposter")]
     monkeypatch.setattr(paid_gads, "list_accounts", lambda store, **k: [{"id": i, "name": n} for i, n in names])
-    got = dash.resolve_accounts(appmod.CLIENTS["inspire"]["performance_dashboard"], store=object())
+    got = dash.resolve_accounts(appmod.CLIENTS["inspireaesthetics"]["performance_dashboard"], store=object())
     assert sorted(got) == sorted(a["key"] for a in liine.ACCOUNTS)
     assert "9999999999" not in got.values()                                   # an account outside the eight is never read
 
 
 def test_the_inspire_google_ids_match_the_ad_dashboard_list():
-    assert len(appmod.CLIENTS["inspire"]["performance_dashboard"]["google_ids"]) == 8
+    assert len(appmod.CLIENTS["inspireaesthetics"]["performance_dashboard"]["google_ids"]) == 8
 
 
 # ── ad previews ─────────────────────────────────────────────────────────────

@@ -3684,8 +3684,8 @@ CLIENTS = {
         "performance_dashboard": {"google": "2133861213", "meta_env": "MCHALE_META_ACCOUNT_ID", "meta_name": "mchale"},
         "hide_history": True,
     },
-    "inspire": {
-        "slug":     "inspire",
+    "inspireaesthetics": {
+        "slug":     "inspireaesthetics",
         "name":     "Inspire Aesthetics",
         "short":    "Inspire",
         "website":  "https://inspireaesthetics.com/",
@@ -3698,7 +3698,7 @@ CLIENTS = {
         "tagline":  "Your ads and leads, in one place.",
         "blurb":    "",
         "agents":   ["performance", "ad-previews"],
-        # Ad Previews: the Railway ad preview dashboard (the eight Google Ads accounts), passed through /inspire/agents/ad-previews/dashboard/.
+        # Ad Previews: the Railway ad preview dashboard (the eight Google Ads accounts), passed through /inspireaesthetics/agents/ad-previews/dashboard/.
         # The Railway dashboard is open today; when it gets a password (DASH_PASSWORD_INSPIRE there), the same password in
         # INSPIRE_ADS_DASH_PASSWORD lets the portal through while the Railway address itself stays closed.
         "ad_preview_url": "https://adsdashboard.up.railway.app/inspire/",
