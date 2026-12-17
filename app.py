@@ -3598,7 +3598,11 @@ CLIENTS = {
         "accent2":  "#14b8a6",
         "tagline":  "Your agent, ready to go.",
         "blurb":    "",
-        "agents":   ["slot-checker"],
+        "agents":   ["slot-checker", "ad-previews"],
+        # Ad Previews: the Railway ad preview dashboard "gd" (served at /42north/), passed through /42northdental/agents/ad-previews/dashboard/.
+        # When the Railway dashboard has a password (DASH_PASSWORD_GD there), the same password in this env var lets the portal through.
+        "ad_preview_url": "https://adsdashboard.up.railway.app/42north/",
+        "ad_preview_password_env": "FORTYTWONORTH_ADS_DASH_PASSWORD",
         # No per-client sheet to point at (unlike linkedin_sheet above): 42 North
         # Dental is the one practice group Slot Checker covers, so this flag just
         # tells _client_live_dashboard/_client_agent_dashboard to render the same
@@ -3719,6 +3723,63 @@ CLIENTS = {
             ],
             "tags": ["Google Ads", "Local Services", "Liine"],
         }},
+        "hide_history": True,
+    },
+    "tealium": {
+        "slug":     "tealium",
+        "name":     "Tealium",
+        "short":    "Tealium",
+        "website":  "https://tealium.com/",
+        # Email domains allowed in addition to @position2.com (always allowed). None yet: Position2 staff only until the client's
+        # domain or addresses are added here ("domains": [...], "emails": [...]). Not open_to_all.
+        "domains":  [],
+        "accent":   "#4ade80",
+        "accent2":  "#5b9dff",
+        "tagline":  "Your ads, in one place.",
+        "blurb":    "",
+        "agents":   ["ad-previews"],
+        # Ad Previews: the Railway ad preview dashboard (clients.json "tealium"), passed through /tealium/agents/ad-previews/dashboard/.
+        # When the Railway dashboard has a password (its DASH_PASSWORD there), the same password in this env var lets the portal through.
+        "ad_preview_url": "https://adsdashboard.up.railway.app/tealium/",
+        "ad_preview_password_env": "TEALIUM_ADS_DASH_PASSWORD",
+        "hide_history": True,
+    },
+    "oia": {
+        "slug":     "oia",
+        "name":     "Outpatient Imaging Affiliates",
+        "short":    "OIA",
+        "website":  "https://oiarad.com/",
+        # Email domains allowed in addition to @position2.com (always allowed). None yet: Position2 staff only until the client's
+        # domain or addresses are added here ("domains": [...], "emails": [...]). Not open_to_all.
+        "domains":  [],
+        "accent":   "#4ade80",
+        "accent2":  "#5b9dff",
+        "tagline":  "Your ads, in one place.",
+        "blurb":    "",
+        "agents":   ["ad-previews"],
+        # Ad Previews: the Railway ad preview dashboard (clients.json "oia"), passed through /oia/agents/ad-previews/dashboard/.
+        # When the Railway dashboard has a password (its DASH_PASSWORD there), the same password in this env var lets the portal through.
+        "ad_preview_url": "https://adsdashboard.up.railway.app/oia/",
+        "ad_preview_password_env": "OIA_ADS_DASH_PASSWORD",
+        "hide_history": True,
+    },
+    "burnoutbrands": {
+        "slug":     "burnoutbrands",
+        "name":     "Burnout Brands",
+        "short":    "Burnout Brands",
+        "website":  "",
+        # Email domains allowed in addition to @position2.com (always allowed). None yet: Position2 staff only until the client's
+        # domain or addresses are added here ("domains": [...], "emails": [...]). Not open_to_all.
+        "domains":  [],
+        "accent":   "#4ade80",
+        "accent2":  "#5b9dff",
+        "tagline":  "Your ads, in one place.",
+        "blurb":    "",
+        "agents":   ["ad-previews"],
+        # Ad Previews: the Railway ad preview dashboard (clients.json "burnout"), passed through /burnoutbrands/agents/ad-previews/dashboard/.
+        # When the Railway dashboard has a password (its DASH_PASSWORD there), the same password in this env var lets the portal through.
+        "ad_preview_url": "https://adsdashboard.up.railway.app/burnout/",
+        "ad_preview_password_env": "BURNOUT_ADS_DASH_PASSWORD",
         "hide_history": True,
     },
 }

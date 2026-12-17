@@ -139,13 +139,14 @@ def test_the_agent_shows_as_live_not_in_setup():
     assert "Live" in body
 
 
-def test_the_detail_page_renders_with_no_related_agents_strip():
+def test_the_detail_page_renders_and_lists_only_the_other_ad_previews_agent():
     resp = _client("front.desk@42northdental.com").get(DETAIL)
     assert resp.status_code == 200
     body = resp.data.decode()
     assert NAME in body
     assert "Use agent" in body
-    assert "More agents in your workspace" not in body
+    # Ad Previews is this portal's second agent, so it is the only one in the strip.
+    assert "More agents in your workspace" in body and "/42northdental/agents/ad-previews" in body
 
 
 def test_unknown_agent_slug_redirects_home():
