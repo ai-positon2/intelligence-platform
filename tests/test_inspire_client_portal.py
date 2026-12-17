@@ -229,10 +229,8 @@ class _Sheets:
     def spreadsheets(self):
         return self
 
-    def get(self, spreadsheetId=None, **kw):
+    def get(self, **kw):
         def go():
-            if spreadsheetId == liine.DATA_DUMP_ID:
-                raise _Denied()                              # the Data Dump is not shared with the service account
             if self.fail:
                 raise self.fail
             return {"sheets": [{"properties": {"title": t}} for t in self.titles]}
@@ -290,69 +288,13 @@ def test_a_set_sheet_id_is_used_without_looking_in_drive(monkeypatch):
     assert liine.read(service=lambda: (sh, drive))["rows"] and drive.asked == []
 
 
-def test_nothing_shared_says_once_what_to_share_and_with_whom(monkeypatch):
+def test_no_feed_sheet_says_what_to_create_and_where(monkeypatch):
     monkeypatch.delenv("INSPIRE_LEADS_SHEET_ID", raising=False)
     monkeypatch.setenv("GOOGLE_SA_JSON", json.dumps({"client_email": "bot@example.iam.gserviceaccount.com"}))
     with pytest.raises(liine.LiineSheetError) as e:
         liine.read(service=lambda: (_Sheets([]), _Drive([])))
-    assert "Data Dump" in str(e.value) and "bot@example.iam.gserviceaccount.com" in str(e.value) and "viewer" in str(e.value)
-
-
-class _Dump:
-    """The Data Dump as the Sheets API shows it: a header row per tab, then columns on request. Records what was asked for."""
-    def __init__(self, tabs):
-        self.tabs, self.asked = tabs, []
-
-    def spreadsheets(self):
-        return self
-
-    def get(self, spreadsheetId=None, **kw):
-        return _Req(lambda: {"sheets": [{"properties": {"title": t}} for t in self.tabs]})
-
-    def values(self):
-        return self
-
-    def batchGet(self, spreadsheetId, ranges, majorDimension="ROWS", **kw):
-        self.asked += list(ranges)
-
-        def one(r):
-            tab, a = re.match(r"'(.*)'!(.*)", r).groups()
-            rows = self.tabs[tab]
-            if a == "1:1":
-                return {"values": [rows[0]]}
-            col = ord(a.split(":")[0][-1]) - 65 + (26 if len(a.split(":")[0]) == 2 else 0)
-            return {"values": [[(row[col] if col < len(row) else "") for row in rows]]}
-        return _Req(lambda: {"valueRanges": [one(r) for r in ranges]})
-
-
-PII = ["Name", "Email", "Phone_Number", "Call_Transcript"]
-
-
-def _wide(head, *rows):
-    """A Data Dump tab: the dashboard's columns plus the personal ones, all filled in."""
-    return [list(head) + PII] + [list(r) + ["Jane Doe", "jane@example.com", "555-0100", "hello"] for r in rows]
-
-
-def test_the_data_dump_is_read_directly_and_only_the_needed_columns_are_asked_for(monkeypatch):
-    monkeypatch.delenv("INSPIRE_LEADS_SHEET_ID", raising=False)
-    dump = _Dump({"Liine Google Calls": _wide(HEAD2, feed("2026-12-08", "Epstein", "Google Ads", "Google Ads", "call", "Opportunity")),
-                  "Liine Google Forms": _wide(HEAD2, feed("2026-12-09", "Epstein", "Google Ads", "Google Ads", "form", "General")),
-                  "Sheet3": [["x"]]})
-    drive = _Drive([])
-    out = liine.read(service=lambda: (dump, drive))
-    assert out["source"] == "data dump" and out["tabs"] == ["Liine Google Calls", "Liine Google Forms"] and sum(r[-1] for r in out["rows"]) == 2
-    assert drive.asked == []                                 # no hunting for a feed sheet
-    cols = {r.split("!")[1] for r in dump.asked if r.split("!")[1] != "1:1"}
-    first_pii = len(HEAD2)
-    pii_letters = {chr(65 + first_pii + i) + ":" + chr(65 + first_pii + i) for i in range(len(PII))}
-    assert len(cols) == len(HEAD2) and not (cols & pii_letters)    # the name, email, phone and transcript columns are never fetched
-
-
-def test_a_shared_data_dump_wins_over_a_feed_and_an_unshared_one_falls_back_to_the_feed(monkeypatch):
-    monkeypatch.delenv("INSPIRE_LEADS_SHEET_ID", raising=False)
-    sh = _Sheets(["Sheet1"], {"Sheet1": [HEAD, row("2026-12-08", "Epstein", "Google Ads", "call", "Opportunity")]})
-    out = liine.read(service=lambda: (sh, _Drive(FEED)))     # _Sheets refuses the Data Dump: the feed is used
-    assert out["tabs"] == ["Sheet1"] and "source" not in out
+    assert "Inspire Leads Feed" in str(e.value) and "bot@example.iam.gserviceaccount.com" in str(e.value)
+    assert "drive.google.com/drive/folders/1XGlTlyxeunMH1ARJOnzQ7e6wU32y2yQv" in str(e.value) and "cannot be shared" in str(e.value)
 
 
 def test_a_feed_that_cannot_read_the_data_dump_says_to_allow_access(monkeypatch):
