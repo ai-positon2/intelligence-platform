@@ -148,24 +148,34 @@ def row(day, source, channel, inter, cat, typ="", reason="", division="Surgical 
     return ["c", "New Lead", inter, day, channel, division, typ, cat, reason, count, source, "Pat Example", "555-0100", "pat@example.com"]
 
 
-def test_a_row_becomes_a_count_by_practice_channel_interaction_and_category():
-    tabs = [("Liine Google Calls", [HEAD,
-                                    row("2026-12-08", "Marietta Plastic Surgery", "Google Ads", "call", "Opportunity"),
-                                    row("2026-12-08", "Marietta Plastic Surgery", "Google Ads", "online_booking", "Opportunity", division="Non-Surgical Aesthetics"),
-                                    row("2026-12-09", "Marietta", "Google Local Services Ads", "call", "General"),
-                                    row("2026-12-09", "Hampton Roads", "Google Ads", "call", "Unknown"),
-                                    row("2026-12-09", "Hampton Roads", "Google Business Profile", "call", "Opportunity")]),
-            ("Liine Google Forms", [HEAD, row("2026-12-10", "Inspire Aesthetics", "Google Ads", "form", "General", reason="Wrong number")])]
-    out = liine.aggregate(tabs)
-    by = {(r[0], r[1], r[2], liine.CATEGORIES[r[3]], liine.INTERACTIONS[r[4]], r[5]): r[6] for r in out["rows"]}
-    assert by[("marietta", "g", "2026-12-08", "Opportunity", "call", 1)] == 1
-    assert by[("marietta", "g", "2026-12-08", "Opportunity", "online_booking", 0)] == 1       # Non-Surgical is not surgical
-    assert by[("marietta", "l", "2026-12-09", "General", "call", 1)] == 1                      # Local Services kept apart from Google Ads
-    assert by[("hamptonroads", "g", "2026-12-09", "Unknown", "call", 1)] == 1
-    assert by[("inspire", "g", "2026-12-10", "Wrong", "form", 1)] == 1                         # a wrong number is Wrong, from the form tab
-    assert sum(r[6] for r in out["rows"]) == 5                                                  # the Business Profile lead is not Google Ads
-    assert out["skipped"]["other_channel"] == [("Google Business Profile", 1)]
-    assert out["first"] == "2026-12-08" and out["last"] == "2026-12-10"
+HEAD2 = ["Call_Type", "Interaction_Type", "Date", "Initial_Marketing_Channel", "Last_Touch_Marketing_Channel", "initial_division", "last_touch_division",
+         "Reason_Not_Booked", "Date_1", "Type", "Category", "Count", "Sources"]
+
+
+def feed(day, source, initial, last, inter, cat, typ="Booked", reason="", div_i="Surgical Aesthetics", div_l="Non-Surgical Aesthetics", count=1):
+    return ["New Lead", inter, day, initial, last, div_i, div_l, reason, day, typ, cat, count, source]
+
+
+def test_the_feed_sheets_own_columns_are_read_by_initial_and_by_last_touch_channel():
+    rows = [HEAD2,
+            feed("6/11/2026", "Hampton Roads", "Google Ads", "Google Business Profile", "call", "Opportunity"),
+            feed("6/11/2026", "Hampton Roads", "Google Business Profile", "Google Ads", "online_booking", "General", typ="General"),
+            feed("6/12/2026", "Hampton Roads", "Direct", "Google Local Services Ads", "call", "Call Back", typ="Call Back"),
+            feed("6/12/2026", "Hampton Roads", "Organic Social Media", "Direct", "call", "Opportunity")]
+    out = liine.aggregate([("Sheet1", rows)])
+    assert sorted(r[:3] for r in out["rows"]) == [["hamptonroads", "", "g"], ["hamptonroads", "", "l"], ["hamptonroads", "g", ""]]
+    assert sum(r[-1] for r in out["rows"]) == 3 and out["skipped"]["other_channel"] == [("Organic Social Media", 1)]
+    first = [r for r in out["rows"] if r[1] == "g"][0]
+    assert first[3] == "2026-06-11" and first[6] == 1 and first[7] == 0       # surgical by initial division, not by last touch's
+
+
+def test_the_category_column_gives_the_deck_rows_and_the_free_text_reason_is_never_read():
+    f = liine.category_of
+    for cat in ("Opportunity", "Call Back", "Reschedule", "General", "Unknown", "Job Inquiry", "Spam", "Wrong"):
+        assert f(cat, "x", "", "") == cat
+    assert f("General", "General", "Asked to reschedule, wrong number, call back", "") == "General"
+    assert f("Opportunity", "Booked Later", "Caller Procrastination", "") == "Opportunity"
+    assert f("", "Booked Later", "", "") == "Opportunity" and f("", "Not Booked", "", "") == "Other"
 
 
 def test_no_name_phone_or_email_leaves_the_module():
@@ -173,19 +183,6 @@ def test_no_name_phone_or_email_leaves_the_module():
     blob = json.dumps(liine.aggregate(tabs))
     for secret in ("Pat Example", "555-0100", "pat@example.com"):
         assert secret not in blob
-
-
-def test_the_deck_rows_are_found_from_the_words_in_the_sheet():
-    f = liine.category_of
-    assert f("Opportunity", "Booked", "", "New Lead") == "Opportunity"
-    assert f("General", "Not Booked", "Spam call", "") == "Spam"
-    assert f("General", "Not Booked", "Wrong number", "") == "Wrong"
-    assert f("General", "Not Booked", "Job inquiry", "") == "Job Inquiry"
-    assert f("General", "Not Booked", "Asked for a call back", "") == "Call Back"
-    assert f("General", "Not Booked", "Needs to reschedule", "") == "Reschedule"
-    assert f("Unknown", "Unknown", "", "") == "Unknown"
-    assert f("General", "General", "", "Existing Patient / Previously Booked") == "General"
-    assert f("", "", "", "") == "Other"                                                          # nothing is dropped: it shows as Other
 
 
 def test_practices_and_channels_are_matched_by_name():
@@ -208,7 +205,7 @@ def test_dates_counts_and_weeks_read_from_sheet_cells():
                                     row("2026-12-08", "Garramone", "Google Ads", "call", "General", count=0),
                                     row("2026-12-08", "Nobody Known", "Google Ads", "call", "General")])]
     out = liine.aggregate(tabs)
-    assert out["rows"] == [["garramone", "g", "2026-12-08", liine.CATEGORIES.index("General"), 0, 1, 3]]
+    assert out["rows"] == [["garramone", "g", "g", "2026-12-08", liine.CATEGORIES.index("General"), 0, 1, 1, 3]]
     assert out["skipped"]["no_date"] == 1 and out["skipped"]["other_source"] == [("Nobody Known", 1)]
 
 
