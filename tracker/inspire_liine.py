@@ -40,10 +40,16 @@ TTL_S = 1800
 
 # The rows of the deck's "Google Ads WoW Calls Data Performance" table, in its order. "Other" is only shown when something lands there.
 CATEGORIES = ["Opportunity", "Job Inquiry", "Call Back", "Reschedule", "General", "Spam", "Wrong", "Unknown", "Other"]
-INTERACTIONS = ["call", "online_booking", "form"]
+# 0 call, 1 online booking (Liine calls tab), 2 form from the Liine forms tab (no outcome there: its category is always Unknown),
+# 3 form from the CRM tab (its Type column holds the outcome: Opportunity, General or Unknown)
+INTERACTIONS = ["call", "online_booking", "form", "crm_form"]
 
 # The practices, by what their name in the sheet (Sources) or in Google Ads says. Order matters: the specific names come first and
 # "Inspire Aesthetics" (the group's own account) last, so "Inspire ... Marietta" would still be Marietta.
+# The CRM Form Data tab of the feed (cell A1 of a tab named "CRM Form Data"): Source H, Opportunity M, Lead Status N, Lead Type O, Type R,
+# Date S, Count V, Sources W. Left out: contact, business and company names, phones, emails, tags.
+CRM_FORMULA = "=" + ",".join('IMPORTRANGE("%s","\'CRM Form Data\'!%s")' % (DATA_DUMP_ID, r) for r in ("H:H", "M:O", "R:S", "V:W")).join(("{", "}"))
+
 ACCOUNTS = [
     {"key": "inspire", "name": "Inspire Aesthetics", "match": ["inspire"]},
     {"key": "marietta", "name": "Marietta", "match": ["marietta"]},
@@ -162,6 +168,48 @@ def _find(head, *names):
     return None
 
 
+def _crm_rows(values, head, agg, skipped, cats):
+    """The CRM Form Data tab: one row per form lead, its Type (Opportunity, General or Unknown) is the outcome, Lead Type says Surgical or
+    Non-Surgical and Source says where it came from ("Google Ads: Liposuction"). Returns (rows read, first day, last day)."""
+    c_src, c_from = _find(head, "sources"), _find(head, "source")
+    c_date, c_typ, c_lt, c_cnt = _find(head, "date"), _find(head, "type"), _find(head, "leadtype"), _find(head, "count")
+    if c_src is None or c_date is None or c_typ is None:
+        raise LiineSheetError("The CRM Form Data tab does not have the columns the dashboard reads (Sources, Date and Type).")
+    seen, first, last = 0, None, None
+
+    def cell(row, i):
+        return row[i] if i is not None and i < len(row) else ""
+
+    for row in values[1:]:
+        if not row or not any(str(c).strip() for c in row):
+            continue
+        seen += 1
+        day = parse_day(cell(row, c_date))
+        if not day:
+            skipped["no_date"] += 1
+            continue
+        acct = account_of(cell(row, c_src))
+        if not acct:
+            k = str(cell(row, c_src)).strip()[:40] or "(blank)"
+            skipped["other_source"][k] = skipped["other_source"].get(k, 0) + 1
+            continue
+        kind = channel_kind(cell(row, c_from))
+        if kind is None:
+            k = (str(cell(row, c_from)).strip() or "(blank)")[:40]
+            skipped["other_channel"][k] = skipped["other_channel"].get(k, 0) + 1
+            continue
+        n = _num(cell(row, c_cnt), 1) if c_cnt is not None else 1
+        if n <= 0:
+            continue
+        lt = str(cell(row, c_lt)).lower()
+        surg = 1 if ("surgical" in lt and "non" not in lt) else 0
+        key = (acct, kind, kind, day, cats[category_of(cell(row, c_typ), "", "", "")], 3, surg, surg)
+        agg[key] = agg.get(key, 0) + n
+        first = day if first is None or day < first else first
+        last = day if last is None or day > last else last
+    return seen, first, last
+
+
 def aggregate(tabs):
     """tabs: [(tab title, values (a list of rows)), ...]. Returns {"rows", "accounts_seen", "skipped", "days", "first", "last", "other"}.
 
@@ -178,6 +226,12 @@ def aggregate(tabs):
         head = {}
         for i, h in enumerate(values[0]):
             head.setdefault(norm(h), i)
+        if "leadtype" in head and "leadstatus" in head:                       # the CRM tab has its own shape
+            n, f, l = _crm_rows(values, head, agg, skipped, cats)
+            seen_rows += n
+            first = f if f and (first is None or f < first) else first
+            last = l if l and (last is None or l > last) else last
+            continue
         c_date = [head[k] for k in ("date1", "date", "calldate", "createddate") if k in head]
         c_src = _find(head, "sources", "source")
         c_init = _find(head, "initialmarketingchannel", "initialtouchmarketingchannel")
@@ -292,7 +346,10 @@ def read(service=None):
             raise LiineSheetError("The platform cannot open the '%s' sheet. It must be in a folder shared with %s." % (FEED_TITLE, _sa_email() or "its service account"))
         raise LiineSheetError("The '%s' sheet could not be read right now (%s)." % (FEED_TITLE, _why(e)))
     titles = [s["properties"]["title"] for s in meta.get("sheets", [])]
-    wanted = [t for t in titles if re.match(r"^liine\b", t.strip(), re.I)] or titles[:1]
+    crm = [t for t in titles if re.match(r"^crm\b", t.strip(), re.I)]
+    rest = [t for t in titles if t not in crm]
+    wanted = [t for t in rest if re.match(r"^liine\b", t.strip(), re.I)] or rest[:1]
+    wanted += crm[:1]
     if not wanted:
         raise LiineSheetError("The '%s' sheet has no tabs." % FEED_TITLE)
     try:
@@ -301,10 +358,14 @@ def read(service=None):
     except Exception as e:  # noqa: BLE001
         raise LiineSheetError("The '%s' sheet could not be read (%s)." % (FEED_TITLE, _why(e)))
     tabs = [(t, vr.get("values", [])) for t, vr in zip(wanted, got.get("valueRanges", []))]
-    if not any(len(v) > 1 for _t, v in tabs):
+    if not any(len(v) > 1 for t, v in tabs if t not in crm[:1]):
         raise LiineSheetError("The '%s' sheet is empty. If cell A1 shows #REF!, click it and choose 'Allow access' so it can read the Data Dump." % FEED_TITLE)
+    for t, v in tabs:
+        if t in crm[:1] and (len(v) < 2 or "leadtype" not in {norm(h) for h in v[0]}):
+            raise LiineSheetError("The CRM Form Data tab of '%s' is empty. If its cell A1 shows #REF!, click it and choose 'Allow access'." % FEED_TITLE)
     out = aggregate(tabs)
     out["tabs"] = wanted
+    out["crm"] = bool(crm)
     return out
 
 

@@ -265,7 +265,7 @@ FEED = [{"id": "feed1", "name": "Inspire Leads Feed"}]
 
 def test_read_takes_the_feed_sheets_liine_rows_and_finds_it_by_name(monkeypatch):
     monkeypatch.delenv("INSPIRE_LEADS_SHEET_ID", raising=False)
-    sh = _Sheets(["Liine Google Calls", "Liine Google Forms", "CRM Form Data", "Sheet3"],
+    sh = _Sheets(["Liine Google Calls", "Liine Google Forms", "Sheet3"],
                  {"Liine Google Calls": [HEAD, row("2026-12-08", "Epstein", "Google Ads", "call", "Opportunity")],
                   "Liine Google Forms": [HEAD, row("2026-12-09", "Epstein", "Google Ads", "form", "General")]})
     drive = _Drive(FEED)
@@ -380,3 +380,52 @@ def test_ad_previews_pass_through_the_inspire_dashboard_behind_the_gate(monkeypa
     assert _client("x@gmail.com").get(AP_DASH).status_code == 403
     assert _client().get(AP_DASH, follow_redirects=False).status_code in (302, 401, 403)
     assert _client("a@position2.com").get(AP_DASH + "api/comments/new").status_code == 404
+
+
+# ── the CRM Form Data tab ───────────────────────────────────────────────────
+CRM_HEAD = ["Source", "Opportunity", "Lead Status", "Lead Type", "Type", "Date", "Count", "Sources"]
+
+
+def crm(source, lead_type, typ, day="2026-12-08", practice="Inspire Aesthetics", count=1):
+    return [source, "open Surgery: Lead 2 Patient Pipeline Lead", "Lead", lead_type, typ, day, count, practice]
+
+
+def test_crm_form_leads_count_by_their_type_lead_type_and_google_ads_source():
+    rows = [CRM_HEAD, crm("Google Ads: Liposuction", "Surgical", "Opportunity"), crm("Google Ads: Botox", "Non-Surgical", "General"),
+            crm("Google Ads: Tummy Tuck", "Surgical", "Unknown", practice="Marietta"), crm("Facebook Ads", "Surgical", "Opportunity"),
+            crm("Google Ads: Botox", "Surgical", "Opportunity", practice="Somebody Else"), crm("Google Ads: X", "Surgical", "Opportunity", day="")]
+    out = liine.aggregate([("CRM Form Data", rows)])
+    by = {(r[0], r[1], liine.CATEGORIES[r[4]], liine.INTERACTIONS[r[5]], r[6]): r[8] for r in out["rows"]}
+    assert by == {("inspire", "g", "Opportunity", "crm_form", 1): 1, ("inspire", "g", "General", "crm_form", 0): 1, ("marietta", "g", "Unknown", "crm_form", 1): 1}
+    assert out["skipped"]["other_channel"] == [("Facebook Ads", 1)] and out["skipped"]["other_source"] == [("Somebody Else", 1)] and out["skipped"]["no_date"] == 1
+
+
+def test_the_crm_tab_is_read_with_the_liine_rows_and_is_noted(monkeypatch):
+    monkeypatch.delenv("INSPIRE_LEADS_SHEET_ID", raising=False)
+    sh = _Sheets(["Sheet1", "CRM Form Data"], {"Sheet1": [HEAD2, feed("6/11/2026", "Hampton Roads", "Google Ads", "Google Ads", "call", "Opportunity")],
+                                               "CRM Form Data": [CRM_HEAD, crm("Google Ads: Botox", "Surgical", "Opportunity")]})
+    out = liine.read(service=lambda: (sh, _Drive(FEED)))
+    assert out["tabs"] == ["Sheet1", "CRM Form Data"] and out["crm"] is True and sum(r[8] for r in out["rows"]) == 2
+    only = liine.read(service=lambda: (_Sheets(["Sheet1"], {"Sheet1": [HEAD2, feed("6/11/2026", "Hampton Roads", "Google Ads", "Google Ads", "call", "Opportunity")]}), _Drive(FEED)))
+    assert only["crm"] is False
+
+
+def test_a_crm_tab_that_cannot_read_the_data_dump_says_to_allow_access(monkeypatch):
+    monkeypatch.delenv("INSPIRE_LEADS_SHEET_ID", raising=False)
+    sh = _Sheets(["Sheet1", "CRM Form Data"], {"Sheet1": [HEAD2, feed("6/11/2026", "Hampton Roads", "Google Ads", "Google Ads", "call", "Opportunity")], "CRM Form Data": [["#REF!"]]})
+    with pytest.raises(liine.LiineSheetError) as e:
+        liine.read(service=lambda: (sh, _Drive(FEED)))
+    assert "CRM Form Data" in str(e.value) and "Allow access" in str(e.value)
+
+
+def test_the_crm_formula_keeps_no_name_phone_or_email():
+    f = liine.CRM_FORMULA
+    assert f.count("IMPORTRANGE") == 4 and all(c in f for c in ("!H:H", "!M:O", "!R:S", "!V:W"))
+    for pii in ("!A:", "!B:", "!C:", "!D:", "!E:", "!F:", "!G:", "!L:", "!P:", "!Q:"):   # Contact Id, names, business, phone, email, tags, extra emails, extra phones
+        assert pii not in f
+
+
+def test_form_leads_come_from_one_source_on_the_page():
+    _, js = _script()
+    assert "x[5]===2&&S.forms!==\"liine\"" in js.replace(" ", "") or 'S.forms!=="liine"' in js
+    assert 'S.forms!=="crm"' in js and "never both" in js
