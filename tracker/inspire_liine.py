@@ -10,8 +10,11 @@ A caller's name, phone or email is never copied: only the columns named below ar
 
 Connection (set on the server, never in code):
   GOOGLE_SA_JSON            the platform's service account (already used by the other Sheets reads)
-  INSPIRE_LEADS_SHEET_ID    optional: another sheet id (default: the Inspire Leads Data Dump)
-The sheet must be shared (view only) with the service account. When Google refuses, the page says who to share it with.
+  INSPIRE_LEADS_SHEET_ID    optional: the feed sheet's id. Without it the sheet named "Inspire Leads Feed" that the service account can see is used.
+
+The Inspire Leads Data Dump itself cannot be shared with the service account (Position2's sharing policy). So a small sheet named
+"Inspire Leads Feed" lives in a Drive folder the service account already reads, and pulls only the columns this module needs from the
+Data Dump with IMPORTRANGE (no name, email, phone or transcript column), see FEED_FORMULA. It updates itself when the Data Dump does.
 """
 from __future__ import annotations
 
@@ -25,7 +28,13 @@ import time
 
 log = logging.getLogger(__name__)
 
-DEFAULT_SHEET_ID = "1mYWR_j3qrRDXBG8QSrJEdEBy_3Sx5p9eGZDPpOQHWmI"
+DATA_DUMP_ID = "1mYWR_j3qrRDXBG8QSrJEdEBy_3Sx5p9eGZDPpOQHWmI"
+FEED_TITLE = "Inspire Leads Feed"
+# Paste this into cell A1 of an empty sheet named FEED_TITLE, then click "Allow access" once. Columns kept (Data Dump letters): Call_Type C,
+# Interaction_Type D, Date H, Initial and Last_Touch_Marketing_Channel Q and R, initial and last_touch_division AJ and AK, Reason_Not_Booked AM,
+# Date_1 AR, Type AU, Category AV, Count AW, Sources AX. Left out: Name, Email, Phone_Number, Call_Transcript and every other column.
+FEED_FORMULA = ('={CHOOSECOLS(IMPORTRANGE("%(id)s","\'Liine Google Calls\'!A1:AY"),3,4,8,17,18,36,37,39,44,47,48,49,50);'
+                'CHOOSECOLS(IMPORTRANGE("%(id)s","\'Liine Google Forms\'!A2:AY"),3,4,8,17,18,36,37,39,44,47,48,49,50)}' % {"id": DATA_DUMP_ID})
 TTL_S = 1800
 
 # The rows of the deck's "Google Ads WoW Calls Data Performance" table, in its order. "Other" is only shown when something lands there.
@@ -165,7 +174,7 @@ def aggregate(tabs):
             head.setdefault(norm(h), i)
         c_date = [head[k] for k in ("date1", "date", "calldate", "createddate") if k in head]
         c_src = _find(head, "sources", "source")
-        c_ch = [head[k] for k in ("initialtouchmarketingchannel", "lasttouchmarketingchannel", "marketingchannel", "channel") if k in head]
+        c_ch = [head[k] for k in ("initialmarketingchannel", "initialtouchmarketingchannel", "lasttouchmarketingchannel", "marketingchannel", "channel") if k in head]
         c_int = _find(head, "interactiontype", "interaction")
         c_cat, c_typ = _find(head, "category"), _find(head, "type")
         c_rsn, c_ct = _find(head, "reasonnotbooked"), _find(head, "calltype")
@@ -179,7 +188,7 @@ def aggregate(tabs):
             return row[i] if i is not None and i < len(row) else ""
 
         for row in values[1:]:
-            if not row:
+            if not row or not any(str(c).strip() for c in row):
                 continue
             seen_rows += 1
             day = next((d for d in (parse_day(cell(row, i)) for i in c_date) if d), None)
@@ -214,10 +223,6 @@ def aggregate(tabs):
             "skipped": {"no_date": skipped["no_date"], "other_source": top(skipped["other_source"]), "other_channel": top(skipped["other_channel"])}}
 
 
-def _sheet_id():
-    return (os.environ.get("INSPIRE_LEADS_SHEET_ID") or DEFAULT_SHEET_ID).strip()
-
-
 def _sa_email():
     try:
         return json.loads(os.environ.get("GOOGLE_SA_JSON", "")).get("client_email", "")
@@ -225,16 +230,36 @@ def _sa_email():
         return ""
 
 
-def _service():
-    """The Sheets service, read only. Module level so a test can replace it."""
+def _services():
+    """(sheets, drive) for the service account, read only. Module level so a test can replace it."""
     from google.oauth2 import service_account
     from googleapiclient.discovery import build
 
     raw = os.environ.get("GOOGLE_SA_JSON", "")
     if not raw:
         raise LiineSheetError("GOOGLE_SA_JSON is not set on this server, so the Liine sheet cannot be read.")
-    creds = service_account.Credentials.from_service_account_info(json.loads(raw), scopes=["https://www.googleapis.com/auth/spreadsheets.readonly"])
-    return build("sheets", "v4", credentials=creds, cache_discovery=False, static_discovery=True)
+    creds = service_account.Credentials.from_service_account_info(json.loads(raw), scopes=[
+        "https://www.googleapis.com/auth/spreadsheets.readonly", "https://www.googleapis.com/auth/drive.readonly"])
+    return (build("sheets", "v4", credentials=creds, cache_discovery=False, static_discovery=True),
+            build("drive", "v3", credentials=creds, cache_discovery=False, static_discovery=True))
+
+
+def _feed_id(drive):
+    """The id of the feed sheet: INSPIRE_LEADS_SHEET_ID, else the newest sheet named FEED_TITLE that the service account can see."""
+    fixed = (os.environ.get("INSPIRE_LEADS_SHEET_ID") or "").strip()
+    if fixed:
+        return fixed
+    try:
+        got = drive.files().list(q="name = '%s' and mimeType = 'application/vnd.google-apps.spreadsheet' and trashed = false" % FEED_TITLE,
+                                 orderBy="modifiedTime desc", pageSize=5, fields="files(id,name)").execute()
+    except Exception as e:  # noqa: BLE001
+        raise LiineSheetError("The platform could not look for the '%s' sheet (%s)." % (FEED_TITLE, _why(e)))
+    files = got.get("files", [])
+    if not files:
+        raise LiineSheetError("The platform cannot see a sheet named '%s'. Create it in the Drive folder the platform already reads (it shares that "
+                              "folder with %s), with the formula the dashboard's setup note gives, and it appears here by itself."
+                              % (FEED_TITLE, _sa_email() or "its service account"))
+    return files[0]["id"]
 
 
 def _why(e):
@@ -247,27 +272,27 @@ def _why(e):
 
 
 def read(service=None):
-    """The counts from the sheet's Liine tabs. Raises LiineSheetError with words the page can show."""
-    svc = (service or _service)()
-    sid = _sheet_id()
+    """The counts from the feed sheet's Liine rows. Raises LiineSheetError with words the page can show."""
+    svc, drive = (service or _services)()
+    sid = _feed_id(drive)
     try:
         meta = svc.spreadsheets().get(spreadsheetId=sid, fields="sheets.properties.title").execute()
     except Exception as e:  # noqa: BLE001
-        who = _sa_email()
-        code = getattr(getattr(e, "resp", None), "status", None)
-        if code in (403, 404):
-            raise LiineSheetError("The platform cannot open the Inspire Leads Data Dump sheet. Share it, view only, with %s." % (who or "the platform's service account (GOOGLE_SA_JSON)"))
-        raise LiineSheetError("The Inspire Leads Data Dump could not be read right now (%s)." % _why(e))
+        if getattr(getattr(e, "resp", None), "status", None) in (403, 404):
+            raise LiineSheetError("The platform cannot open the '%s' sheet. It must be in a folder shared with %s." % (FEED_TITLE, _sa_email() or "its service account"))
+        raise LiineSheetError("The '%s' sheet could not be read right now (%s)." % (FEED_TITLE, _why(e)))
     titles = [s["properties"]["title"] for s in meta.get("sheets", [])]
-    wanted = [t for t in titles if re.match(r"^liine\b", t.strip(), re.I)]
+    wanted = [t for t in titles if re.match(r"^liine\b", t.strip(), re.I)] or titles[:1]
     if not wanted:
-        raise LiineSheetError("The sheet has no tab whose name starts with 'Liine' (found: %s)." % (", ".join(titles) or "none"))
+        raise LiineSheetError("The '%s' sheet has no tabs." % FEED_TITLE)
     try:
         got = svc.spreadsheets().values().batchGet(spreadsheetId=sid, ranges=["'%s'!A:BZ" % t.replace("'", "''") for t in wanted],
                                                   majorDimension="ROWS", valueRenderOption="UNFORMATTED_VALUE", dateTimeRenderOption="SERIAL_NUMBER").execute()
     except Exception as e:  # noqa: BLE001
-        raise LiineSheetError("The Liine tabs could not be read (%s)." % _why(e))
+        raise LiineSheetError("The '%s' sheet could not be read (%s)." % (FEED_TITLE, _why(e)))
     tabs = [(t, vr.get("values", [])) for t, vr in zip(wanted, got.get("valueRanges", []))]
+    if not any(len(v) > 1 for _t, v in tabs):
+        raise LiineSheetError("The '%s' sheet is empty. If cell A1 shows #REF!, click it and choose 'Allow access' so it can read the Data Dump." % FEED_TITLE)
     out = aggregate(tabs)
     out["tabs"] = wanted
     return out
