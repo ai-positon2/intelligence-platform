@@ -4,7 +4,8 @@ The sheet is filled by Liine every day. Its tabs "Liine Google Calls" and "Liine
 booking, with the practice (Sources), the marketing channel, the interaction type (call, form, online_booking), the lead category and
 the date. This module reads those tabs with the platform's service account and keeps NOTHING but counts:
 
-  rows: [[account key, kind ("g" Google Ads, "l" Local Services), day, category index, interaction index, surgical 0/1, count], ...]
+  rows: [[account key, kind by initial touch, kind by last touch, day, category index, interaction index, surgical by initial division,
+          surgical by last-touch division, count], ...]     kind: "g" Google Ads, "l" Local Services, "" neither
 
 A caller's name, phone or email is never copied: only the columns named below are looked at, and only their counts leave this module.
 
@@ -102,19 +103,24 @@ _RULES = [("Spam", r"spam"), ("Wrong", r"wrong"), ("Job Inquiry", r"\bjob|employ
 
 
 def category_of(category, typ, reason, call_type):
-    """One of CATEGORIES. The sheet's Category says Opportunity; the other rows come from the words in Type, Reason_Not_Booked and
-    Category (spam, wrong number, job inquiry, call back, reschedule), then General or Unknown."""
-    cat = str(category or "").lower()
+    """One of CATEGORIES. The sheet's Category column holds the deck's rows (Opportunity, Call Back, Reschedule, General, Unknown, and
+    Job Inquiry, Spam or Wrong when Liine has them), so it is read first. Only when it says something else are the words in Type and
+    Category searched for spam, wrong number, job inquiry, call back or reschedule, then General or Unknown. Never the free-text reason."""
+    cat = re.sub(r"[^a-z]", "", str(category or "").lower())
+    for label in CATEGORIES[:-1]:
+        if cat == re.sub(r"[^a-z]", "", label.lower()):
+            return label
     if "opportunit" in cat:
         return "Opportunity"
-    blob = " ".join(str(x or "") for x in (typ, reason, category, call_type)).lower()
+    blob = " ".join(str(x or "") for x in (typ, category)).lower()
     for label, pat in _RULES:
         if re.search(pat, blob):
             return label
-    own = " ".join(str(x or "") for x in (category, typ)).lower()
-    if "unknown" in own:
+    if "booked" in str(typ or "").lower() and "not" not in str(typ or "").lower():
+        return "Opportunity"
+    if "unknown" in blob:
         return "Unknown"
-    if "general" in own:
+    if "general" in blob:
         return "General"
     return "Other"
 
@@ -174,12 +180,14 @@ def aggregate(tabs):
             head.setdefault(norm(h), i)
         c_date = [head[k] for k in ("date1", "date", "calldate", "createddate") if k in head]
         c_src = _find(head, "sources", "source")
-        c_ch = [head[k] for k in ("initialmarketingchannel", "initialtouchmarketingchannel", "lasttouchmarketingchannel", "marketingchannel", "channel") if k in head]
+        c_init = _find(head, "initialmarketingchannel", "initialtouchmarketingchannel")
+        c_last = _find(head, "lasttouchmarketingchannel", "lastmarketingchannel")
+        c_ch = [i for i in (c_init, c_last) if i is not None] or [head[k] for k in ("marketingchannel", "channel") if k in head]
         c_int = _find(head, "interactiontype", "interaction")
         c_cat, c_typ = _find(head, "category"), _find(head, "type")
         c_rsn, c_ct = _find(head, "reasonnotbooked"), _find(head, "calltype")
         c_cnt = _find(head, "count")
-        c_div = [head[k] for k in ("initialdivision", "lasttouchdivision") if k in head]
+        c_div_i, c_div_l = _find(head, "initialdivision"), _find(head, "lasttouchdivision")
         if c_src is None or not c_ch or not c_date:
             raise LiineSheetError("The tab '%s' does not have the columns the dashboard reads (Sources, a marketing channel and a date)." % title)
         tab_default = 2 if "form" in title.lower() else 0
@@ -200,10 +208,10 @@ def aggregate(tabs):
                 k = str(cell(row, c_src)).strip()[:40] or "(blank)"
                 skipped["other_source"][k] = skipped["other_source"].get(k, 0) + 1
                 continue
-            chan = next((str(cell(row, i)) for i in c_ch if str(cell(row, i)).strip()), "")
-            kind = channel_kind(chan)
-            if kind is None:
-                k = chan.strip()[:40] or "(blank)"
+            k_init = channel_kind(cell(row, c_init)) if c_init is not None else channel_kind(cell(row, c_ch[0]))
+            k_last = channel_kind(cell(row, c_last)) if c_last is not None else k_init
+            if k_init is None and k_last is None:
+                k = (str(cell(row, c_init if c_init is not None else c_ch[0])).strip() or "(blank)")[:40]
                 skipped["other_channel"][k] = skipped["other_channel"].get(k, 0) + 1
                 continue
             n = _num(cell(row, c_cnt), 1) if c_cnt is not None else 1
@@ -211,13 +219,15 @@ def aggregate(tabs):
                 continue
             cat = category_of(cell(row, c_cat), cell(row, c_typ), cell(row, c_rsn), cell(row, c_ct))
             inter = interaction_of(cell(row, c_int), tab_default)
-            div = next((str(cell(row, i)).lower() for i in c_div if str(cell(row, i)).strip()), "")
-            surg = 1 if ("surgical" in div and "non" not in div) else 0
-            key = (acct, kind, day, cats[cat], inter, surg)
+            div_i = str(cell(row, c_div_i)).lower() if c_div_i is not None else ""
+            div_l = str(cell(row, c_div_l)).lower() if c_div_l is not None else div_i
+            surg_i = 1 if ("surgical" in div_i and "non" not in div_i) else 0
+            surg_l = 1 if ("surgical" in div_l and "non" not in div_l) else 0
+            key = (acct, k_init or "", k_last or "", day, cats[cat], inter, surg_i, surg_l)
             agg[key] = agg.get(key, 0) + n
             first = day if first is None or day < first else first
             last = day if last is None or day > last else last
-    rows = [[k[0], k[1], k[2], k[3], k[4], k[5], v] for k, v in sorted(agg.items())]
+    rows = [list(k) + [v] for k, v in sorted(agg.items())]
     top = lambda d: sorted(d.items(), key=lambda kv: -kv[1])[:8]   # noqa: E731
     return {"rows": rows, "read_rows": seen_rows, "first": first, "last": last,
             "skipped": {"no_date": skipped["no_date"], "other_source": top(skipped["other_source"]), "other_channel": top(skipped["other_channel"])}}
