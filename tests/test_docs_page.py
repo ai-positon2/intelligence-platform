@@ -134,7 +134,7 @@ def test_duplicate_headings_get_their_own_ids_and_tables_scroll_inside_the_page(
 
 # ── the routes ─────────────────────────────────────────────────────────────
 
-def test_an_admin_gets_the_whole_document_and_nobody_else_does():
+def test_every_position2_employee_gets_the_whole_document_and_outsiders_do_not():
     doc = D.load()
     r = client(ADMIN).get("/p2/docs")
     assert r.status_code == 200
@@ -143,25 +143,27 @@ def test_an_admin_gets_the_whole_document_and_nobody_else_does():
     for s in doc["toc"]:
         assert 'href="#%s"' % s["id"] in h
     assert "no-store" in r.headers["Cache-Control"] and "noindex" in r.headers["X-Robots-Tag"] and 'content="noindex' in h
-    assert client(STAFF).get("/p2/docs").status_code == 403
+    assert client(STAFF).get("/p2/docs").status_code == 200            # any Position2 employee, admin or not
+    assert 'id="doc"' in client(STAFF).get("/p2/docs").get_data(as_text=True)
     assert client("someone@example.com").get("/p2/docs").status_code in (302, 303)
     assert client().get("/p2/docs").status_code in (302, 303)                     # signed out: sent to sign in, nothing drawn
 
 
-def test_the_raw_file_is_served_to_admins_only_and_is_the_file_exactly():
+def test_the_raw_file_is_served_to_staff_only_and_is_the_file_exactly():
     r = client(ADMIN).get("/p2/docs/raw")
     assert r.status_code == 200 and r.headers["Content-Type"].startswith("text/plain") and "utf-8" in r.headers["Content-Type"]
     assert r.get_data(as_text=True) == source()
-    assert client(STAFF).get("/p2/docs/raw").status_code == 403
+    assert client(STAFF).get("/p2/docs/raw").get_data(as_text=True) == source()
+    assert client("someone@example.com").get("/p2/docs/raw").status_code in (302, 303)
     assert client().get("/p2/docs/raw").status_code in (302, 303)
 
 
-def test_the_admin_menu_links_the_docs_for_admins_only():
+def test_the_menu_links_the_docs_for_every_employee():
     def menu(is_admin):
         with appmod.app.test_request_context("/"):
             return appmod.render_template("_admin_menu.html", is_admin=is_admin)
     assert 'href="/p2/docs"' in menu(True) and "Platform Docs" in menu(True)
-    assert "/p2/docs" not in menu(False)
+    assert 'href="/p2/docs"' in menu(False) and "Platform Docs" in menu(False)
 
 
 # ── the script and the stylesheet ──────────────────────────────────────────
