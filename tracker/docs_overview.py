@@ -218,10 +218,16 @@ STEPS = [
 GOOD_TO_KNOW = [
     {"t": "Always live", "d": "Numbers come from the source when you ask, not from last week's export."},
     {"t": "A helper, not the decision maker", "d": "Agents point at what matters and suggest next steps. Look over anything before it reaches a client."},
-    {"t": "Read only", "d": "Agents read from Google Ads and Meta. They never change an account on their own."},
+    {"t": "Read only", "d": "Agents read from Google Ads and Meta. They never change a campaign, a budget or an ad on their own."},
     {"t": "Alerts come to you", "d": "The watching agents flag problems, such as a budget running away or an ad disapproved, so you hear about it early."},
     {"t": "Healthcare clients are protected", "d": "We never show or keep what callers said or who they were."},
+    {"t": "Client lead details stay out", "d": "When leads come from a client's own systems, the platform keeps counts only, never names, phone numbers, emails or call content."},
     {"t": "Clients see only their own", "d": "Each client portal shows that client's agents and nothing from anyone else."},
+    {"t": "Failures are never disguised", "d": "If a read fails or comes back partial, the page says unknown or not read. It never shows a failure as a zero or a pass."},
+    {"t": "Tested before it goes live", "d": "Every change runs through thousands of automated tests before it is published."},
+    {"t": "Tests are tested too", "d": "A fix is deliberately broken again to prove a test notices, because a passing suite alone does not prove the fix works."},
+    {"t": "Access is decided by list", "d": "Who is an admin is set in exactly one place. Client portals use exact addresses and whole company domains, never wildcards."},
+    {"t": "Secrets stay out of the code", "d": "Passwords and keys live in the hosting settings, never in the code or on a page."},
 ]
 
 ASSISTANTS = [
@@ -277,3 +283,93 @@ def all_items():
         for g in a["groups"]:
             for it in g["items"]:
                 yield a, g, it
+
+
+# ── how the website works ────────────────────────────────────────────────────────────────
+
+DOORS = [
+    {"name": "Public website", "who": "Anyone, no sign-in needed.",
+     "sees": "Marketing pages that explain the agents and what the platform offers."},
+    {"name": "Member workspace", "who": "Anyone who signs in with a Google account.",
+     "sees": "A few live SEO tools, a request-access option for the rest, plus your run history and settings."},
+    {"name": "Staff app", "who": "Position2 employees, signed in with a Position2 address.",
+     "sees": "The hub with all three agent areas, the SEO tools, the signal trackers and this guide. Admins also see usage dashboards."},
+    {"name": "Client portals", "who": "A client's own team, and Position2 staff.",
+     "sees": "A private page with our branding and theirs, showing only that client's agents."},
+]
+
+SIGN_IN = [
+    {"t": "Everyone signs in with Google", "d": "Anyone can sign in, so the platform keeps four separate areas and decides what you see from who you are."},
+    {"t": "Where you land", "d": "Position2 addresses go to the staff hub. Everyone else goes to the member workspace. A client portal checks its list of approved people and company domains."},
+    {"t": "Staff can open every portal", "d": "That makes it easy to help a client. Admins, a short named list, also see the usage dashboards: who uses what, how clients use their portals, anonymous traffic and agent feedback."},
+    {"t": "Agents run when you ask", "d": "Quick ones answer straight away. Long ones, like strategy books and research, run in the background while the page checks on progress, so you can keep working."},
+    {"t": "Past runs are saved", "d": "Many agents keep your earlier results, so you can reopen one instead of running the same job again."},
+    {"t": "Old links keep working", "d": "When a page is renamed, the old address sends you to the new one, so bookmarks and shared links do not break."},
+    {"t": "Light or dark", "d": "The staff app remembers your choice. Signing out clears your session from the browser."},
+]
+
+# ── how it is built ──────────────────────────────────────────────────────────────────────
+
+BUILT = [
+    {"t": "One main web application", "d": "A single application written in Python (Flask) serves the public site, the member workspace, the staff app and every client portal. Pages are drawn on the server, with small scripts in the browser for charts and filters."},
+    {"t": "Hosting that updates itself", "d": "It runs on Railway. When an approved change reaches the main branch on GitHub, Railway rebuilds and publishes it automatically, within a few minutes."},
+    {"t": "Other services alongside it", "d": "The SEO tools run as a separate app that the platform connects to. The Ad Previews dashboards are another service, which the client portals show behind sign-in."},
+    {"t": "Where data is kept", "d": "A PostgreSQL database holds run history, saved results and caches. Google Sheets feed some internal analytics and live appointment availability. Data that could identify a person is kept out of the code and the repository."},
+    {"t": "Scheduled work", "d": "GitHub Actions run the timed jobs: refreshing dashboards, the weekly signal tracker, job change alerts and the paid monitors. Alerts go out by email and Slack."},
+    {"t": "AI behind the agents", "d": "OpenAI and Anthropic's Claude models read, summarize and write. Claude also searches the web and reads images and PDFs. Rules written in code decide what is kept, and the models supply the wording."},
+]
+
+SERVICES = [
+    {"t": "Advertising", "items": ["Google Ads", "Meta Ads"]},
+    {"t": "Leads and calls", "items": ["CallRail", "WhatConverts", "Liine"]},
+    {"t": "People and companies", "items": ["Apollo", "LinkedIn, through Arena and Unipile"]},
+    {"t": "SEO and the web", "items": ["Semrush", "Google Search Console", "PageSpeed"]},
+    {"t": "Work tools", "items": ["Slack", "Gmail", "Google Drive and Sheets"]},
+    {"t": "AI", "items": ["OpenAI", "Anthropic Claude"]},
+]
+
+# ── how the smart parts work ─────────────────────────────────────────────────────────────
+
+SMART = [
+    {"t": "How do the Paid agents read accounts?",
+     "d": "Live and read only, from dozens of Google Ads and Meta accounts. Google and Meta numbers are lined up in the same columns, so a Both view adds them fairly. Campaigns whose goal is not conversions are never called waste."},
+    {"t": "How do alerts work?",
+     "d": "Monitors check accounts on a schedule: spend every two hours, most checks daily, and a few weekly. Each monitor emails the people and posts to the Slack channel set up for it. The first run only records a starting point and sends nothing, so you are not flooded on day one."},
+    {"t": "What is the Master Agent?",
+     "d": "A chat for the paid team. It can use every paid agent and read Google Ads and Meta directly to answer questions about the accounts you pick."},
+    {"t": "How does Contact Finder find people?",
+     "d": "It searches Apollo's company and people data live. You can filter, or ask in plain words. A second AI checks how your question was understood, and searches are saved so you can come back to them."},
+    {"t": "How does Anonymous Visitors know who is visiting?",
+     "d": "It matches a visiting network address to a company using several signals, scores how sure it is, and ranks accounts by buying intent. It never invents a person: a name appears only when real evidence exists."},
+    {"t": "How does Social Media Intelligence read posts?",
+     "d": "It finds a company's accounts across the main social platforms, collects recent posts, and uses AI to read the words and look at the images and videos. Then it explains what performs and why."},
+    {"t": "How does Event & Conference Intelligence decide?",
+     "d": "It scores each event against a client's ideal customer and drops the weak ones. Hard rules in code, not a model's opinion, stop it from claiming attendees an event has not published."},
+    {"t": "What is the GTM assistant?",
+     "d": "An assistant inside the platform for sales questions. It answers from the platform's own signals and never mixes two accounts' data in one answer."},
+]
+
+PORTAL_HOW = [
+    {"t": "Who can open one", "d": "Position2 staff always can. After that, a portal can be open to anyone who signs in, to exact email addresses, or to everyone at the client's company domain."},
+    {"t": "What is inside", "d": "Each portal shows a short list of agents: connected SEO tools, dashboards, embedded tools, or Ad Previews from the separate Ad Dashboard service."},
+    {"t": "Performance dashboards", "d": "McHale Landscaping and Inspire Aesthetics have dashboards that bring together Google Ads, Meta and lead data. Each section has its own date choice, and the page explains how the numbers are counted."},
+]
+
+# ── what has happened and what is next ───────────────────────────────────────────────────
+
+UPDATES = [
+    {"when": "October 2026", "d": "Paid Marketing Agents began. Three agents were brought over from an earlier tool, and the rest were built here, reaching nineteen within about a week."},
+    {"when": "Late October 2026", "d": "More watching and planning agents followed, including Alert Hub and Competitor Analysis."},
+    {"when": "Early November 2026", "d": "Every paid agent was checked against live accounts, and the Master Agent chat joined them."},
+    {"when": "December 2026", "d": "Client portals grew. McHale Landscaping and Inspire Aesthetics got performance and leads dashboards, and every Ad Previews client got a private page behind sign-in."},
+]
+
+NEXT = [
+    {"t": "Contact Finder for clients", "d": "An outside launch is planned but not yet scheduled."},
+    {"t": "More client portals", "d": "Some portals are still Position2 only until each client's team is added."},
+    {"t": "Naming website visitors", "d": "Identifying individual visitors needs a licensed identity data feed. The place to plug one in is ready."},
+    {"t": "A real events database", "d": "Event & Conference Intelligence is waiting on a choice of vendor for a structured events database."},
+    {"t": "LinkedIn connections", "d": "The LinkedIn connections behind some agents lapse from time to time and need reconnecting by whoever owns the account."},
+    {"t": "Wider Meta access", "d": "A few Meta checks show unknown until the Meta connection is given wider read permission."},
+    {"t": "Ideas on the list", "d": "Review-site signals, hiring surges, earnings mining, event attendance and layoff signals are recorded but not built."},
+]
