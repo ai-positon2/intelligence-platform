@@ -73,6 +73,7 @@
     </div>
     <div class="ctl">
       <label class="sub">Leads counted by <select id="basis"><option value="last">Last touch channel</option><option value="initial">Initial channel</option></select></label>
+      <label class="sub">Form leads from <select id="forms"><option value="crm">CRM Form Data</option><option value="liine">Liine forms tab</option></select></label>
       <label class="sub"><input type="checkbox" id="partial"> Include this week so far</label>
       <button class="btn" id="refresh">Refresh</button>
     </div>
@@ -89,7 +90,7 @@
 "use strict";
 var API = {{ data_url|tojson }};
 var CAT_COL = {"Opportunity":"#4ade80","Job Inquiry":"#22d3ee","Call Back":"#5b9dff","Reschedule":"#a78bfa","General":"#94a3b8","Spam":"#f87171","Wrong":"#fb923c","Unknown":"#facc15","Other":"#64748b"};
-var D = null, S = {acct:"inspire", basis:"last", partial:false, calls:6, wow:4, mom:3, lwow:4, lmom:3}, charts = {};
+var D = null, S = {acct:"inspire", basis:"last", forms:"crm", partial:false, calls:6, wow:4, mom:3, lwow:4, lmom:3}, charts = {};
 
 function $(id){return document.getElementById(id);}
 function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
@@ -141,6 +142,7 @@ function L(kind,r){
   D.liine.rows.forEach(function(x){
     /* [practice, kind by initial touch, kind by last touch, day, category, interaction, surgical (initial), surgical (last), count] */
     var ini=S.basis==="initial";
+    if((x[5]===2&&S.forms!=="liine")||(x[5]===3&&S.forms!=="crm"))return;      /* form leads come from one source, never both */
     if(x[ini?1:2]!==kind||x[3]<r[0]||x[3]>r[1]||!pick(x[0]))return;
     var c=x[8],name=D.categories[x[4]];
     o.n+=c;o.cat[name]=(o.cat[name]||0)+c;
@@ -292,6 +294,7 @@ function details(){
   var h="<details><summary>How these numbers are counted</summary><ul>"+
     "<li>Spend, impressions and clicks come from Google Ads. Local Services campaigns are counted on their own (LSA tables) and never added to the Google Ads tables.</li>"+
     "<li>Calls, online bookings and opportunities come from the Liine leads sheet, by the date of the lead. A lead counts as Google Ads (or Local Services) by its last touch channel, or by its initial channel when that is chosen at the top. Total Conv. is every call, form and online booking; Online Booking includes form leads; CPA is spend divided by Total Conv.; CPO is spend divided by opportunities.</li>"+
+    "<li>Form leads come from the CRM Form Data tab (its Type is the outcome: Opportunity, General or Unknown, and Lead Type says Surgical or Non-Surgical), or from the Liine forms tab when chosen at the top. They are never counted from both.</li>"+
     "<li>Weeks run Monday to Sunday and show complete weeks unless 'Include this week so far' is ticked. The current month is month to date.</li>"+
     "<li>Only counts are shown. No patient name, phone number or email is read into this page.</li>";
   var li=D.liine;
@@ -343,7 +346,11 @@ function load(fresh){
     if(!r.ok)throw new Error("The numbers could not be loaded ("+r.status+").");
     return r.json();
   }).then(function(d){
-    D=d;skeleton();accts();drawAll();
+    D=d;
+    /* without the CRM tab the Liine forms tab is the only source of form leads */
+    if(D.liine&&D.liine.connected&&!D.liine.crm){S.forms="liine";}
+    $("forms").value=S.forms;
+    skeleton();accts();drawAll();
   }).catch(function(e){
     $("app").innerHTML="<div class='notice'>"+esc(e.message||"The numbers could not be loaded.")+"</div>";
   });
@@ -351,6 +358,7 @@ function load(fresh){
 $("refresh").onclick=function(){load(true);};
 $("partial").onchange=function(){S.partial=this.checked;if(D)drawAll();};
 $("basis").onchange=function(){S.basis=this.value;if(D)drawAll();};
+$("forms").onchange=function(){S.forms=this.value;if(D)drawAll();};
 load(false);
 })();
 </script>
