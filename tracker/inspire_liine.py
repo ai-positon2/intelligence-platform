@@ -1,0 +1,294 @@
+"""Inspire Aesthetics: the Liine leads sheet ("Inspire Leads Data Dump"), read only, counts only.
+
+The sheet is filled by Liine every day. Its tabs "Liine Google Calls" and "Liine Google Forms" hold one row per call, form or online
+booking, with the practice (Sources), the marketing channel, the interaction type (call, form, online_booking), the lead category and
+the date. This module reads those tabs with the platform's service account and keeps NOTHING but counts:
+
+  rows: [[account key, kind ("g" Google Ads, "l" Local Services), day, category index, interaction index, surgical 0/1, count], ...]
+
+A caller's name, phone or email is never copied: only the columns named below are looked at, and only their counts leave this module.
+
+Connection (set on the server, never in code):
+  GOOGLE_SA_JSON            the platform's service account (already used by the other Sheets reads)
+  INSPIRE_LEADS_SHEET_ID    optional: another sheet id (default: the Inspire Leads Data Dump)
+The sheet must be shared (view only) with the service account. When Google refuses, the page says who to share it with.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import json
+import logging
+import os
+import re
+import threading
+import time
+
+log = logging.getLogger(__name__)
+
+DEFAULT_SHEET_ID = "1mYWR_j3qrRDXBG8QSrJEdEBy_3Sx5p9eGZDPpOQHWmI"
+TTL_S = 1800
+
+# The rows of the deck's "Google Ads WoW Calls Data Performance" table, in its order. "Other" is only shown when something lands there.
+CATEGORIES = ["Opportunity", "Job Inquiry", "Call Back", "Reschedule", "General", "Spam", "Wrong", "Unknown", "Other"]
+INTERACTIONS = ["call", "online_booking", "form"]
+
+# The practices, by what their name in the sheet (Sources) or in Google Ads says. Order matters: the specific names come first and
+# "Inspire Aesthetics" (the group's own account) last, so "Inspire ... Marietta" would still be Marietta.
+ACCOUNTS = [
+    {"key": "inspire", "name": "Inspire Aesthetics", "match": ["inspire"]},
+    {"key": "marietta", "name": "Marietta", "match": ["marietta"]},
+    {"key": "southerncoastal", "name": "Southern Coastal", "match": ["southern coastal", "southerncoastal"]},
+    {"key": "hamptonroads", "name": "Hampton Roads", "match": ["hampton"]},
+    {"key": "garramone", "name": "Garramone", "match": ["garramone"]},
+    {"key": "epstein", "name": "Epstein", "match": ["epstein"]},
+    {"key": "kamrava", "name": "Kamrava", "match": ["kamrava", "shapiro"]},
+    {"key": "millard", "name": "Millard", "match": ["millard"]},
+]
+_SPECIFIC_FIRST = [a for a in ACCOUNTS if a["key"] != "inspire"] + [a for a in ACCOUNTS if a["key"] == "inspire"]
+
+_cache = {"at": 0.0, "value": None}
+_lock = threading.Lock()
+
+
+class LiineSheetError(Exception):
+    """Something the page can show as it is."""
+
+
+def norm(h):
+    return re.sub(r"[^a-z0-9]", "", str(h or "").lower())
+
+
+def account_of(text):
+    """The practice key a Sources or Google Ads name belongs to, or None."""
+    t = re.sub(r"\s+", " ", str(text or "").lower()).strip()
+    for a in _SPECIFIC_FIRST:
+        if any(m in t for m in a["match"]):
+            return a["key"]
+    return None
+
+
+def channel_kind(text):
+    """"l" for Local Services (LSA), "g" for Google Ads, None for any other channel (Google Business Profile, organic, referral...)."""
+    t = str(text or "").lower()
+    if "local service" in t or re.search(r"\blsa\b", t):
+        return "l"
+    if "google ads" in t or "adwords" in t or re.search(r"\bgoogle\b.*\b(ppc|paid|cpc)\b", t) or re.search(r"\b(ppc|paid)\b.*\bgoogle\b", t):
+        return "g"
+    return None
+
+
+def interaction_of(text, tab_default):
+    t = str(text or "").lower()
+    if "book" in t:
+        return 1
+    if "form" in t:
+        return 2
+    if "call" in t:
+        return 0
+    return tab_default
+
+
+_RULES = [("Spam", r"spam"), ("Wrong", r"wrong"), ("Job Inquiry", r"\bjob|employment|hiring|career"),
+          ("Call Back", r"call ?-?back|callback"), ("Reschedule", r"re-?schedul")]
+
+
+def category_of(category, typ, reason, call_type):
+    """One of CATEGORIES. The sheet's Category says Opportunity; the other rows come from the words in Type, Reason_Not_Booked and
+    Category (spam, wrong number, job inquiry, call back, reschedule), then General or Unknown."""
+    cat = str(category or "").lower()
+    if "opportunit" in cat:
+        return "Opportunity"
+    blob = " ".join(str(x or "") for x in (typ, reason, category, call_type)).lower()
+    for label, pat in _RULES:
+        if re.search(pat, blob):
+            return label
+    own = " ".join(str(x or "") for x in (category, typ)).lower()
+    if "unknown" in own:
+        return "Unknown"
+    if "general" in own:
+        return "General"
+    return "Other"
+
+
+_DATE_FORMS = ("%Y-%m-%d", "%m/%d/%Y", "%m/%d/%y", "%d-%b-%Y", "%b %d, %Y", "%Y/%m/%d")
+
+
+def parse_day(v):
+    """A sheet date (text, or a Sheets serial number) as YYYY-MM-DD, or None."""
+    if v is None or v == "":
+        return None
+    if isinstance(v, (int, float)) and 20000 < float(v) < 80000:
+        return (dt.date(1899, 12, 30) + dt.timedelta(days=int(v))).isoformat()
+    s = str(v).strip()
+    if re.fullmatch(r"\d{5}(\.\d+)?", s) and 20000 < float(s) < 80000:
+        return (dt.date(1899, 12, 30) + dt.timedelta(days=int(float(s)))).isoformat()
+    m = re.match(r"^(\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}/\d{2,4})[ T]", s)
+    if m:
+        s = m.group(1)
+    for f in _DATE_FORMS:
+        try:
+            return dt.datetime.strptime(s, f).date().isoformat()
+        except ValueError:
+            pass
+    return None
+
+
+def _num(v, default=1):
+    try:
+        return int(float(str(v).strip()))
+    except (TypeError, ValueError):
+        return default
+
+
+def _find(head, *names):
+    for n in names:
+        if n in head:
+            return head[n]
+    return None
+
+
+def aggregate(tabs):
+    """tabs: [(tab title, values (a list of rows)), ...]. Returns {"rows", "accounts_seen", "skipped", "days", "first", "last", "other"}.
+
+    Counts only. A row with no usable date, or whose Sources is no Inspire practice, or whose channel is neither Google Ads nor Local
+    Services, is left out and counted in `skipped` so the page can say how many."""
+    cats = {c: i for i, c in enumerate(CATEGORIES)}
+    agg = {}
+    skipped = {"no_date": 0, "other_source": {}, "other_channel": {}}
+    seen_rows = 0
+    first = last = None
+    for title, values in tabs:
+        if not values:
+            continue
+        head = {}
+        for i, h in enumerate(values[0]):
+            head.setdefault(norm(h), i)
+        c_date = [head[k] for k in ("date1", "date", "calldate", "createddate") if k in head]
+        c_src = _find(head, "sources", "source")
+        c_ch = [head[k] for k in ("initialtouchmarketingchannel", "lasttouchmarketingchannel", "marketingchannel", "channel") if k in head]
+        c_int = _find(head, "interactiontype", "interaction")
+        c_cat, c_typ = _find(head, "category"), _find(head, "type")
+        c_rsn, c_ct = _find(head, "reasonnotbooked"), _find(head, "calltype")
+        c_cnt = _find(head, "count")
+        c_div = [head[k] for k in ("initialdivision", "lasttouchdivision") if k in head]
+        if c_src is None or not c_ch or not c_date:
+            raise LiineSheetError("The tab '%s' does not have the columns the dashboard reads (Sources, a marketing channel and a date)." % title)
+        tab_default = 2 if "form" in title.lower() else 0
+
+        def cell(row, i):
+            return row[i] if i is not None and i < len(row) else ""
+
+        for row in values[1:]:
+            if not row:
+                continue
+            seen_rows += 1
+            day = next((d for d in (parse_day(cell(row, i)) for i in c_date) if d), None)
+            if not day:
+                skipped["no_date"] += 1
+                continue
+            acct = account_of(cell(row, c_src))
+            if not acct:
+                k = str(cell(row, c_src)).strip()[:40] or "(blank)"
+                skipped["other_source"][k] = skipped["other_source"].get(k, 0) + 1
+                continue
+            chan = next((str(cell(row, i)) for i in c_ch if str(cell(row, i)).strip()), "")
+            kind = channel_kind(chan)
+            if kind is None:
+                k = chan.strip()[:40] or "(blank)"
+                skipped["other_channel"][k] = skipped["other_channel"].get(k, 0) + 1
+                continue
+            n = _num(cell(row, c_cnt), 1) if c_cnt is not None else 1
+            if n <= 0:
+                continue
+            cat = category_of(cell(row, c_cat), cell(row, c_typ), cell(row, c_rsn), cell(row, c_ct))
+            inter = interaction_of(cell(row, c_int), tab_default)
+            div = next((str(cell(row, i)).lower() for i in c_div if str(cell(row, i)).strip()), "")
+            surg = 1 if ("surgical" in div and "non" not in div) else 0
+            key = (acct, kind, day, cats[cat], inter, surg)
+            agg[key] = agg.get(key, 0) + n
+            first = day if first is None or day < first else first
+            last = day if last is None or day > last else last
+    rows = [[k[0], k[1], k[2], k[3], k[4], k[5], v] for k, v in sorted(agg.items())]
+    top = lambda d: sorted(d.items(), key=lambda kv: -kv[1])[:8]   # noqa: E731
+    return {"rows": rows, "read_rows": seen_rows, "first": first, "last": last,
+            "skipped": {"no_date": skipped["no_date"], "other_source": top(skipped["other_source"]), "other_channel": top(skipped["other_channel"])}}
+
+
+def _sheet_id():
+    return (os.environ.get("INSPIRE_LEADS_SHEET_ID") or DEFAULT_SHEET_ID).strip()
+
+
+def _sa_email():
+    try:
+        return json.loads(os.environ.get("GOOGLE_SA_JSON", "")).get("client_email", "")
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _service():
+    """The Sheets service, read only. Module level so a test can replace it."""
+    from google.oauth2 import service_account
+    from googleapiclient.discovery import build
+
+    raw = os.environ.get("GOOGLE_SA_JSON", "")
+    if not raw:
+        raise LiineSheetError("GOOGLE_SA_JSON is not set on this server, so the Liine sheet cannot be read.")
+    creds = service_account.Credentials.from_service_account_info(json.loads(raw), scopes=["https://www.googleapis.com/auth/spreadsheets.readonly"])
+    return build("sheets", "v4", credentials=creds, cache_discovery=False, static_discovery=True)
+
+
+def _why(e):
+    status = getattr(getattr(e, "resp", None), "status", None)
+    try:
+        msg = json.loads(e.content.decode("utf-8"))["error"]["message"]
+    except Exception:  # noqa: BLE001
+        msg = str(e)
+    return ("%s " % status if status else "") + re.sub(r"\s+", " ", re.sub(r"https?://\S+", "", msg)).strip()[:240]
+
+
+def read(service=None):
+    """The counts from the sheet's Liine tabs. Raises LiineSheetError with words the page can show."""
+    svc = (service or _service)()
+    sid = _sheet_id()
+    try:
+        meta = svc.spreadsheets().get(spreadsheetId=sid, fields="sheets.properties.title").execute()
+    except Exception as e:  # noqa: BLE001
+        who = _sa_email()
+        code = getattr(getattr(e, "resp", None), "status", None)
+        if code in (403, 404):
+            raise LiineSheetError("The platform cannot open the Inspire Leads Data Dump sheet. Share it, view only, with %s." % (who or "the platform's service account (GOOGLE_SA_JSON)"))
+        raise LiineSheetError("The Inspire Leads Data Dump could not be read right now (%s)." % _why(e))
+    titles = [s["properties"]["title"] for s in meta.get("sheets", [])]
+    wanted = [t for t in titles if re.match(r"^liine\b", t.strip(), re.I)]
+    if not wanted:
+        raise LiineSheetError("The sheet has no tab whose name starts with 'Liine' (found: %s)." % (", ".join(titles) or "none"))
+    try:
+        got = svc.spreadsheets().values().batchGet(spreadsheetId=sid, ranges=["'%s'!A:BZ" % t.replace("'", "''") for t in wanted],
+                                                  majorDimension="ROWS", valueRenderOption="UNFORMATTED_VALUE", dateTimeRenderOption="SERIAL_NUMBER").execute()
+    except Exception as e:  # noqa: BLE001
+        raise LiineSheetError("The Liine tabs could not be read (%s)." % _why(e))
+    tabs = [(t, vr.get("values", [])) for t, vr in zip(wanted, got.get("valueRanges", []))]
+    out = aggregate(tabs)
+    out["tabs"] = wanted
+    return out
+
+
+def report(force=False, service=None, now=None):
+    """{"connected", "problem", "rows", ...}, cached for 30 minutes (the sheet changes once a day). Never raises."""
+    t = now if now is not None else time.time()
+    with _lock:
+        if not force and _cache["value"] is not None and t - _cache["at"] < TTL_S:
+            return _cache["value"]
+    try:
+        v = dict(read(service), connected=True, problem=None, read_at=dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M UTC"))
+    except LiineSheetError as e:
+        v = {"connected": False, "problem": str(e)}
+    except Exception as e:  # noqa: BLE001
+        log.warning("inspire: liine sheet read failed (%s)", e)
+        v = {"connected": False, "problem": "The Liine sheet could not be read right now. Try again in a minute."}
+    with _lock:
+        if v["connected"] or _cache["value"] is None:
+            _cache["value"], _cache["at"] = v, t
+        elif _cache["value"].get("connected"):
+            return _cache["value"]          # keep the last good read when a refresh fails
+    return v

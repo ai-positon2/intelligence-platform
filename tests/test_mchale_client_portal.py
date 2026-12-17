@@ -72,7 +72,7 @@ def test_the_single_address_list_is_exact_and_touches_no_other_client():
     assert allowed(mc, "sgreenberg@hh-cp.com") and not allowed(mc, "someone@hh-cp.com") and not allowed(mc, "")
     assert not allowed(mc, None)
     for slug, c in appmod.CLIENTS.items():
-        if slug != "mchale":
+        if slug not in ("mchale", "inspireaesthetics"):          # inspire has an agency address of its own (tests/test_inspire_client_portal.py)
             assert not c.get("emails"), slug
             assert not allowed(c, "sgreenberg@hh-cp.com") or c.get("open_to_all"), slug
 

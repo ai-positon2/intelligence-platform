@@ -3684,6 +3684,43 @@ CLIENTS = {
         "performance_dashboard": {"google": "2133861213", "meta_env": "MCHALE_META_ACCOUNT_ID", "meta_name": "mchale"},
         "hide_history": True,
     },
+    "inspireaesthetics": {
+        "slug":     "inspireaesthetics",
+        "name":     "Inspire Aesthetics",
+        "short":    "Inspire",
+        "website":  "https://inspireaesthetics.com/",
+        # Email domains allowed in addition to @position2.com (always allowed). Not open_to_all.
+        "domains":  ["inspireaesthetics.com"],
+        # Single addresses allowed (exact match, nothing else on their domain): the agency contact.
+        "emails":   ["scott@sales-linker.com"],
+        "accent":   "#4ade80",
+        "accent2":  "#5b9dff",
+        "tagline":  "Your ads and leads, in one place.",
+        "blurb":    "",
+        "agents":   ["performance", "ad-previews"],
+        # Ad Previews: the Railway ad preview dashboard (the eight Google Ads accounts), passed through /inspireaesthetics/agents/ad-previews/dashboard/.
+        # The Railway dashboard is open today; when it gets a password (DASH_PASSWORD_INSPIRE there), the same password in
+        # INSPIRE_ADS_DASH_PASSWORD lets the portal through while the Railway address itself stays closed.
+        "ad_preview_url": "https://adsdashboard.up.railway.app/inspire/",
+        "ad_preview_password_env": "INSPIRE_ADS_DASH_PASSWORD",
+        # Performance dashboard (templates/inspire_performance.html, tracker/inspire_dashboard.py): the group's eight practices, Google Ads
+        # by practice (these customer ids, the ad preview dashboard's clients.json "inspire") and the Liine leads sheet
+        # (INSPIRE_LEADS_SHEET_ID, default the Inspire Leads Data Dump).
+        "performance_dashboard": {"kind": "inspire", "google_ids": ["1887900641", "4092701899", "6374556990", "7395576762",
+                                                                   "2048733325", "1105892184", "1300586568", "1472407899"]},
+        "agent_overrides": {"performance": {
+            "pill2": "Google Ads, Local Services and Liine",
+            "lead": ("Calls, forms and online bookings from Liine next to Google Ads and Local Services spend, week by week and month by "
+                     "month, for every practice."),
+            "trips": [
+                {"t": "What it does", "d": "Shows the weekly call outcomes, Google Ads performance and Local Services performance for each practice."},
+                {"t": "How it works", "d": "Reads Google Ads and the Liine leads sheet, read only. Only counts are shown, never a patient's name, phone or email."},
+                {"t": "Best for", "d": "Seeing what each practice's ads bring in and how many leads become opportunities."},
+            ],
+            "tags": ["Google Ads", "Local Services", "Liine"],
+        }},
+        "hide_history": True,
+    },
 }
 
 @app.template_filter("nodash")
@@ -3748,6 +3785,8 @@ def _client_agent_view(slug, client=None):
     a = _CLIENT_ONLY_AGENTS.get(slug) or APP_AGENTS_BY_SLUG.get(slug)
     if not a:
         return None
+    # A client can reword an agent for its own portal (the performance dashboard reads different sources per client).
+    a = dict(a, **((client or {}).get("agent_overrides") or {}).get(slug, {}))
     has_dash = bool(client and (_client_dashboard_path(client, slug)
                                 or _client_live_dashboard(client, slug)))
     is_ext = bool(_client_external_tool(client, slug))
@@ -3935,7 +3974,8 @@ def _client_agent_dashboard(client_slug, agent_slug):
     # McHale's performance dashboard: the page draws from the gated data route below.
     if _client_live_dashboard(client, agent_slug) and agent_slug == "performance":
         resp = make_response(render_template(
-            "mchale_performance.html", user=_get_user(), client=client,
+            "inspire_performance.html" if (client.get("performance_dashboard") or {}).get("kind") == "inspire" else "mchale_performance.html",
+            user=_get_user(), client=client,
             data_url="/%s/agents/%s/dashboard/data" % (client_slug, agent_slug)))
         resp.headers.update({"Cache-Control": "no-cache, no-store, must-revalidate",
                              "Pragma": "no-cache", "Expires": "0"})
@@ -3971,8 +4011,11 @@ def _client_dashboard_data(client_slug, agent_slug):
     if agent_slug == "slot-checker":
         return _slot_checker_data_json(force)
     if agent_slug == "performance":
-        from tracker import mchale_dashboard
-        resp = jsonify(mchale_dashboard.payload(client["performance_dashboard"], force=force))
+        if client["performance_dashboard"].get("kind") == "inspire":
+            from tracker import inspire_dashboard as perf
+        else:
+            from tracker import mchale_dashboard as perf
+        resp = jsonify(perf.payload(client["performance_dashboard"], force=force))
         resp.headers["Cache-Control"] = "no-store"
         return resp
     if agent_slug == "creative-analysis":
