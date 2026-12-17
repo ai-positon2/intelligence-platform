@@ -320,9 +320,12 @@ def _feed_id(drive):
         raise LiineSheetError("The platform could not look for the '%s' sheet (%s)." % (FEED_TITLE, _why(e)))
     files = got.get("files", [])
     if not files:
-        raise LiineSheetError("The platform cannot see a sheet named '%s'. Create it in the Drive folder the platform already reads (it shares that "
-                              "folder with %s), with the formula the dashboard's setup note gives, and it appears here by itself."
-                              % (FEED_TITLE, _sa_email() or "its service account"))
+        from tracker.paid_liine import FOLDER_ID
+        raise LiineSheetError("The platform cannot see a sheet named '%s'. Put it (a copy of the Data Dump's needed columns) in this Drive folder, "
+                              "which is already shared with the platform (%s): https://drive.google.com/drive/folders/%s . A sheet that stays in "
+                              "someone's own Drive is not visible to it, and the Data Dump itself cannot be shared with the platform. Once it is in "
+                              "the folder it appears here by itself."
+                              % (FEED_TITLE, _sa_email() or "its service account", FOLDER_ID))
     return files[0]["id"]
 
 

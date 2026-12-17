@@ -294,6 +294,7 @@ def test_no_feed_sheet_says_what_to_create_and_where(monkeypatch):
     with pytest.raises(liine.LiineSheetError) as e:
         liine.read(service=lambda: (_Sheets([]), _Drive([])))
     assert "Inspire Leads Feed" in str(e.value) and "bot@example.iam.gserviceaccount.com" in str(e.value)
+    assert "drive.google.com/drive/folders/1XGlTlyxeunMH1ARJOnzQ7e6wU32y2yQv" in str(e.value) and "cannot be shared" in str(e.value)
 
 
 def test_a_feed_that_cannot_read_the_data_dump_says_to_allow_access(monkeypatch):
