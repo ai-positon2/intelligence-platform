@@ -11,11 +11,13 @@ A caller's name, phone or email is never copied: only the columns named below ar
 
 Connection (set on the server, never in code):
   GOOGLE_SA_JSON            the platform's service account (already used by the other Sheets reads)
-  INSPIRE_LEADS_SHEET_ID    optional: the feed sheet's id. Without it the sheet named "Inspire Leads Feed" that the service account can see is used.
+  INSPIRE_LEADS_SHEET_ID    optional: a sheet id to read in full instead (a feed sheet, see below).
 
-The Inspire Leads Data Dump itself cannot be shared with the service account (Position2's sharing policy). So a small sheet named
-"Inspire Leads Feed" lives in a Drive folder the service account already reads, and pulls only the columns this module needs from the
-Data Dump with IMPORTRANGE (no name, email, phone or transcript column), see FEED_FORMULA. It updates itself when the Data Dump does.
+The source is the Inspire Leads Data Dump itself (DATA_DUMP_ID), once it is shared with the service account as a viewer. It is read
+column by column: the header row is read first, only the columns this module needs are fetched (see DUMP_COLUMNS), so a name, email,
+phone or transcript column is never requested. If the Data Dump is not shared (Position2's sharing policy may forbid it), a small sheet
+named "Inspire Leads Feed" in a Drive folder the service account already reads can stand in for it: it pulls the same columns with
+IMPORTRANGE, see FEED_FORMULA. The Data Dump is tried first, then the feed.
 """
 from __future__ import annotations
 
@@ -37,6 +39,11 @@ FEED_TITLE = "Inspire Leads Feed"
 FEED_FORMULA = ('={CHOOSECOLS(IMPORTRANGE("%(id)s","\'Liine Google Calls\'!A1:AY"),3,4,8,17,18,36,37,39,44,47,48,49,50);'
                 'CHOOSECOLS(IMPORTRANGE("%(id)s","\'Liine Google Forms\'!A2:AY"),3,4,8,17,18,36,37,39,44,47,48,49,50)}' % {"id": DATA_DUMP_ID})
 TTL_S = 1800
+# The header names (normalised) of the only columns read from the Data Dump. Anything else, above all Name, Email, Phone_Number and
+# Call_Transcript, is never fetched.
+DUMP_COLUMNS = {"calls": {"calltype", "interactiontype", "date", "date1", "initialmarketingchannel", "lasttouchmarketingchannel",
+                          "initialdivision", "lasttouchdivision", "reasonnotbooked", "type", "category", "count", "sources"},
+                "crm": {"source", "opportunity", "leadstatus", "leadtype", "type", "date", "count", "sources"}}
 
 # The rows of the deck's "Google Ads WoW Calls Data Performance" table, in its order. "Other" is only shown when something lands there.
 CATEGORIES = ["Opportunity", "Job Inquiry", "Call Back", "Reschedule", "General", "Spam", "Wrong", "Unknown", "Other"]
@@ -320,9 +327,9 @@ def _feed_id(drive):
         raise LiineSheetError("The platform could not look for the '%s' sheet (%s)." % (FEED_TITLE, _why(e)))
     files = got.get("files", [])
     if not files:
-        raise LiineSheetError("The platform cannot see a sheet named '%s'. Create it in the Drive folder the platform already reads (it shares that "
-                              "folder with %s), with the formula the dashboard's setup note gives, and it appears here by itself."
-                              % (FEED_TITLE, _sa_email() or "its service account"))
+        raise LiineSheetError("The platform cannot open the Inspire Leads Data Dump yet. Share that sheet as a viewer with %s and this fills in by "
+                              "itself. Only the columns the dashboard counts are read, never a name, phone, email or transcript."
+                              % (_sa_email() or "the platform's service account"))
     return files[0]["id"]
 
 
@@ -335,9 +342,83 @@ def _why(e):
     return ("%s " % status if status else "") + re.sub(r"\s+", " ", re.sub(r"https?://\S+", "", msg)).strip()[:240]
 
 
+class _Unshared(Exception):
+    """The Data Dump cannot be opened by the service account (not shared with it)."""
+
+
+def _col_letter(i):
+    s = ""
+    i += 1
+    while i:
+        i, r = divmod(i - 1, 26)
+        s = chr(65 + r) + s
+    return s
+
+
+def _q(title):
+    return "'%s'" % title.replace("'", "''")
+
+
+def _read_dump(svc, sid):
+    """Tabs read straight from the Data Dump, header names kept, only the DUMP_COLUMNS columns. Raises _Unshared when it cannot be opened."""
+    try:
+        meta = svc.spreadsheets().get(spreadsheetId=sid, fields="sheets.properties.title").execute()
+    except Exception as e:  # noqa: BLE001
+        if getattr(getattr(e, "resp", None), "status", None) in (403, 404):
+            raise _Unshared()
+        raise LiineSheetError("The Inspire Leads Data Dump could not be read right now (%s)." % _why(e))
+    titles = [t["properties"]["title"] for t in meta.get("sheets", [])]
+    crm = [t for t in titles if re.match(r"^crm\b", t.strip(), re.I)][:1]
+    liine_tabs = [t for t in titles if re.match(r"^liine\b", t.strip(), re.I)]
+    wanted = liine_tabs + crm
+    if not liine_tabs:
+        raise LiineSheetError("The Inspire Leads Data Dump has no 'Liine' tabs.")
+    try:
+        heads = svc.spreadsheets().values().batchGet(spreadsheetId=sid, ranges=["%s!1:1" % _q(t) for t in wanted], majorDimension="ROWS").execute()
+        picks = []                                       # (tab, [(column index, header), ...])
+        for t, vr in zip(wanted, heads.get("valueRanges", [])):
+            row = (vr.get("values") or [[]])[0]
+            ok = DUMP_COLUMNS["crm" if t in crm else "calls"]
+            seen, cols = set(), []
+            for i, h in enumerate(row):
+                n = norm(h)
+                if n in ok and n not in seen:
+                    seen.add(n)
+                    cols.append((i, h))
+            picks.append((t, cols))
+        ranges = ["%s!%s:%s" % (_q(t), _col_letter(i), _col_letter(i)) for t, cols in picks for i, _ in cols]
+        got = svc.spreadsheets().values().batchGet(spreadsheetId=sid, ranges=ranges, majorDimension="COLUMNS", valueRenderOption="UNFORMATTED_VALUE",
+                                                  dateTimeRenderOption="SERIAL_NUMBER").execute() if ranges else {"valueRanges": []}
+    except Exception as e:  # noqa: BLE001
+        if getattr(getattr(e, "resp", None), "status", None) in (403, 404):
+            raise _Unshared()
+        raise LiineSheetError("The Inspire Leads Data Dump could not be read (%s)." % _why(e))
+    vrs = iter(got.get("valueRanges", []))
+    tabs = []
+    for t, cols in picks:
+        data = [((next(vrs, {}).get("values") or [[]])[0]) for _ in cols]
+        n = max([len(c) for c in data] or [0])
+        rows = [[(c[r] if r < len(c) else "") for c in data] for r in range(n)]
+        if rows:
+            rows[0] = [h for _, h in cols]               # the header names, exactly as in the sheet
+        tabs.append((t, rows))
+    return tabs, wanted, bool(crm)
+
+
 def read(service=None):
-    """The counts from the feed sheet's Liine rows. Raises LiineSheetError with words the page can show."""
+    """The counts from the Data Dump's Liine rows (or, failing that, the feed sheet's). Raises LiineSheetError with words the page can show."""
     svc, drive = (service or _services)()
+    if not (os.environ.get("INSPIRE_LEADS_SHEET_ID") or "").strip():
+        try:
+            tabs, wanted, has_crm = _read_dump(svc, DATA_DUMP_ID)
+        except _Unshared:
+            tabs = None
+        if tabs is not None:
+            if not any(len(v) > 1 for t, v in tabs if not re.match(r"^crm\b", t.strip(), re.I)):
+                raise LiineSheetError("The Inspire Leads Data Dump has no Liine rows to read.")
+            out = aggregate(tabs)
+            out["tabs"], out["crm"], out["source"] = wanted, has_crm, "data dump"
+            return out
     sid = _feed_id(drive)
     try:
         meta = svc.spreadsheets().get(spreadsheetId=sid, fields="sheets.properties.title").execute()
