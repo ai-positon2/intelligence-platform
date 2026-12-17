@@ -4396,6 +4396,9 @@ def p2_docs():
     return _docs_headers(make_response(render_template(
         "docs.html", user=_get_user(), areas=docs_overview.AREAS, steps=docs_overview.STEPS,
         good=docs_overview.GOOD_TO_KNOW, assistants=docs_overview.ASSISTANTS,
+        doors=docs_overview.DOORS, sign_in=docs_overview.SIGN_IN, built=docs_overview.BUILT,
+        services=docs_overview.SERVICES, smart=docs_overview.SMART, portal_how=docs_overview.PORTAL_HOW,
+        updates=docs_overview.UPDATES, next_up=docs_overview.NEXT,
         portals=docs_overview.portals(CLIENTS, APP_AGENTS), n=docs_overview.counts(CLIENTS))))
 
 @app.route("/p2/docs/technical")

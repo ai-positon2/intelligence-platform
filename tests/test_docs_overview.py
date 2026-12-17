@@ -115,6 +115,72 @@ def all_copy():
     return out
 
 
+def infra_copy():
+    out = []
+    for lst in (O.DOORS, O.SIGN_IN, O.BUILT, O.SMART, O.PORTAL_HOW, O.NEXT):
+        for it in lst:
+            out += [v for v in it.values()]
+    for g in O.SERVICES:
+        out += [g["t"]] + list(g["items"])
+    for u in O.UPDATES:
+        out += [u["when"], u["d"]]
+    return out
+
+
+# the tour names the real products (Railway, GitHub, PostgreSQL) but never code, files, settings or secrets
+INFRA_JARGON = ["api", "endpoint", "env var", "environment variable", "oauth", "token", "cron", "sql", "gaql", "json", "regex",
+                "webhook", "iframe", "sso", "admin roster", "gradient", "kubernetes", "dsn"]
+
+
+def test_the_website_and_build_sections_stay_readable():
+    texts = infra_copy()
+    assert len(texts) > 60
+    for t in texts:
+        assert isinstance(t, str) and t.strip(), t
+        assert not re.search(r"[`{}<>_]|\.py\b|\.js\b|\.html\b|\.db\b|/api/|/p2/|https?://", t), t
+        assert not re.search(r"\b[A-Z]{3,}_[A-Z_]{3,}\b", t), t
+        assert "—" not in t and "–" not in t and " - " not in t, t
+        low = " " + re.sub(r"[^a-z ]", " ", t.lower()) + " "
+        for w in INFRA_JARGON:
+            assert " %s " % w not in low and " %ss " % w not in low, (w, t)
+    for lst in (O.SIGN_IN, O.BUILT, O.SMART, O.PORTAL_HOW, O.NEXT):
+        for it in lst:
+            assert 3 <= len(it["t"]) <= 60 and it["d"].endswith("."), it["t"]
+            assert 40 <= len(it["d"]) <= 330, (it["t"], len(it["d"]))
+    for u in O.UPDATES:
+        assert u["d"].endswith(".") and 30 <= len(u["d"]) <= 260, u["when"]
+    assert len(O.DOORS) == 4
+
+
+def test_the_new_sections_are_on_the_page_for_every_employee():
+    for who in (ADMIN, STAFF):
+        h = client(who).get("/p2/docs").get_data(as_text=True)
+        for sid in ("site", "built", "behind", "portals", "good", "next"):
+            assert 'id="%s"' % sid in h and 'href="#%s"' % sid in h, sid
+        for lst in (O.DOORS, O.SIGN_IN, O.BUILT, O.SMART, O.PORTAL_HOW, O.NEXT):
+            for it in lst:
+                for v in it.values():
+                    assert str(escape(v)) in h, v
+        for g in O.SERVICES:
+            for i in g["items"]:
+                assert str(escape(i)) in h, i
+        for u in O.UPDATES:
+            assert str(escape(u["d"])) in h
+        assert h.count("<details>") == len(O.SMART)
+
+
+def test_the_page_matches_what_the_platform_really_does():
+    """The tour states facts that live in code. If one changes, this fails and the sentence must be re-checked."""
+    src = open(os.path.join(ROOT, "app.py"), encoding="utf-8").read()
+    assert "def position2_required" in src and "def admin_required" in src
+    assert "ADMIN_EMAILS" in src
+    assert any(c.get("open_to_all") for c in appmod.CLIENTS.values())       # the "open to anyone who signs in" portal
+    assert all(c.get("agents") is not None for c in appmod.CLIENTS.values())
+    for step in O.BUILT + O.SIGN_IN:
+        assert step["t"] and step["d"]
+    assert "Railway" in " ".join(b["d"] for b in O.BUILT)
+
+
 JARGON = ["api", "endpoint", "env var", "environment variable", "postgres", "database", "flask", "railway", "oauth", "token", "cron",
           "sql", "gaql", "json", "csv", "regex", "deploy", "repo", "commit", "github", "webhook", "backend", "frontend",
           "llm", "prompt", "script", "iframe", "sso", "admin roster"]

@@ -11,7 +11,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&family=Bricolage+Grotesque:opsz,wght@12..96,400..800&display=swap" rel="stylesheet" />
   <script src="/static/js/theme.js"></script>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/docs.css') }}?v=3">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/docs_guide.css') }}?v=2">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/docs_guide.css') }}?v=3">
 </head>
 <body class="dx-page gd-page">
 
@@ -68,9 +68,13 @@
     <div class="gd-wrap gd-nav-in">
       <a href="#what">What it is</a>
       <a href="#how">How it works</a>
+      <a href="#site">The website</a>
+      <a href="#built">How it is built</a>
       {% for a in areas %}<a href="#{{ a.id }}">{{ a.name }}</a>{% endfor %}
+      <a href="#behind">Behind the agents</a>
       <a href="#portals">Client portals</a>
       <a href="#good">Good to know</a>
+      <a href="#next">What is next</a>
     </div>
   </nav>
 
@@ -100,6 +104,37 @@
       <div class="gd-steps">
         {% for s in steps %}
         <div class="gd-step"><span class="gd-stepn">{{ s.n }}</span><h3>{{ s.t }}</h3><p>{{ s.d }}</p></div>
+        {% endfor %}
+      </div>
+    </section>
+
+    <section id="site" class="gd-sec gd-keep">
+      <h2>How the website works</h2>
+      <p class="gd-intro">One website, four doors. Which one you use depends on who you are, and everyone signs in with Google.</p>
+      <div class="gd-doors">
+        {% for d in doors %}
+        <div class="gd-door"><span class="gd-stepn">{{ loop.index }}</span><h3>{{ d.name }}</h3><p class="gd-who2">{{ d.who }}</p><p>{{ d.sees }}</p></div>
+        {% endfor %}
+      </div>
+      <div class="gd-notes gd-notes-2">
+        {% for g in sign_in %}
+        <div class="gd-note"><h3>{{ g.t }}</h3><p>{{ g.d }}</p></div>
+        {% endfor %}
+      </div>
+    </section>
+
+    <section id="built" class="gd-sec gd-keep">
+      <h2>How it is built</h2>
+      <p class="gd-intro">A short, non-technical tour of what sits behind the pages.</p>
+      <div class="gd-notes gd-notes-2">
+        {% for g in built %}
+        <div class="gd-note"><h3>{{ g.t }}</h3><p>{{ g.d }}</p></div>
+        {% endfor %}
+      </div>
+      <h3 class="gd-sub">Services it connects to</h3>
+      <div class="gd-svc">
+        {% for g in services %}
+        <div class="gd-svc-g"><b>{{ g.t }}</b><span>{% for i in g['items'] %}<i>{{ i }}</i>{% endfor %}</span></div>
         {% endfor %}
       </div>
     </section>
@@ -134,9 +169,24 @@
 
     <div id="noMatch" class="gd-nomatch" hidden>Nothing matches that. Try a simpler word, like budget, audit or LinkedIn.</div>
 
+    <section id="behind" class="gd-sec gd-keep">
+      <h2>Behind the agents</h2>
+      <p class="gd-intro">A few of the questions people ask most, answered briefly. Tap one to open it.</p>
+      <div class="gd-faq">
+        {% for q in smart %}
+        <details><summary>{{ q.t }}</summary><p>{{ q.d }}</p></details>
+        {% endfor %}
+      </div>
+    </section>
+
     <section id="portals" class="gd-sec gd-keep">
       <h2>Client portals</h2>
       <p class="gd-intro">A portal is a private page for one client, with our branding and theirs. It shows only the agents that client needs, so they can see their own results without seeing anyone else's.</p>
+      <div class="gd-notes gd-notes-3">
+        {% for g in portal_how %}
+        <div class="gd-note"><h3>{{ g.t }}</h3><p>{{ g.d }}</p></div>
+        {% endfor %}
+      </div>
       <div class="gd-grid gd-grid-3">
         {% for p in portals %}
         <a class="gd-portal" href="{{ p.href }}">
@@ -165,6 +215,21 @@
       <h2>Good to know</h2>
       <div class="gd-notes">
         {% for g in good %}
+        <div class="gd-note"><h3>{{ g.t }}</h3><p>{{ g.d }}</p></div>
+        {% endfor %}
+      </div>
+    </section>
+
+    <section id="next" class="gd-sec gd-keep">
+      <h2>What has happened and what is next</h2>
+      <div class="gd-time">
+        {% for u in updates %}
+        <div class="gd-ev"><span class="gd-when">{{ u.when }}</span><p>{{ u.d }}</p></div>
+        {% endfor %}
+      </div>
+      <h3 class="gd-sub">Still on the list</h3>
+      <div class="gd-notes gd-notes-2">
+        {% for g in next_up %}
         <div class="gd-note"><h3>{{ g.t }}</h3><p>{{ g.d }}</p></div>
         {% endfor %}
       </div>
