@@ -56,7 +56,7 @@
   if (copyAll) copyAll.addEventListener("click", function () {
     var label = copyAll.querySelector("span"), old = label.textContent;
     copyAll.disabled = true; label.textContent = "Copying...";
-    fetch("/p2/docs/raw", { credentials: "same-origin", cache: "no-store" })
+    fetch("/p2/docs/technical/raw", { credentials: "same-origin", cache: "no-store" })
       .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.text(); })
       .then(function (t) { return copyText(t).then(function () { say("Copied " + Math.round(t.length / 1024) + " KB of Markdown"); }); })
       .catch(function () { say("Could not copy the file"); })

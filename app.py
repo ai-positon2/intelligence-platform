@@ -4379,12 +4379,11 @@ def p2_playbook_chapter(slug):
     return render_template("context.html", user=_get_user(), chapters=CX_CHAPTERS,
                             chapter=CX_CHAPTERS[idx], prev_chapter=prev_chapter, next_chapter=next_chapter)
 
-# ── /p2/docs: the platform's context file as a page ─────────────────────────────────────
-# Renders the newest docs/CONTEXT_FOR_NEW_CHAT_V<n>.md in full (tracker/docs_page.py), so landing a new version of that file
-# is all it takes to update the page. Open to every Position2 employee (position2_required: staff only, never external /app
-# members). It was admin only for its first day; the file names the admin roster, the open security items and every
-# environment variable, so if that is ever too much for the whole team, swap position2_required back to admin_required
-# on the two routes and move the menu link back inside the is_admin block of _admin_menu.html.
+# ── /p2/docs: the plain-English platform guide, and the full technical notes behind it ──────────────
+# /p2/docs is written copy for every Position2 employee (position2_required: staff only, never external /app members). It lives in
+# tracker/docs_overview.py; its tests fail if an agent is added to a hub page without a line there. The engineering context file
+# (docs/CONTEXT_FOR_NEW_CHAT_V<n>.md, rendered in full by tracker/docs_page.py) stays at /p2/docs/technical for admins only: it names
+# the admin roster, the open security items and every environment variable.
 def _docs_headers(resp):
     resp.headers["Cache-Control"] = "private, no-store"
     resp.headers["X-Robots-Tag"] = "noindex, nofollow"
@@ -4393,16 +4392,25 @@ def _docs_headers(resp):
 @app.route("/p2/docs")
 @position2_required
 def p2_docs():
+    from tracker import docs_overview
+    return _docs_headers(make_response(render_template(
+        "docs.html", user=_get_user(), areas=docs_overview.AREAS, steps=docs_overview.STEPS,
+        good=docs_overview.GOOD_TO_KNOW, assistants=docs_overview.ASSISTANTS,
+        portals=docs_overview.portals(CLIENTS, APP_AGENTS), n=docs_overview.counts(CLIENTS))))
+
+@app.route("/p2/docs/technical")
+@admin_required
+def p2_docs_technical():
     from tracker import docs_page
     doc = docs_page.load()
     if not doc:
         abort(404)
-    return _docs_headers(make_response(render_template("docs.html", user=_get_user(), doc=doc)))
+    return _docs_headers(make_response(render_template("docs_technical.html", user=_get_user(), doc=doc)))
 
-@app.route("/p2/docs/raw")
-@position2_required
-def p2_docs_raw():
-    """The same file as plain Markdown, for the Copy and Download buttons."""
+@app.route("/p2/docs/technical/raw")
+@admin_required
+def p2_docs_technical_raw():
+    """The technical file as plain Markdown, for the Copy and Download buttons."""
     from tracker import docs_page
     doc = docs_page.load()
     if not doc:

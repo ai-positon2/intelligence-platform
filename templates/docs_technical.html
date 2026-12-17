@@ -4,13 +4,13 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="robots" content="noindex, nofollow" />
-  <title>Platform Docs · Intelligence</title>
+  <title>Technical Docs · Intelligence</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&family=Bricolage+Grotesque:opsz,wght@12..96,400..800&display=swap" rel="stylesheet" />
   <script src="/static/js/theme.js"></script>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/docs.css') }}?v=2">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/docs.css') }}?v=3">
 </head>
 <body class="dx-page">
 
@@ -23,7 +23,7 @@
         <span class="dx-logo"><img src="/static/logo-lockup.svg?v=1" alt="arena by Position2"></span>
       </a>
       <div class="dx-crumb">
-        <a href="/p2/hub">Hub</a><span class="dx-sep">/</span><span class="dx-cur">Platform Docs</span>
+        <a href="/p2/hub">Hub</a><span class="dx-sep">/</span><a href="/p2/docs">Platform Docs</a><span class="dx-sep">/</span><span class="dx-cur">Technical</span>
       </div>
     </div>
     <div class="dx-top-right">
@@ -79,9 +79,9 @@
 
     <main class="dx-main">
       <header class="dx-hero">
-        <div class="dx-kick"><span class="dx-dot"></span>Platform docs · v{{ doc.version }}</div>
+        <div class="dx-kick"><span class="dx-dot"></span>Technical docs · v{{ doc.version }} · admins only</div>
         <h1>{{ doc.title }}</h1>
-        <p class="dx-lede">The full context file for the platform, drawn as it is written: every section, table and note. Paste it at the start of a new chat to give an assistant the whole picture.</p>
+        <p class="dx-lede">The full engineering context file, drawn as it is written. Paste it at the start of a new chat to give an assistant the whole picture. The plain-English guide for the team is at <a href="/p2/docs" style="color:var(--acc2)">Platform Docs</a>.</p>
         <div class="dx-chips">
           <span class="dx-chip"><b>{{ "{:,}".format(doc.words) }}</b> words</span>
           <span class="dx-chip"><b>{{ doc.sections }}</b> sections</span>
@@ -92,7 +92,7 @@
           <button type="button" class="dx-btn dx-primary" id="copyAll">
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>
             <span>Copy as Markdown</span></button>
-          <a class="dx-btn" href="/p2/docs/raw" download="{{ doc.filename }}">
+          <a class="dx-btn" href="/p2/docs/technical/raw" download="{{ doc.filename }}">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg>
             <span>Download .md</span></a>
         </div>
@@ -124,6 +124,6 @@ document.addEventListener('click', function(e) {
   }
 });
 </script>
-<script src="{{ url_for('static', filename='js/docs.js') }}?v=1" defer></script>
+<script src="{{ url_for('static', filename='js/docs.js') }}?v=2" defer></script>
 </body>
 </html>

@@ -1,4 +1,4 @@
-"""/p2/docs draws the newest docs/CONTEXT_FOR_NEW_CHAT_V<n>.md in full.
+"""/p2/docs/technical draws the newest docs/CONTEXT_FOR_NEW_CHAT_V<n>.md in full (admins only; the plain-English guide at /p2/docs has its own tests).
 
 The point of the page is that nothing in the file goes missing, so the main test compares the words of the file with the words
 of the page. The rest: the newest version is the one served, raw HTML in the file can never run, the page is admins only, and the
@@ -134,36 +134,28 @@ def test_duplicate_headings_get_their_own_ids_and_tables_scroll_inside_the_page(
 
 # ── the routes ─────────────────────────────────────────────────────────────
 
-def test_every_position2_employee_gets_the_whole_document_and_outsiders_do_not():
+def test_an_admin_gets_the_whole_technical_document_and_nobody_else_does():
     doc = D.load()
-    r = client(ADMIN).get("/p2/docs")
+    r = client(ADMIN).get("/p2/docs/technical")
     assert r.status_code == 200
     h = r.get_data(as_text=True)
-    assert doc["title"] in h and 'id="doc"' in h and "Copy as Markdown" in h and "/p2/docs/raw" in h
+    assert doc["title"] in h and 'id="doc"' in h and "Copy as Markdown" in h and "/p2/docs/technical/raw" in h
     for s in doc["toc"]:
         assert 'href="#%s"' % s["id"] in h
     assert "no-store" in r.headers["Cache-Control"] and "noindex" in r.headers["X-Robots-Tag"] and 'content="noindex' in h
-    assert client(STAFF).get("/p2/docs").status_code == 200            # any Position2 employee, admin or not
-    assert 'id="doc"' in client(STAFF).get("/p2/docs").get_data(as_text=True)
-    assert client("someone@example.com").get("/p2/docs").status_code in (302, 303)
-    assert client().get("/p2/docs").status_code in (302, 303)                     # signed out: sent to sign in, nothing drawn
+    assert client(STAFF).get("/p2/docs/technical").status_code == 403      # the file names the admin roster and every setting
+    assert client("someone@example.com").get("/p2/docs/technical").status_code in (302, 303)
+    assert client().get("/p2/docs/technical").status_code in (302, 303)
 
 
-def test_the_raw_file_is_served_to_staff_only_and_is_the_file_exactly():
-    r = client(ADMIN).get("/p2/docs/raw")
+def test_the_raw_file_is_served_to_admins_only_and_is_the_file_exactly():
+    r = client(ADMIN).get("/p2/docs/technical/raw")
     assert r.status_code == 200 and r.headers["Content-Type"].startswith("text/plain") and "utf-8" in r.headers["Content-Type"]
     assert r.get_data(as_text=True) == source()
-    assert client(STAFF).get("/p2/docs/raw").get_data(as_text=True) == source()
-    assert client("someone@example.com").get("/p2/docs/raw").status_code in (302, 303)
-    assert client().get("/p2/docs/raw").status_code in (302, 303)
-
-
-def test_the_menu_links_the_docs_for_every_employee():
-    def menu(is_admin):
-        with appmod.app.test_request_context("/"):
-            return appmod.render_template("_admin_menu.html", is_admin=is_admin)
-    assert 'href="/p2/docs"' in menu(True) and "Platform Docs" in menu(True)
-    assert 'href="/p2/docs"' in menu(False) and "Platform Docs" in menu(False)
+    assert client(STAFF).get("/p2/docs/technical/raw").status_code == 403
+    assert client("someone@example.com").get("/p2/docs/technical/raw").status_code in (302, 303)
+    assert client().get("/p2/docs/technical/raw").status_code in (302, 303)
+    assert client(ADMIN).get("/p2/docs/raw").status_code == 404           # the old address is gone
 
 
 # ── the script and the stylesheet ──────────────────────────────────────────
@@ -172,7 +164,7 @@ def test_the_page_script_parses_and_the_page_loads_what_it_needs():
     js = os.path.join(ROOT, "static", "js", "docs.js")
     r = subprocess.run(["node", "--check", js], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
-    page = open(os.path.join(ROOT, "templates", "docs.html"), encoding="utf-8").read()
+    page = open(os.path.join(ROOT, "templates", "docs_technical.html"), encoding="utf-8").read()
     for el in sorted(set(re.findall(r'getElementById\("([A-Za-z]+)"\)', open(js, encoding="utf-8").read()))):
         assert 'id="%s"' % el in page, el
     assert "js/docs.js" in page and "css/docs.css" in page and "—" not in page and "—" not in open(js, encoding="utf-8").read()

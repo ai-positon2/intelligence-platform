@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Platform Docs · Intelligence</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&family=Bricolage+Grotesque:opsz,wght@12..96,400..800&display=swap" rel="stylesheet" />
+  <script src="/static/js/theme.js"></script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/docs.css') }}?v=3">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/docs_guide.css') }}?v=1">
+</head>
+<body class="dx-page gd-page">
+
+  <div class="dx-topbar">
+    <div class="dx-top-left">
+      <a href="/p2/hub" class="dx-brand" aria-label="Hub">
+        <span class="dx-logo"><img src="/static/logo-lockup.svg?v=1" alt="arena by Position2"></span>
+      </a>
+      <div class="dx-crumb">
+        <a href="/p2/hub">Hub</a><span class="dx-sep">/</span><span class="dx-cur">Platform Docs</span>
+      </div>
+    </div>
+    <div class="dx-top-right">
+      <div class="user-menu" id="userMenu">
+        <div class="user-pill" id="userPill" onclick="toggleMenu()">
+          <div class="user-avatar">
+            {% if user.picture %}<img src="{{ user.picture }}" alt="" />
+            {% else %}{{ (user.name or 'U')[:2]|upper }}{% endif %}
+          </div>
+          <span class="user-name">{{ user.given_name or user.name or 'User' }}</span>
+          <span class="pill-chevron">▼</span>
+        </div>
+        <div class="user-dropdown" id="userDropdown">
+          <div class="dd-header">
+            <div class="dd-name">{{ user.name or 'User' }}</div>
+            <div class="dd-email">{{ user.email }}</div>
+          </div>
+          <div class="dd-items">{% include "_admin_menu.html" %}</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <header class="gd-hero">
+    <div class="gd-wrap">
+      <div class="dx-kick"><span class="dx-dot"></span>Platform guide</div>
+      <h1>Intelligence, explained simply</h1>
+      <p class="gd-lede">Intelligence is Position2's own set of smart tools. Each one does a single job, like checking an ad account or finding the right person to contact, and gives you a clear answer fast.</p>
+      <div class="dx-chips">
+        <span class="dx-chip"><b>{{ n.total }}</b> agents and tools</span>
+        <span class="dx-chip"><b>3</b> areas</span>
+        <span class="dx-chip"><b>{{ n.portals }}</b> client portals</span>
+      </div>
+      <div class="gd-find">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+        <input type="search" id="find" placeholder="Find an agent, like audit, budget or LinkedIn" autocomplete="off" spellcheck="false" aria-label="Find an agent">
+        <button type="button" id="findClear" class="gd-clear" aria-label="Clear" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
+    </div>
+  </header>
+
+  <nav class="gd-nav" id="gdNav" aria-label="Sections">
+    <div class="gd-wrap gd-nav-in">
+      <a href="#what">What it is</a>
+      <a href="#how">How it works</a>
+      {% for a in areas %}<a href="#{{ a.id }}">{{ a.name }}</a>{% endfor %}
+      <a href="#portals">Client portals</a>
+      <a href="#good">Good to know</a>
+    </div>
+  </nav>
+
+  <main class="gd-wrap gd-main">
+
+    <section id="what" class="gd-sec gd-keep">
+      <h2>What is Intelligence?</h2>
+      <div class="gd-prose">
+        <p>Think of Intelligence as a team of specialist assistants. We call each one an <strong>agent</strong>. An agent reads live information from places like Google Ads, Meta, LinkedIn and Google Search Console, does the heavy digging, and hands you a clear answer, a report or a list of things to fix.</p>
+        <p>You sign in with your Position2 Google account and start from the hub. It has three areas, one for each kind of work the team does.</p>
+      </div>
+      <div class="gd-areas">
+        {% for a in areas %}
+        <a href="#{{ a.id }}" class="gd-area gd-{{ a.id }}">
+          <span class="gd-ico">{% if a.id == 'strategic' %}<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>{% elif a.id == 'paid' %}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5M4 19h16"/><path d="M8 15l4-4 3 3 5-6"/></svg>{% else %}<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>{% endif %}</span>
+          <span class="gd-area-name">{{ a.name }}</span>
+          <span class="gd-area-tag">{{ a.tag }}</span>
+          <span class="gd-area-who">{{ a.who }}</span>
+          <span class="gd-area-count">{{ n[a.id] }} {{ 'tools' if a.id == 'seo' else 'agents' }}</span>
+        </a>
+        {% endfor %}
+      </div>
+    </section>
+
+    <section id="how" class="gd-sec gd-keep">
+      <h2>How it works</h2>
+      <div class="gd-steps">
+        {% for s in steps %}
+        <div class="gd-step"><span class="gd-stepn">{{ s.n }}</span><h3>{{ s.t }}</h3><p>{{ s.d }}</p></div>
+        {% endfor %}
+      </div>
+    </section>
+
+    {% for a in areas %}
+    <section id="{{ a.id }}" class="gd-sec gd-area-sec gd-{{ a.id }}" data-area>
+      <div class="gd-area-head">
+        <div class="gd-area-title">
+          <span class="gd-dot"></span>
+          <h2>{{ a.name }}</h2>
+        </div>
+        <p class="gd-area-line"><b>{{ a.tag }}.</b> {{ a.who }}</p>
+        <p class="gd-intro">{{ a.intro }}</p>
+        <a class="gd-open" href="{{ a.href }}">Open {{ a.name }} <span aria-hidden="true">→</span></a>
+      </div>
+      {% for g in a.groups %}
+      <div class="gd-group" data-group>
+        <h3>{{ g.title }}</h3>
+        <div class="gd-grid">
+          {% for it in g['items'] %}
+          <a class="gd-agent" href="{{ it.href }}" data-q="{{ (it.name ~ ' ' ~ it.line ~ ' ' ~ g.title)|lower }}">
+            <span class="gd-an">{{ it.name }}</span>
+            <span class="gd-al">{{ it.line }}</span>
+            <span class="gd-go" aria-hidden="true">Open →</span>
+          </a>
+          {% endfor %}
+        </div>
+      </div>
+      {% endfor %}
+    </section>
+    {% endfor %}
+
+    <div id="noMatch" class="gd-nomatch" hidden>Nothing matches that. Try a simpler word, like budget, audit or LinkedIn.</div>
+
+    <section id="portals" class="gd-sec gd-keep">
+      <h2>Client portals</h2>
+      <p class="gd-intro">A portal is a private page for one client, with our branding and theirs. It shows only the agents that client needs, so they can see their own results without seeing anyone else's.</p>
+      <div class="gd-grid gd-grid-3">
+        {% for p in portals %}
+        <a class="gd-portal" href="{{ p.href }}">
+          <span class="gd-an">{{ p.name }}</span>
+          <span class="gd-feats">{% for f in p.features %}<i>{{ f }}</i>{% endfor %}</span>
+          <span class="gd-who">{{ p.who }}</span>
+        </a>
+        {% endfor %}
+      </div>
+    </section>
+
+    <section class="gd-sec gd-keep">
+      <h2>Help inside the platform</h2>
+      <div class="gd-grid">
+        {% for it in assistants %}
+        <a class="gd-agent" href="{{ it.href }}">
+          <span class="gd-an">{{ it.name }}</span>
+          <span class="gd-al">{{ it.line }}</span>
+          <span class="gd-go" aria-hidden="true">Open →</span>
+        </a>
+        {% endfor %}
+      </div>
+    </section>
+
+    <section id="good" class="gd-sec gd-keep">
+      <h2>Good to know</h2>
+      <div class="gd-notes">
+        {% for g in good %}
+        <div class="gd-note"><h3>{{ g.t }}</h3><p>{{ g.d }}</p></div>
+        {% endfor %}
+      </div>
+    </section>
+
+    <footer class="gd-foot gd-keep">
+      <p>Spotted something that looks off, or want a new agent? Tell the team that builds Intelligence.</p>
+      {% if is_admin %}<p class="gd-adminlink">Admins: the full engineering notes are at <a href="/p2/docs/technical">Technical Docs</a>.</p>{% endif %}
+    </footer>
+  </main>
+
+  <button type="button" class="dx-top" id="toTop" aria-label="Back to top" hidden>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+
+<script>
+function toggleMenu() {
+  var pill = document.getElementById('userPill'), dd = document.getElementById('userDropdown');
+  var open = dd.classList.contains('open');
+  pill.classList.toggle('open', !open); dd.classList.toggle('open', !open);
+}
+document.addEventListener('click', function(e) {
+  var menu = document.getElementById('userMenu');
+  if (menu && !menu.contains(e.target)) {
+    document.getElementById('userPill').classList.remove('open');
+    document.getElementById('userDropdown').classList.remove('open');
+  }
+});
+</script>
+<script src="{{ url_for('static', filename='js/docs_guide.js') }}?v=1" defer></script>
+</body>
+</html>
