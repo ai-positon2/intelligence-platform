@@ -17,10 +17,10 @@ html[data-theme="light"]{
   --acc:#4f46e5; --acc2:#4338ca; --accbg:rgba(79,70,229,.09); --accbd:rgba(79,70,229,.32);
   --code:rgba(79,70,229,.09); --codefg:#3730a3; --pre:#f1f3fa; --hit:rgba(250,204,21,.5); --hitcur:rgba(245,158,11,.85);
 }
-html{background:var(--bg);scroll-behavior:auto;scroll-padding-top:84px;overflow-x:hidden}
+html{background:var(--bg);scroll-behavior:auto;scroll-padding-top:84px;overflow-x:clip}   /* clip, not hidden: hidden turns the page into a scroll container and breaks position:sticky */
 html[data-theme="dark"],html:not([data-theme]){background:var(--bg)}
 body.dx-page{margin:0;min-height:100vh;font-family:'Space Grotesk',system-ui,sans-serif;color:var(--ink2);background:transparent;
-  overflow-x:hidden;-webkit-font-smoothing:antialiased}
+  overflow-x:clip;-webkit-font-smoothing:antialiased}
 body.dx-page::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
   background:radial-gradient(ellipse 70% 40% at 15% 0%,rgba(99,102,241,.10),transparent 60%)}
 html[data-theme="light"] body.dx-page::before{background:radial-gradient(ellipse 70% 40% at 15% 0%,rgba(99,102,241,.08),transparent 60%)}

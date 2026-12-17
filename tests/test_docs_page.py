@@ -176,6 +176,10 @@ def test_the_page_script_parses_and_the_page_loads_what_it_needs():
     assert "js/docs.js" in page and "css/docs.css" in page and "—" not in page and "—" not in open(js, encoding="utf-8").read()
     css = open(os.path.join(ROOT, "static", "css", "docs.css"), encoding="utf-8").read()
     assert "—" not in css and 'html[data-theme="light"]' in css
+    # overflow hidden on html or body makes the page a scroll container, which silently breaks the sticky topbar and contents rail
+    for sel in ("html{", "body.dx-page{"):
+        block = css.split(sel, 1)[1].split("}", 1)[0]
+        assert "overflow-x:hidden" not in block.replace(" ", ""), sel
 
 
 def test_the_markdown_library_is_a_declared_requirement():
