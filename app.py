@@ -3667,7 +3667,7 @@ CLIENTS = {
         # Email domains allowed in addition to @position2.com (always allowed). Not open_to_all.
         "domains":  ["mchalelandscape.com"],
         # Single addresses allowed (exact match, nothing else on their domain): the client's agency contact.
-        "emails":   ["sgreenberg@hh-cp.com"],
+        "emails":   ["sgreenberg@hh-cp.com", "caitlinp@mchalelandscape.com", "scott@sales-linker.com"],
         "accent":   "#4ade80",
         "accent2":  "#5b9dff",
         "tagline":  "Your ads and leads, in one place.",

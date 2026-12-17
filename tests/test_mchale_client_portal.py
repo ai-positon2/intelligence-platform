@@ -52,14 +52,14 @@ def test_signed_out_is_bounced_to_login():
 
 
 def test_who_gets_in():
-    for ok in ("a.b@mchalelandscape.com", "A.B@McHaleLandscape.com", "team@position2.com", "sgreenberg@hh-cp.com", "SGreenberg@HH-CP.com"):
+    for ok in ("a.b@mchalelandscape.com", "A.B@McHaleLandscape.com", "team@position2.com", "sgreenberg@hh-cp.com", "SGreenberg@HH-CP.com", "caitlinp@mchalelandscape.com", "scott@sales-linker.com", "Scott@Sales-Linker.com"):
         assert _client(ok).get(HOME).status_code == 200, ok
 
 
 def test_who_is_kept_out():
     for no in ("x@gmail.com", "a@mchalelandscape.com.evil.com", "a@notmchalelandscape.com", "a@sub.mchalelandscape.com",
                "a@evilmchalelandscape.com", "sgreenberg@hh-cp.com.evil.com", "sgreenberg2@hh-cp.com", "other@hh-cp.com",
-               "xsgreenberg@hh-cp.com", "sgreenberg@hh-cp.co", "a@position.com", "a@soteriskin.com", "a@betabionics.com"):
+               "xsgreenberg@hh-cp.com", "sgreenberg@hh-cp.co", "other@sales-linker.com", "scott@sales-linker.com.evil.com", "xscott@sales-linker.com", "a@position.com", "a@soteriskin.com", "a@betabionics.com"):
         c = _client(no)
         for path in (HOME, AG + "/use", DASH, DATA):
             assert c.get(path).status_code == 403, (no, path)
