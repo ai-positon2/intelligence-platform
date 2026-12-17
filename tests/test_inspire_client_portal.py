@@ -140,7 +140,7 @@ def test_the_deck_wording_and_columns_are_on_the_page():
 
 
 # ── Liine rows to counts ────────────────────────────────────────────────────
-HEAD = ["Call_Id", "Call_Type", "Interaction_Type", "Date_1", "Initial_Touch_Marketing_Channel", "initial_division", "Type", "Category",
+HEAD = ["Call_Id", "Call_Type", "Interaction_Type", "Date_1", "Initial_Marketing_Channel", "initial_division", "Type", "Category",
         "Reason_Not_Booked", "Count", "Sources", "Caller_Name", "Phone", "Email"]
 
 
@@ -251,32 +251,89 @@ class _Denied(Exception):
     content = b'{"error":{"message":"The caller does not have permission"}}'
 
 
-def test_read_takes_only_the_liine_tabs(monkeypatch):
+class _Drive:
+    def __init__(self, files):
+        self.files_, self.asked = files, []
+
+    def files(self):
+        return self
+
+    def list(self, **kw):
+        self.asked.append(kw.get("q"))
+        return _Req(lambda: {"files": self.files_})
+
+
+FEED = [{"id": "feed1", "name": "Inspire Leads Feed"}]
+
+
+def test_read_takes_the_feed_sheets_liine_rows_and_finds_it_by_name(monkeypatch):
+    monkeypatch.delenv("INSPIRE_LEADS_SHEET_ID", raising=False)
     sh = _Sheets(["Liine Google Calls", "Liine Google Forms", "CRM Form Data", "Sheet3"],
                  {"Liine Google Calls": [HEAD, row("2026-12-08", "Epstein", "Google Ads", "call", "Opportunity")],
                   "Liine Google Forms": [HEAD, row("2026-12-09", "Epstein", "Google Ads", "form", "General")]})
-    out = liine.read(service=lambda: sh)
+    drive = _Drive(FEED)
+    out = liine.read(service=lambda: (sh, drive))
     assert out["tabs"] == ["Liine Google Calls", "Liine Google Forms"] and sum(r[6] for r in out["rows"]) == 2
+    assert "Inspire Leads Feed" in drive.asked[0]
 
 
-def test_a_sheet_that_is_not_shared_says_who_to_share_it_with(monkeypatch):
+def test_the_feed_may_be_one_tab_with_any_name_and_blank_rows_are_ignored(monkeypatch):
+    monkeypatch.delenv("INSPIRE_LEADS_SHEET_ID", raising=False)
+    sh = _Sheets(["Sheet1"], {"Sheet1": [HEAD, row("2026-12-08", "Epstein", "Google Ads", "call", "Opportunity"), ["", "", ""], []]})
+    out = liine.read(service=lambda: (sh, _Drive(FEED)))
+    assert out["tabs"] == ["Sheet1"] and out["skipped"]["no_date"] == 0 and sum(r[6] for r in out["rows"]) == 1
+
+
+def test_a_set_sheet_id_is_used_without_looking_in_drive(monkeypatch):
+    monkeypatch.setenv("INSPIRE_LEADS_SHEET_ID", "abc")
+    drive = _Drive([])
+    sh = _Sheets(["Sheet1"], {"Sheet1": [HEAD, row("2026-12-08", "Epstein", "Google Ads", "call", "Opportunity")]})
+    assert liine.read(service=lambda: (sh, drive))["rows"] and drive.asked == []
+
+
+def test_no_feed_sheet_says_what_to_create_and_where(monkeypatch):
+    monkeypatch.delenv("INSPIRE_LEADS_SHEET_ID", raising=False)
     monkeypatch.setenv("GOOGLE_SA_JSON", json.dumps({"client_email": "bot@example.iam.gserviceaccount.com"}))
-    sh = _Sheets([], fail=_Denied())
     with pytest.raises(liine.LiineSheetError) as e:
-        liine.read(service=lambda: sh)
-    assert "bot@example.iam.gserviceaccount.com" in str(e.value) and "view only" in str(e.value)
+        liine.read(service=lambda: (_Sheets([]), _Drive([])))
+    assert "Inspire Leads Feed" in str(e.value) and "bot@example.iam.gserviceaccount.com" in str(e.value)
+
+
+def test_a_feed_that_cannot_read_the_data_dump_says_to_allow_access(monkeypatch):
+    monkeypatch.delenv("INSPIRE_LEADS_SHEET_ID", raising=False)
+    with pytest.raises(liine.LiineSheetError) as e:
+        liine.read(service=lambda: (_Sheets(["Sheet1"], {"Sheet1": [["#REF!"]]}), _Drive(FEED)))
+    assert "Allow access" in str(e.value)
+
+
+def test_an_unshared_feed_names_the_service_account(monkeypatch):
+    monkeypatch.delenv("INSPIRE_LEADS_SHEET_ID", raising=False)
+    monkeypatch.setenv("GOOGLE_SA_JSON", json.dumps({"client_email": "bot@example.iam.gserviceaccount.com"}))
+    with pytest.raises(liine.LiineSheetError) as e:
+        liine.read(service=lambda: (_Sheets([], fail=_Denied()), _Drive(FEED)))
+    assert "bot@example.iam.gserviceaccount.com" in str(e.value)
+
+
+def test_the_feed_formula_keeps_only_the_needed_columns_and_never_a_name_phone_or_email():
+    f = liine.FEED_FORMULA
+    assert f.count("IMPORTRANGE") == 2 and "'Liine Google Calls'!A1:AY" in f and "'Liine Google Forms'!A2:AY" in f
+    cols = [int(x) for x in re.search(r"\),([0-9,]+)\);", f).group(1).split(",")]
+    assert cols == [3, 4, 8, 17, 18, 36, 37, 39, 44, 47, 48, 49, 50]
+    for pii in (10, 11, 12, 41):                      # Name J, Email K, Phone_Number L, Call_Transcript AO
+        assert pii not in cols
 
 
 def test_report_never_raises_and_keeps_the_last_good_read(monkeypatch):
+    monkeypatch.delenv("INSPIRE_LEADS_SHEET_ID", raising=False)
     real = REAL_REPORT
     liine._cache.update(at=0.0, value=None)
     sh_ok = _Sheets(["Liine Google Calls"], {"Liine Google Calls": [HEAD, row("2026-12-08", "Epstein", "Google Ads", "call", "Opportunity")]})
-    good = real(force=True, service=lambda: sh_ok, now=1000.0)
+    good = real(force=True, service=lambda: (sh_ok, _Drive(FEED)), now=1000.0)
     assert good["connected"] is True and good["rows"]
-    bad = real(force=True, service=lambda: _Sheets([], fail=_Denied()), now=2000.0)
+    bad = real(force=True, service=lambda: (_Sheets([], fail=_Denied()), _Drive(FEED)), now=2000.0)
     assert bad["connected"] is True                      # the earlier good read stands while the sheet is unreachable
     liine._cache.update(at=0.0, value=None)
-    assert real(force=True, service=lambda: _Sheets([], fail=_Denied()), now=3000.0)["connected"] is False
+    assert real(force=True, service=lambda: (_Sheets([], fail=_Denied()), _Drive(FEED)), now=3000.0)["connected"] is False
     liine._cache.update(at=0.0, value=None)
 
 
