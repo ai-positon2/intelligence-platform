@@ -4379,6 +4379,35 @@ def p2_playbook_chapter(slug):
     return render_template("context.html", user=_get_user(), chapters=CX_CHAPTERS,
                             chapter=CX_CHAPTERS[idx], prev_chapter=prev_chapter, next_chapter=next_chapter)
 
+# ── /p2/docs: the platform's context file as a page ─────────────────────────────────────
+# Renders the newest docs/CONTEXT_FOR_NEW_CHAT_V<n>.md in full (tracker/docs_page.py), so landing a new version of that file
+# is all it takes to update the page. Admins only: the file names the admin roster, the open security items and every
+# environment variable, which is more than the whole team needs, and the page sits one line from opening to all staff
+# (swap admin_required for position2_required on these two routes).
+def _docs_headers(resp):
+    resp.headers["Cache-Control"] = "private, no-store"
+    resp.headers["X-Robots-Tag"] = "noindex, nofollow"
+    return resp
+
+@app.route("/p2/docs")
+@admin_required
+def p2_docs():
+    from tracker import docs_page
+    doc = docs_page.load()
+    if not doc:
+        abort(404)
+    return _docs_headers(make_response(render_template("docs.html", user=_get_user(), doc=doc)))
+
+@app.route("/p2/docs/raw")
+@admin_required
+def p2_docs_raw():
+    """The same file as plain Markdown, for the Copy and Download buttons."""
+    from tracker import docs_page
+    doc = docs_page.load()
+    if not doc:
+        abort(404)
+    return _docs_headers(Response(doc["raw"], mimetype="text/plain", headers={"Content-Type": "text/plain; charset=utf-8"}))
+
 @app.route("/p2/context")
 def p2_context():
     """Legacy URL, kept as a redirect so old bookmarks and links still work."""
