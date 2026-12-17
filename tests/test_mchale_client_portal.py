@@ -52,14 +52,14 @@ def test_signed_out_is_bounced_to_login():
 
 
 def test_who_gets_in():
-    for ok in ("a.b@mchalelandscape.com", "A.B@McHaleLandscape.com", "team@position2.com", "sgreenberg@hh-cp.com", "SGreenberg@HH-CP.com", "caitlinp@mchalelandscape.com", "scott@sales-linker.com", "Scott@Sales-Linker.com"):
+    for ok in ("a.b@mchalelandscape.com", "A.B@McHaleLandscape.com", "team@position2.com", "sgreenberg@hh-cp.com", "SGreenberg@HH-CP.com", "anyone@hh-cp.com", "Anyone@HH-CP.com", "caitlinp@mchalelandscape.com", "scott@sales-linker.com", "Scott@Sales-Linker.com"):
         assert _client(ok).get(HOME).status_code == 200, ok
 
 
 def test_who_is_kept_out():
     for no in ("x@gmail.com", "a@mchalelandscape.com.evil.com", "a@notmchalelandscape.com", "a@sub.mchalelandscape.com",
-               "a@evilmchalelandscape.com", "sgreenberg@hh-cp.com.evil.com", "sgreenberg2@hh-cp.com", "other@hh-cp.com",
-               "xsgreenberg@hh-cp.com", "sgreenberg@hh-cp.co", "other@sales-linker.com", "scott@sales-linker.com.evil.com", "xscott@sales-linker.com", "a@position.com", "a@soteriskin.com", "a@betabionics.com"):
+               "a@evilmchalelandscape.com", "sgreenberg@hh-cp.com.evil.com", "a@sub.hh-cp.com", "a@nothh-cp.com",
+               "a@hh-cp.co", "other@sales-linker.com", "scott@sales-linker.com.evil.com", "xscott@sales-linker.com", "a@position.com", "a@soteriskin.com", "a@betabionics.com"):
         c = _client(no)
         for path in (HOME, AG + "/use", DASH, DATA):
             assert c.get(path).status_code == 403, (no, path)
@@ -69,7 +69,7 @@ def test_who_is_kept_out():
 def test_the_single_address_list_is_exact_and_touches_no_other_client():
     allowed = appmod._client_allowed
     mc = appmod.CLIENTS["mchale"]
-    assert allowed(mc, "sgreenberg@hh-cp.com") and not allowed(mc, "someone@hh-cp.com") and not allowed(mc, "")
+    assert allowed(mc, "sgreenberg@hh-cp.com") and allowed(mc, "someone@hh-cp.com") and not allowed(mc, "")
     assert not allowed(mc, None)
     for slug, c in appmod.CLIENTS.items():
         if slug not in ("mchale", "inspireaesthetics"):          # inspire has an agency address of its own (tests/test_inspire_client_portal.py)
@@ -208,7 +208,7 @@ def test_ad_previews_pass_through_the_mchale_dashboard_behind_the_gate(monkeypat
 def test_ad_previews_are_closed_to_outsiders_and_admin_paths_stay_closed(monkeypatch):
     monkeypatch.setattr(appmod.requests, "request", lambda *a, **k: pytest.fail("must not reach the dashboard"))
     assert _client().get(AP_DASH, follow_redirects=False).status_code in (302, 401, 403)
-    for no in ("x@gmail.com", "a@mchalelandscape.com.evil.com", "other@hh-cp.com"):
+    for no in ("x@gmail.com", "a@mchalelandscape.com.evil.com", "other@hh-cp.com.evil.com"):
         assert _client(no).get(AP_DASH).status_code == 403, no
     c = _client("a@mchalelandscape.com")
     for sub in ("api/comments/new", "api/comments/delete", "healthz", "../x"):
