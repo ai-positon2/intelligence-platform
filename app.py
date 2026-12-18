@@ -3201,7 +3201,8 @@ def _inject_app_agents():
     _u = _get_user() or {}
     _is_admin = (_u.get("email", "").lower() in ADMIN_EMAILS)
     return {"app_agents": _visible_app_agents(), "google_client_id": GOOGLE_CLIENT_ID,
-            "is_admin": _is_admin, "is_staff": _is_staff_email(_u.get("email")), "paid_hidden": PAID_HIDDEN_SLUGS}
+            "is_admin": _is_admin, "is_staff": _is_staff_email(_u.get("email")), "paid_hidden": PAID_HIDDEN_SLUGS,
+            "paid_admin_only": ({} if _is_admin else ADMIN_ONLY_PAID_AGENTS)}
 
 @app.route("/app")
 @login_required
@@ -4702,6 +4703,37 @@ def _pm_user_email():
 
 def _pm_is_admin():
     return _pm_user_email() in ADMIN_EMAILS
+
+
+# ── Admin-only Paid Marketing agents (2026-12-18) ─────────────────────────────────────────────────────────────────────────
+# Competitor Analysis is closed to everyone but ADMIN_EMAILS while it is being sorted out. One wall for the whole agent, so a route added to it
+# later is shut the same day: every page and API path below is refused to a signed-in Position2 user who is not an admin (a page answers with the
+# "admins only" page, an API with a 403 and JSON). It is a before_request, not a decorator on each route, so the routes themselves stay as they
+# were. Not signed in, or not staff, is left to the routes' own position2_required (sign in, or back to /app). To let everyone back in, empty the
+# dict. The ids are the Master Agent catalogue's (tracker/vimi_catalog.py), which stops listing and reading them for a non-admin.
+ADMIN_ONLY_PAID_AGENTS = {"competitor-analysis": (_PM_PREFIX + "/competitor-analysis", _PM_PREFIX + "/api/compete/")}
+ADMIN_ONLY_PAID_MESSAGE = "Competitor Analysis is open to admins only for now. If you need it, ask Krishna."
+
+
+def _admin_only_paid_hit(path):
+    """The id of the admin-only agent this path belongs to, or None."""
+    for agent_id, roots in ADMIN_ONLY_PAID_AGENTS.items():
+        for root in roots:
+            if path == root or path.startswith(root.rstrip("/") + "/"):
+                return agent_id
+    return None
+
+
+@app.before_request
+def _admin_only_paid_wall():
+    if not ADMIN_ONLY_PAID_AGENTS or not _admin_only_paid_hit(request.path):
+        return None
+    email = _pm_user_email()
+    if not email or not _is_staff_email(email) or email in ADMIN_EMAILS:
+        return None            # signed out and non-staff are sent on by the route's own check; admins go through
+    if "/api/" in request.path:
+        return jsonify(error=ADMIN_ONLY_PAID_MESSAGE, kind="admin-only"), 403
+    return render_template("403.html", message=ADMIN_ONLY_PAID_MESSAGE, back="/p2/paid-marketing", back_label="Back to Paid Marketing"), 403
 
 
 def _pm_store_error(e):
@@ -7491,8 +7523,8 @@ class _MasterNotes:
 def _master_tools_factory(email, user=None):
     """(make, hidden, admin, user). `user` is who the reads are made as: the person asking, or, when a turn is started again after a deploy, its owner."""
     from tracker import master_tools
-    hidden = set(PAID_HIDDEN_SLUGS)
     admin = email in ADMIN_EMAILS
+    hidden = set(PAID_HIDDEN_SLUGS) | (set() if admin else set(ADMIN_ONLY_PAID_AGENTS))
     user = dict(user if user is not None else (_get_user() or {}))
     knowledge = _vimi_knowledge()
 
@@ -24991,8 +25023,8 @@ def _vimi_prepare(body, email):
     memories = [str(m)[:300] for m in (body.get("memories") or [])[:30] if isinstance(m, str) and m.strip()]
     acct_view = str(body.get("account") or "")
     acct_view = acct_view if acct_view in ("healthcare", "csg") else ""
-    hidden = set(PAID_HIDDEN_SLUGS)
     admin = email in ADMIN_EMAILS
+    hidden = set(PAID_HIDDEN_SLUGS) | (set() if admin else set(ADMIN_ONLY_PAID_AGENTS))
     user = dict(_get_user() or {})
 
     def tools_factory():
