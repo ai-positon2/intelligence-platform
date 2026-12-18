@@ -8271,6 +8271,21 @@ def paid_meta_pixel_diagnostics():
     return jsonify(paid_track_probe.probe(act, lambda path, params: paid_meta._get(path, params, paid_store)))
 
 
+@app.route("/p2/paid-marketing/api/gads-lsa-probe")
+@admin_required
+def paid_gads_lsa_probe():
+    """An admin's read-only probe of what Google Ads answers for one customer id about Local Services Ads: the account, its campaigns, LSA spend by month, LSA lead counts
+    (tracker/paid_gads_lsa_probe.py; no contact details are read). ?account=<Google customer id>."""
+    from tracker import paid_gads, paid_gads_lsa_probe, paid_store
+    acct = re.sub(r"\D", "", str(request.args.get("account") or ""))
+    if not paid_gads.ID_RE.match(acct):
+        return jsonify(error="Give ?account=<10 digit Google customer id>."), 400
+    problem = paid_gads.config_problem()
+    if problem:
+        return jsonify(error=problem), 503
+    return jsonify(paid_gads_lsa_probe.probe(acct, lambda cid, gaql: paid_gads.search(cid, gaql, paid_store)))
+
+
 @app.route("/p2/paid-marketing/api/adstrength/suggest", methods=["POST"])
 @position2_required
 def paid_adstrength_suggest():
