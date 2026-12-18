@@ -287,8 +287,8 @@ def plan(entries, open_rows, master, hub, default, agents):
 
     def slot(account_id, agent=None):
         own = (agents.get(agent) or {}).get("channel") if agent else None
-        if own:                                          # a monitor with a Slack channel of its own (Conversion Goal Alert): its alerts go there, whatever the client's route is
-            r = {"key": "channel:" + own, "client": None, "slack": own, "emails": [], "floor": "P2", "own": True}
+        if own:                                          # a monitor with a Slack channel of its own (Conversion Goal Alert): its alerts go there, whatever the client's route is, and by email to the default list
+            r = {"key": "channel:" + own, "client": None, "slack": own, "emails": list(default["emails"]), "floor": "P2", "own": True}
             return routes.setdefault(r["key"], {"route": r, "name": agents[agent]["label"], "items": [], "skipped": [], "resolved": 0})
         r = route_for(master, hub, default, account_id)
         return routes.setdefault(r["key"], {"route": r, "name": (r["client"] or {}).get("name", "") if r["key"] != DEFAULT else "", "items": [], "skipped": [], "resolved": 0})

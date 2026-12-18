@@ -193,9 +193,17 @@ def test_the_hub_sends_this_agents_alerts_to_its_channel_and_the_others_to_the_d
     out = hub.plan(entries, [], {"clients": {}}, {"routes": {}}, default, pm.AGENTS)["routes"]
     assert set(out) == {"default", "channel:C0B322RN6SG"}
     own = out["channel:C0B322RN6SG"]
-    assert own["route"]["slack"] == "C0B322RN6SG" and own["route"]["emails"] == [] and own["name"] == "Conversion Goal Alert"
+    assert own["route"]["slack"] == "C0B322RN6SG" and own["route"]["emails"] == ["a@x.com"] and own["name"] == "Conversion Goal Alert"
     assert [i["accountId"] for i in own["items"]] == ["111"] and own["resolved"] == 1
     assert [i["accountId"] for i in out["default"]["items"]] == ["222"] and out["default"]["resolved"] == 0
+
+
+def test_this_agents_alerts_are_emailed_to_the_default_list_as_well_as_posted_in_its_channel():
+    entries = [{"agent": "convgoal", "label": "Conversion Goal Alert", "pending": [pending("convgoal", "111")], "resolved": [], "run": {}}]
+    out = hub.plan(entries, [], {"clients": {}}, {"routes": {}}, {"slackChannel": "C_DEFAULT", "emails": ["a@x.com", "b@x.com"]}, pm.AGENTS)["routes"]
+    r = out["channel:C0B322RN6SG"]["route"]
+    assert r["slack"] == "C0B322RN6SG" and r["emails"] == ["a@x.com", "b@x.com"]
+    assert hub._destination(r) == {"emails": ["a@x.com", "b@x.com"], "slackChannel": "C0B322RN6SG"}
 
 
 def test_a_client_channel_does_not_take_this_agents_alerts():
