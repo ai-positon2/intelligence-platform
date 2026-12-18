@@ -10,7 +10,7 @@ a person can open and fix:
 
 Each run also saves what the audience lists held that day (tracker/paid_track.py snapshot_of), which is what a later day's lists are held against: a list is judged from the second day.
 An account that cannot be read is listed as unreadable so nothing open is resolved by a read that could not see. A part of the read that failed for an account (its conversion actions, its audience
-lists, the customer data terms, the offline upload log, the pixels) is handed to the engine as a hold: the issues of the rules that part feeds stay open instead of being resolved by a read that
+lists, the customer data terms, the offline upload log, the pixels, the pixel events) is handed to the engine as a hold: the issues of the rules that part feeds stay open instead of being resolved by a read that
 could not see them, and are not alerted as new the next day.
 """
 from __future__ import annotations
@@ -36,8 +36,9 @@ def fingerprint(account_id, key):
 
 # What each soft part of the read feeds: the rules (issue kinds) that cannot be judged while it is unread. A part is unread when it is None; the platform that never reads a part (Meta has no
 # conversion actions, terms or uploads; Google has no pixels) does not hold it.
-PART_RULES = {"actions": ("action_stopped",), "lists": ("list_lost", "list_shrunk"), "terms": ("terms",), "uploads": ("upload_stale",), "pixels": ("pixel_stale", "pixel_unavailable")}
-PLATFORM_PARTS = {"google": ("actions", "lists", "terms", "uploads"), "meta": ("lists", "pixels")}
+PART_RULES = {"actions": ("action_stopped", "action_drop"), "lists": ("list_lost", "list_shrunk"), "terms": ("terms",), "uploads": ("upload_stale",), "pixels": ("pixel_stale", "pixel_unavailable"),
+              "events": ("event_stopped", "event_drop")}
+PLATFORM_PARTS = {"google": ("actions", "lists", "terms", "uploads"), "meta": ("lists", "pixels", "events")}
 
 
 def unread_rules(raw_account, platform):

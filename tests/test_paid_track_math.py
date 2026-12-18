@@ -224,7 +224,7 @@ def test_the_checks_differ_by_platform_and_findings_are_ordered_high_first_with_
     assert [f["rule"] for f in g["findings"]] == ["no_conv", "terms"] and g["counts"] == {"high": 1, "medium": 0, "low": 1} and g["findingCount"] == 2
     assert g["byRule"] == [{"rule": "no_conv", "label": "Conversions stopped", "level": "high", "findings": 1}, {"rule": "terms", "label": "Customer data terms not accepted", "level": "low", "findings": 1}]
     mt = run(acct(pixels=[px("1", "2026-10-20T06:00:00+0000")]), platform="meta")
-    assert [c["key"] for c in mt["checks"]] == ["conversions", "pixels", "lists"]
+    assert [c["key"] for c in mt["checks"]] == ["conversions", "pixels", "events", "lists"]
 
 
 def test_every_rule_has_a_level_an_area_a_label_and_a_fix_and_what_is_not_measured_is_written_down():

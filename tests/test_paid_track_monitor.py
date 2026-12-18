@@ -191,7 +191,7 @@ def test_an_account_read_for_the_first_time_after_the_baseline_does_not_alert_wh
 # ── A part of the read that failed ──────────────────────────────────────────
 
 GOOGLE_READ = {"actions": [], "lists": [], "terms": True, "uploads": {"hasUploadActions": False}, "pixels": None}
-META_READ = {"actions": None, "lists": [], "terms": None, "uploads": None, "pixels": []}
+META_READ = {"actions": None, "lists": [], "terms": None, "uploads": None, "pixels": [], "events": {}}
 QUIET = {"small", "more"}
 
 
@@ -201,11 +201,12 @@ def test_every_rule_but_the_two_of_the_days_belongs_to_a_soft_part_of_the_read()
 
 def test_the_rules_of_a_part_that_failed_to_read_are_held_with_the_quiet_and_the_counted_issues():
     assert tm.unread_rules(GOOGLE_READ, "google") == set() and tm.unread_rules(META_READ, "meta") == set()
-    for part, rules in (("actions", {"action_stopped"}), ("lists", {"list_lost", "list_shrunk"}), ("terms", {"terms"}), ("uploads", {"upload_stale"})):
+    for part, rules in (("actions", {"action_stopped", "action_drop"}), ("lists", {"list_lost", "list_shrunk"}), ("terms", {"terms"}), ("uploads", {"upload_stale"})):
         assert tm.unread_rules(dict(GOOGLE_READ, **{part: None}), "google") == rules | QUIET, part
     assert tm.unread_rules(dict(META_READ, pixels=None), "meta") == {"pixel_stale", "pixel_unavailable"} | QUIET
+    assert tm.unread_rules(dict(META_READ, events=None), "meta") == {"event_stopped", "event_drop"} | QUIET
     assert tm.unread_rules(dict(META_READ, lists=None), "meta") == {"list_lost", "list_shrunk"} | QUIET
-    assert tm.unread_rules(dict(GOOGLE_READ, actions=None, terms=None), "google") == {"action_stopped", "terms"} | QUIET
+    assert tm.unread_rules(dict(GOOGLE_READ, actions=None, terms=None), "google") == {"action_stopped", "action_drop", "terms"} | QUIET
 
 
 def test_a_part_the_platform_never_reads_is_not_held_so_a_fully_read_account_holds_nothing():
@@ -215,7 +216,7 @@ def test_a_part_the_platform_never_reads_is_not_held_so_a_fully_read_account_hol
     assert got["okIds"] == {A["id"], B["id"], M["id"]} and got["hold"] == {}
     w.fail_kinds, w.meta_fail = ("lists", "uploads"), ("pixels",)
     held = spec_of(s, w)[0]["collect"]([A, B, M], [])["hold"]
-    assert held == {A["id"]: {"list_lost", "list_shrunk", "upload_stale"} | QUIET, B["id"]: {"list_lost", "list_shrunk", "upload_stale"} | QUIET, M["id"]: {"pixel_stale", "pixel_unavailable"} | QUIET}
+    assert held == {A["id"]: {"list_lost", "list_shrunk", "upload_stale"} | QUIET, B["id"]: {"list_lost", "list_shrunk", "upload_stale"} | QUIET, M["id"]: {"pixel_stale", "pixel_unavailable", "event_stopped", "event_drop"} | QUIET}
 
 
 def test_a_list_issue_stays_open_while_the_lists_cannot_be_read_and_is_not_alerted_as_new_when_they_can():
