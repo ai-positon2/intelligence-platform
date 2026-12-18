@@ -5,7 +5,7 @@ hold the last days against the 21 before them. Nothing is changed in an account.
 
 Google: the account's cost and conversions by day, its conversion actions and what each recorded by day, its audience lists with their sizes, whether the customer data terms are accepted and the
 offline conversion upload log. The days are the point (a failure there is raised); every other read is soft (a refusal leaves that check out and says so). The account's own time zone decides which
-day is "today". Meta: the campaigns' insights by day (the platform's reader), the ad account's pixels (when each last fired and whether it is unavailable) and its custom audiences' sizes, soft.
+day is "today". Meta: the campaigns' insights by day (the platform's reader), the ad account's pixels (when each last fired and whether it is unavailable), the events each received by day (a purchase, lead or add-to-cart event can stop while the pixel still fires) and its custom audiences' sizes, soft.
 
 The audience lists are held against the monitor's own earlier readings (a daily snapshot per account), so a list is judged from the second day the monitor has seen it. The read is cached like the
 other agents (tracker/paid_geo.py _cached). The field names of the Google queries and the Meta ones are the platforms' documented ones; the ones new here are checked by the admin live query check
@@ -149,7 +149,7 @@ def read_account(account_id, search, now=None):
     terms = None if not terms_rows else _get(terms_rows[0], "customer", "conversionTrackingSetting", "acceptedCustomerDataTerms")
     upload_rows = _soft(warnings, "The offline conversion upload log", lambda: search(account_id, GAQL_UPLOADS)) if actions is not None else None
     return {"days": days, "actions": actions, "lists": lists, "terms": None if terms is None else bool(terms), "uploads": None if upload_rows is None else read_uploads(upload_rows, actions),
-            "pixels": None, "today": local_day(tz, now).isoformat(), "warnings": warnings}
+            "pixels": None, "events": None, "today": local_day(tz, now).isoformat(), "warnings": warnings}
 
 
 # ── Meta ────────────────────────────────────────────────────────────────────
@@ -164,6 +164,40 @@ def meta_audiences_request(act):
 
 def parse_pixels(rows):
     return [{"id": str(p.get("id")), "name": p.get("name") or str(p.get("id")), "lastFired": str(p.get("last_fired_time") or ""), "unavailable": bool(p.get("is_unavailable"))} for p in rows if p.get("id")]
+
+
+def meta_events_request(pixel_id, since):
+    """The events a pixel received, one row per hour: `since` is a unix time."""
+    return "/%s/stats" % pixel_id, {"aggregation": "event", "start_time": int(since), "limit": 500}
+
+
+MAX_PIXELS_FOR_EVENTS = 3
+
+
+def parse_event_days(rows):
+    """{event name: {date: count}} from a pixel's hourly stats rows (each row has start_time and data: [{value, count}])."""
+    out = {}
+    for r in rows:
+        day = str(r.get("start_time") or "")[:10]
+        if not day:
+            continue
+        for d in r.get("data") or []:
+            name = str(d.get("value") or "")
+            if name:
+                by = out.setdefault(name, {})
+                by[day] = by.get(day, 0.0) + _num(d.get("count"))
+    return out
+
+
+def events_of(per_pixel):
+    """{event name: [{date, conv}]}: the pixels' events added up by day, oldest first."""
+    total = {}
+    for got in per_pixel:
+        for name, by in got.items():
+            t = total.setdefault(name, {})
+            for day, n in by.items():
+                t[day] = t.get(day, 0.0) + n
+    return {name: [{"date": d, "conv": n} for d, n in sorted(by.items())] for name, by in total.items()}
 
 
 def parse_audiences(rows):
@@ -200,11 +234,24 @@ def read_meta_account(act, pages, now=None):
         pixels = parse_pixels(pages(*meta_pixels_request(act)))
     except Exception as e:                                                           # noqa: BLE001 (Meta has its own errors; the pixels are soft)
         warnings.append("The pixels could not be read (%s), so that check was skipped." % str(e)[:160])
+    events = None
+    if pixels is not None:
+        events = {}
+        if pixels:
+            since = dt.datetime.combine(utc_today - dt.timedelta(days=READ_DAYS), dt.time(0, 0), tzinfo=dt.timezone.utc).timestamp()
+            got = []
+            try:
+                for px in pixels[:MAX_PIXELS_FOR_EVENTS]:
+                    got.append(parse_event_days(pages(*meta_events_request(px["id"], since))))
+                events = events_of(got)
+            except Exception as e:                                                   # noqa: BLE001 (the events are soft: the pixel's own checks stand without them)
+                events = None
+                warnings.append("The events the pixels received could not be read (%s), so that check was skipped." % str(e)[:160])
     try:
         lists = parse_audiences(pages(*meta_audiences_request(act)))
     except Exception as e:                                                           # noqa: BLE001
         warnings.append("The custom audiences could not be read (%s), so that check was skipped." % str(e)[:160])
-    return {"days": sorted(by.values(), key=lambda d: d["date"]), "actions": None, "lists": lists, "terms": None, "uploads": None, "pixels": pixels, "today": utc_today.isoformat(), "warnings": warnings}
+    return {"days": sorted(by.values(), key=lambda d: d["date"]), "actions": None, "lists": lists, "terms": None, "uploads": None, "pixels": pixels, "events": events, "today": utc_today.isoformat(), "warnings": warnings}
 
 
 def google_raw(account, *, search_fn=None, workers=6, now=None):
@@ -268,7 +315,7 @@ def assemble(raw, account, *, history_fn=None, now=None):
         res = math.analyse(a, history=history_fn(a["id"], today) if history_fn else [], today=today, now=now, platform=platform)
         accounts.append(dict(res, id=a["id"], name=a["name"], currency=a.get("currency") or "USD", platform=platform, today=a.get("today") or "",
                              counts_read={"actions": None if a.get("actions") is None else len(a["actions"]), "lists": None if a.get("lists") is None else len(a["lists"]),
-                                          "pixels": None if a.get("pixels") is None else len(a["pixels"])}))
+                                          "pixels": None if a.get("pixels") is None else len(a["pixels"]), "events": None if a.get("events") is None else len(a["events"])}))
     accounts.sort(key=lambda a: (_RANK[a["status"]], -a["counts"]["high"], -a["counts"]["medium"], -a["counts"]["low"], a["name"].lower()))
     counts = {k: 0 for k in _RANK}
     for a in accounts:

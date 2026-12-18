@@ -140,13 +140,13 @@ def meta_row(cid, day, spend="40", leads="2", objective="OUTCOME_LEADS"):
     return {"campaign_id": cid, "campaign_name": cid, "objective": objective, "date_start": day, "spend": spend, "impressions": "1000", "inline_link_clicks": "100", "actions": [{"action_type": "lead", "value": leads}]}
 
 
-def meta_pages(insights=None, pixels=None, audiences=None, fail=()):
+def meta_pages(insights=None, pixels=None, audiences=None, fail=(), stats=None):
     insights = insights if insights is not None else [meta_row(c, (TODAY - dt.timedelta(days=i)).isoformat()) for i in range(1, 31) for c in ("9", "10")]
     pixels = pixels if pixels is not None else [{"id": "1", "name": "Site", "last_fired_time": "2026-10-22T10:00:00+0000"}]
     audiences = audiences if audiences is not None else [{"id": "5", "name": "Visitors", "approximate_count_lower_bound": 4000}]
 
     def pages(path, params):
-        for kind, suffix, rows in (("pixels", "/adspixels", pixels), ("audiences", "/customaudiences", audiences), ("insights", "/insights", insights)):
+        for kind, suffix, rows in (("pixels", "/adspixels", pixels), ("audiences", "/customaudiences", audiences), ("insights", "/insights", insights), ("events", "/stats", stats or [])):
             if path.endswith(suffix):
                 if kind in fail:
                     raise RuntimeError("Meta says no")
@@ -204,7 +204,7 @@ def test_the_report_names_the_account_and_what_it_found(cache):
     rep = report(searcher(days=dark()))
     a = rep["accounts"][0]
     assert rep["account"]["name"] == "Acme Dental" and rep["account"]["isGroup"] is False and a["id"] == "1234567890" and a["platform"] == "google" and a["today"] == "2026-10-22"
-    assert a["status"] == "fix" and [f["rule"] for f in a["findings"]] == ["no_conv"] and a["counts_read"] == {"actions": 1, "lists": 1, "pixels": None}
+    assert a["status"] == "fix" and [f["rule"] for f in a["findings"]] == ["no_conv"] and a["counts_read"] == {"actions": 1, "lists": 1, "pixels": None, "events": None}
     assert rep["summary"] == {"counts": {"fix": 1, "check": 0, "clean": 0}, "accounts": 1, "high": 1, "medium": 0, "low": 0, "findings": 1, "dark": 1}
     assert [r["rule"] for r in rep["rules"]] == t.math.ORDER and rep["readAt"] and rep["warnings"] == [] and len(rep["notMeasured"]) == 4
     assert rep["thresholds"] == {"expected": 5, "shrinkPercent": 30, "listMin": 1000, "uploadDays": 14, "pixelHours": 48, "baselineDays": 21}
@@ -272,7 +272,7 @@ def test_a_report_for_a_meta_account_reads_its_days_pixels_and_audiences(cache):
     rep = t.report_for("act_1234567", meta_pages_fn=meta_pages(insights=rows, pixels=[{"id": "1", "name": "Site", "last_fired_time": "2026-10-17T10:00:00+0000"}]),
                        meta_account_fn=lambda act: {"name": "Beta Meta", "currency": "EUR"}, today=TODAY, at=AT, search_fn=searcher())
     a = rep["accounts"][0]
-    assert rep["account"]["platform"] == "meta" and a["platform"] == "meta" and a["currency"] == "EUR" and a["counts_read"] == {"actions": None, "lists": 1, "pixels": 1}
+    assert rep["account"]["platform"] == "meta" and a["platform"] == "meta" and a["currency"] == "EUR" and a["counts_read"] == {"actions": None, "lists": 1, "pixels": 1, "events": 0}
     assert {f["rule"]: f["level"] for f in a["findings"]} == {"no_conv": "high", "pixel_stale": "high"} and a["status"] == "fix"
 
 

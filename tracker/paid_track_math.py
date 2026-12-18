@@ -9,6 +9,7 @@ An account is passed in as plain data (see tracker/paid_track.py for how it is r
   terms     Google only: True or False (customer data terms accepted) or None
   uploads   Google only: {hasUploadActions, status, lastUpload} (offline conversions sent from a CRM) or None
   pixels    Meta only: [{id, name, lastFired (ISO time or ""), unavailable}] or None
+  events    Meta only: {event name: [{date, conv}]} the events the pixels received by day (conv is the count), or None
   history   the monitor's earlier daily readings, oldest first: [{day, lists: {id: {name, size}}}]
 
 The last whole days (the days before `today`) are held against the 21 days before them. A figure with too little behind it is never judged: it is listed as one the page could not judge, with the
@@ -32,6 +33,7 @@ HISTORY_DAYS = 14                   # the earlier readings a list is held agains
 UPLOAD_STALE_DAYS = 14
 PIXEL_MEDIUM_HOURS = 48
 PIXEL_HIGH_DAYS = 3
+KEY_EVENTS = {"purchase", "lead", "completeregistration", "schedule", "submitapplication", "contact", "starttrial", "subscribe", "initiatecheckout", "addtocart"}   # events a campaign is likely to optimise for: their stop is high
 SHARE_HIGH = 0.5                    # a conversion action that carried this share of the usual conversions, when it stops, is high
 
 RULES = {
@@ -51,15 +53,21 @@ RULES = {
                      "fix": "The link between the CRM and Google Ads stopped sending: check the upload job, the Google click ID it needs, and the connection (token or integration) in the CRM or the tool that sends them."},
     "pixel_stale": {"level": "medium", "area": "Pixel", "label": "The pixel has not fired lately",
                     "fix": "Open Events Manager and the pixel: the test events tool shows whether the site still fires it. Check the tag on the site (or the tag manager), the domain, and any change to the checkout or the form. Ignore this if the account's campaigns use lead forms or messages only."},
+    "event_stopped": {"level": "medium", "area": "Pixel events", "label": "A pixel event stopped arriving",
+                      "fix": "Open Events Manager, the pixel, then Overview: the event's row says when Meta last received it and from where (the browser or the Conversions API). Check the page or the button that fires it, the Conversions API feed behind it, and Diagnostics for a warning on the event (blocked, deduplication, matching). Place a test event yourself in Test events."},
+    "event_drop": {"level": "medium", "area": "Pixel events", "label": "A pixel event dropped sharply",
+                   "fix": "Compare it with what changed on the site, the checkout or the Conversions API feed in the last week, and open Events Manager Diagnostics for a warning on the event. A drop in one event while the pixel still fires is more often a broken trigger or a blocked event than lost demand."},
+    "action_drop": {"level": "medium", "area": "Conversion actions", "label": "A conversion action dropped sharply",
+                    "fix": "Open Goals, then Conversions, and the action: check the tag or the import behind it and what changed on the page or the form in the last week, then place a test conversion. One action falling while the others hold is usually its own trigger, not demand."},
     "pixel_unavailable": {"level": "high", "area": "Pixel", "label": "The pixel is unavailable",
                           "fix": "Meta marks the pixel unavailable (it was deleted, or the account lost access to it). Open Events Manager, restore access or create a pixel, and put it back on the site."},
 }
-ORDER = ["no_conv", "conv_drop", "action_stopped", "pixel_unavailable", "pixel_stale", "list_lost", "list_shrunk", "upload_stale", "terms"]
+ORDER = ["no_conv", "conv_drop", "action_stopped", "action_drop", "pixel_unavailable", "pixel_stale", "event_stopped", "event_drop", "list_lost", "list_shrunk", "upload_stale", "terms"]
 
 NOT_MEASURED = [
     "Whether the tag is actually on the website: the platforms do not show it. A conversion that stops is the sign this page watches for.",
     "Google Analytics 4 and its own data streams, and what a CRM holds: only what reaches Google Ads or Meta is seen (imported actions, offline uploads).",
-    "Meta's Conversions API and the events the pixel receives: the platform's Meta access does not include the pixel's event counts.",
+    "Meta's Conversions API feed itself, and Meta's own Diagnostics warnings in Events Manager (an event blocked because of how the data sources are categorised, deduplication, matching quality): Meta does not give them to this page. What it sees is the effect, an event that stops arriving or drops while the pixel still fires; an event that Meta blocks from ad delivery but still receives is not seen.",
     "Dashboards (Looker Studio, sheets): whether one is stale cannot be read from here.",
 ]
 
@@ -136,6 +144,21 @@ def _conversions(a, today):
     return [], _check("conversions", "Conversions are being recorded", "ok", "%d in the last 7 days (about %d in a usual week)." % (conv7, round(usual7))), usual7, conv7, cost7
 
 
+def _series_state(days, today, spend_kept, others_alive):
+    """What one series of conversions (a Google action, a pixel event) did lately: (kind, n, rec, usual) with kind "stopped" (nothing in the last n days, n the shortest of 3 and 7 days in which the usual rate
+    promised MIN_EXPECTED), "drop" (the last 7 days at or under DROP_SHARE of a usual week, the spend kept) or "" (fine, or too quiet to judge: usual is then the usual week)."""
+    base = window(days, today, BASE_FROM, BASE_TO, "conv")
+    rate = base / BASE_LEN
+    usual7 = rate * LONG_DAYS
+    for n in (SHORT_DAYS, LONG_DAYS):
+        if rate * n >= MIN_EXPECTED and window(days, today, n, 1, "conv") == 0 and spend_kept and others_alive:
+            return "stopped", n, 0.0, usual7
+    rec7 = window(days, today, LONG_DAYS, 1, "conv")
+    if usual7 >= DROP_MIN_WEEK and rec7 <= usual7 * DROP_SHARE and rec7 > 0 and spend_kept and others_alive:
+        return "drop", LONG_DAYS, rec7, usual7
+    return "", 0, rec7, usual7
+
+
 def _actions(a, today, account_stopped):
     acts = a.get("actions")
     if acts is None:
@@ -143,29 +166,78 @@ def _actions(a, today, account_stopped):
     cost7 = window(a.get("days"), today, LONG_DAYS, 1, "cost")
     total_base = sum(window(x.get("days"), today, BASE_FROM, BASE_TO, "conv") for x in acts) or 0.0
     found, judged, quiet = [], 0, 0
-    for x in acts:
-        if str(x.get("status") or "") == "REMOVED":
-            continue
-        base = window(x.get("days"), today, BASE_FROM, BASE_TO, "conv")
-        usual7 = base / BASE_LEN * LONG_DAYS
-        rec7 = window(x.get("days"), today, LONG_DAYS, 1, "conv")
+    live = [x for x in acts if str(x.get("status") or "") != "REMOVED"]
+    for x in live:
+        usual7 = window(x.get("days"), today, BASE_FROM, BASE_TO, "conv") / BASE_LEN * LONG_DAYS
         if usual7 < MIN_EXPECTED:
             quiet += 1
             continue
         judged += 1
-        if rec7 == 0 and cost7 > 0 and not account_stopped:
-            share = base / total_base if total_base else 0.0
-            hidden = str(x.get("status") or "") == "HIDDEN"
-            found.append(_finding("action_stopped", "action:%s" % x["id"], "The conversion action \"%s\" recorded nothing in 7 days" % (x.get("name") or x["id"]),
+        others = any(window(y.get("days"), today, LONG_DAYS, 1, "conv") > 0 for y in live if y is not x)
+        kind, n, rec, usual = _series_state(x.get("days"), today, cost7 > 0 and not account_stopped, others)
+        if not kind:
+            continue
+        base = window(x.get("days"), today, BASE_FROM, BASE_TO, "conv")
+        share = base / total_base if total_base else 0.0
+        status = str(x.get("status") or "")
+        hidden = status == "HIDDEN"
+        about = ", is %s" % ("hidden (it no longer counts)" if hidden else status.lower()) if status not in ("", "ENABLED") else ""
+        kind_of = (x.get("type") or "unknown").replace("_", " ").lower()
+        if kind == "stopped":
+            found.append(_finding("action_stopped", "action:%s" % x["id"], "The conversion action \"%s\" recorded nothing in %s" % (x.get("name") or x["id"], plural(n, "day")),
                                   "It usually records about %d a week%s and carried %d percent of the account's conversions. %s" % (
-                                      round(usual7), ", is %s" % ("hidden (it no longer counts)" if hidden else str(x.get("status") or "").lower()) if str(x.get("status") or "") not in ("", "ENABLED") else "",
-                                      int(round(share * 100)), "Other conversion actions are still recording, so the account itself is not dark."),
-                                  level="high" if share >= SHARE_HIGH else "medium", evidence=["Last 7 days: 0", "Usual week: about %d" % round(usual7), "Type: %s" % (x.get("type") or "unknown").replace("_", " ").lower()]))
+                                      round(usual), about, int(round(share * 100)), "Other conversion actions are still recording, so the account itself is not dark."),
+                                  level="high" if share >= SHARE_HIGH else "medium", evidence=["Last %s: 0" % plural(n, "day"), "Usual week: about %d" % round(usual), "Type: %s" % kind_of]))
+        else:
+            pct = int(round((1 - rec / usual) * 100))
+            found.append(_finding("action_drop", "actiondrop:%s" % x["id"], "The conversion action \"%s\" fell %d percent" % (x.get("name") or x["id"], pct),
+                                  "%d in the last 7 days against about %d in a usual week%s, with the spend going on and the other actions still recording." % (round(rec), round(usual), about),
+                                  level="high" if share >= SHARE_HIGH else "medium", evidence=["Last 7 days: %d" % round(rec), "Usual week: about %d" % round(usual), "Type: %s" % kind_of]))
     if found:
-        return found, _check("actions", "Each conversion action records", "problem", plural(len(found), "action") + " stopped recording.")
+        return found, _check("actions", "Each conversion action records", "problem", plural(len(found), "action") + " stopped recording or dropped.")
     if not judged:
         return [], _check("actions", "Each conversion action records", "unknown", "No conversion action records enough (about %d a week) to tell a stop from a quiet spell." % MIN_EXPECTED)
     return [], _check("actions", "Each conversion action records", "ok", "%s checked%s." % (plural(judged, "action"), (", %d too quiet to judge" % quiet) if quiet else ""))
+
+
+def _events(a, today):
+    """The pixel's events one by one (Meta only): a purchase, lead or add-to-cart event that stops or falls while the pixel as a whole still fires. `events` is {name: [{date, conv}]} (None: not read)."""
+    ev = a.get("events")
+    if ev is None:
+        return [], _check("events", "Each pixel event keeps arriving", "unknown", "The events the pixel received could not be read.")
+    if not ev:
+        return [], _check("events", "Each pixel event keeps arriving", "unknown", "The pixel has received no events in the days read.")
+    spend_kept = a.get("_spent7", 0) > 0
+    alive = {n: window(d, today, LONG_DAYS, 1, "conv") > 0 for n, d in ev.items()}
+    if not any(alive.values()):
+        return [], _check("events", "Each pixel event keeps arriving", "unknown", "No event arrived in the last 7 days; that is the pixel itself being silent, which the pixel check reports.")
+    found, judged, quiet = [], 0, 0
+    for name, days in sorted(ev.items()):
+        usual7 = window(days, today, BASE_FROM, BASE_TO, "conv") / BASE_LEN * LONG_DAYS
+        if usual7 < MIN_EXPECTED:
+            quiet += 1
+            continue
+        judged += 1
+        kind, n, rec, usual = _series_state(days, today, spend_kept, any(v for k, v in alive.items() if k != name))
+        if not kind:
+            continue
+        key_event = name.lower() in KEY_EVENTS
+        level = "high" if key_event and kind == "stopped" and n >= SHORT_DAYS else None
+        if kind == "stopped":
+            found.append(_finding("event_stopped", "event:%s" % name, "The pixel event \"%s\" stopped arriving: nothing in %s" % (name, plural(n, "day")),
+                                  "It usually arrives about %d times a week and the pixel's other events are still arriving, so the pixel is alive and this one event is not reaching Meta%s." % (
+                                      round(usual), " (campaigns that optimise for it lose their signal)" if key_event else ""),
+                                  level=level, evidence=["Last %s: 0" % plural(n, "day"), "Usual week: about %d" % round(usual)]))
+        else:
+            pct = int(round((1 - rec / usual) * 100))
+            found.append(_finding("event_drop", "eventdrop:%s" % name, "The pixel event \"%s\" fell %d percent" % (name, pct),
+                                  "%d in the last 7 days against about %d in a usual week, with the spend going on and the pixel's other events still arriving." % (round(rec), round(usual)),
+                                  evidence=["Last 7 days: %d" % round(rec), "Usual week: about %d" % round(usual)]))
+    if found:
+        return found, _check("events", "Each pixel event keeps arriving", "problem", plural(len(found), "event") + " stopped or dropped.")
+    if not judged:
+        return [], _check("events", "Each pixel event keeps arriving", "unknown", "No event arrives often enough (about %d a week) to tell a stop from a quiet spell." % MIN_EXPECTED)
+    return [], _check("events", "Each pixel event keeps arriving", "ok", "%s checked%s." % (plural(judged, "event"), (", %d too quiet to judge" % quiet) if quiet else ""))
 
 
 # ── Audience lists ──────────────────────────────────────────────────────────
@@ -306,7 +378,7 @@ def analyse(a, *, history=None, today=None, now=None, platform="google"):
         parts += [_actions(a, today, stopped), _lists(a, today, history, "google"), _terms(a), _uploads(a, today, now)]
     else:
         healthy = not conv_found and conv_check["state"] == "ok"
-        parts += [_pixels(a, now, stopped, healthy), _lists(a, today, history, "meta")]
+        parts += [_pixels(a, now, stopped, healthy), _events(a, today), _lists(a, today, history, "meta")]
     findings = [f for fs, _c in parts for f in fs]
     findings.sort(key=lambda f: (-LEVEL_RANK[f["level"]], ORDER.index(f["rule"]), f["key"]))
     counts = {k: sum(1 for f in findings if f["level"] == k) for k in LEVEL_RANK}
