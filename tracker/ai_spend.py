@@ -180,7 +180,6 @@ PAID_API_AGENTS = {
 PATH_AGENTS = [
     ("/p2/paid-marketing/api/liine/calls", "Liine Call Log"),
     ("/p2/strategic-agents/gentle-dental-slot-checker", "42 North Dental Slot Checker"),
-    ("/p2/strategic-agents/social-creative-intelligence", "Social Media Intelligence"),
     ("/p2/admin/market-radar", "Market Radar"),
     ("/p2/admin/external-usage/sci-", "Social Media Intelligence (admin self-test)"),
     ("/p2/admin/external-usage/", "Admin self-tests"),

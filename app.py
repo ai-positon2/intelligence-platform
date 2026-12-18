@@ -30,6 +30,15 @@ log = logging.getLogger(__name__)
 IST = timezone(timedelta(hours=5, minutes=30))
 
 app = Flask(__name__)
+
+# AI spend: every Claude call any agent makes is priced and stored with the agent and the person (tracker/ai_spend.py,
+# read back at /p2/admin/ai-spend). Installed first so every client and thread made after this is covered. AI_SPEND_DISABLED=1 turns it off.
+if os.environ.get("AI_SPEND_DISABLED", "") not in ("1", "true", "yes"):
+    try:
+        from tracker import ai_spend as _ai_spend_boot
+        _ai_spend_boot.install()
+    except Exception as _e:                                                         # noqa: BLE001 (spend tracking must never stop the app)
+        log.warning("ai spend: not installed: %s", _e)
 _SECRET_KEY_ENV = os.environ.get("SECRET_KEY", "") or os.environ.get("FLASK_SECRET_KEY", "")
 if not _SECRET_KEY_ENV:
     # SECRET_KEY signs every session cookie on the platform -- every
@@ -7556,7 +7565,9 @@ def _master_resume(turn):
         return False
     email = row["createdBy"]
     make, hidden, admin, user = _master_tools_factory(email, {"email": email, "name": ""})
-    master_chat.resume(store=master_store, turn=row, tools_factory=make, roster=vimi_catalog.roster(hidden), is_admin=admin, email=email, name="")
+    from tracker import ai_spend
+    with ai_spend.attributed(email, "Master Agent", "resumed"):              # the owner's turn, whoever's visit started the scan
+        master_chat.resume(store=master_store, turn=row, tools_factory=make, roster=vimi_catalog.roster(hidden), is_admin=admin, email=email, name="")
     return True
 
 
@@ -13938,6 +13949,53 @@ def admin_agent_usage_data():
 # ── AI spend (tracker/ai_spend.py) ──────────────────────────────────────────────────────────────────────────────────────
 # What every Claude call cost, which agent made it and who asked. The hook that records the calls is installed near the
 # top of this file; this is the admin page that reads them back.
+def _ai_spend_register_pages():
+    """Every hub agent page names the agent for the paths under it (tracker/docs_overview.py is the hub's list)."""
+    try:
+        from tracker import ai_spend, docs_overview
+        ai_spend.page_agents([(it["href"], it["name"]) for _a, _g, it in docs_overview.all_items()])
+    except Exception as e:                                                          # noqa: BLE001
+        log.warning("ai spend: agent pages not registered: %s", e)
+
+
+_ai_spend_register_pages()
+
+
+@app.before_request
+def _ai_spend_who():
+    """Who is asking and which agent this request belongs to, for every Claude call it makes (and the threads it starts).
+    A request made in-process while someone is already set (Vimi or the Master Agent reading an agent's page as the asker,
+    from the request or its background job) keeps the outer person and agent: that spend is theirs."""
+    try:
+        from tracker import ai_spend
+        if ai_spend.current() is not None:
+            return None
+        email = ((_get_user() or {}).get("email") or "").strip().lower() or None
+        agent = ai_spend.agent_for_path(request.path)
+        if agent is None and request.referrer:
+            ref = urlsplit(request.referrer)
+            if ref.netloc == request.host:
+                agent = ai_spend.agent_for_path(ref.path)
+        # The token lives on this request's own environ, not on g: an in-process request (the test client Vimi reads pages
+        # with, and its session_transaction) shares the outer request's app context and g, and would otherwise end it.
+        request.environ["ai_spend.token"] = ai_spend.set_context(email, agent, request.path, "web")
+    except Exception as e:                                                          # noqa: BLE001
+        log.debug("ai spend: request not tagged: %s", e)
+    return None
+
+
+@app.teardown_request
+def _ai_spend_done(_exc=None):
+    tok = request.environ.pop("ai_spend.token", None)
+    if tok is not None:
+        try:
+            from tracker import ai_spend
+            ai_spend._CTX.reset(tok)
+        except Exception:                                                           # noqa: BLE001 (a token from another context: just clear)
+            from tracker import ai_spend
+            ai_spend.clear()
+
+
 @app.route("/p2/admin/ai-spend")
 @admin_required
 def admin_ai_spend():

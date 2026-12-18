@@ -69,7 +69,8 @@ def test_unknown_model_is_unpriced_not_guessed():
     assert rows[0]["usd"] is None and rows[0]["priced"] is False and rows[0]["input_tokens"] == 10
 
 
-def test_paths_name_their_agent():
+def test_paths_name_their_agent(monkeypatch):
+    monkeypatch.setattr(S, "_PAGE_AGENTS", list(S._PAGE_AGENTS))   # put the app's registration back afterwards
     S.page_agents([("/p2/paid-marketing/master-agent", "Master Agent"),
                    ("/p2/strategic-agents/company-people-intelligence", "Contact Finder")])
     assert S.agent_for_path("/p2/paid-marketing/api/strategy/build") == "Strategy & Campaign Book"

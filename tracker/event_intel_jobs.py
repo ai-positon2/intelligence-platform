@@ -508,8 +508,10 @@ def run_once():
             for table in ('evi_attendees','evi_outreach','evi_participants','evi_sources','evi_candidates','evi_observations','evi_events'):
                 cur.execute('DELETE FROM ' + table + ' WHERE run_id=%s', (job['run_id'],))
         store.update_run(job['run_id'], status='running', summary={}, error=None)
-        pipeline.run_job(job['run_id'],payload['mode'],payload['query'],
-                         **dict(payload['kwargs'], as_of=payload.get('as_of')))
+        from . import ai_spend                       # the Claude calls this run makes are its submitter's (admin AI Spend page)
+        with ai_spend.attributed(job.get('email'), 'Event & Conference Intelligence', 'worker'):
+            pipeline.run_job(job['run_id'],payload['mode'],payload['query'],
+                             **dict(payload['kwargs'], as_of=payload.get('as_of')))
     except Exception as exc:
         import logging
         logging.getLogger(__name__).exception('event run %s failed', job['run_id'])
@@ -634,6 +636,13 @@ def missing_keys(env=None) -> list:
 
 def main():
     import argparse
+    if os.environ.get("AI_SPEND_DISABLED", "") not in ("1", "true", "yes"):
+        try:
+            from . import ai_spend          # this worker is its own process: hook its Claude calls too
+            ai_spend.install()
+        except Exception as e:              # noqa: BLE001
+            import logging
+            logging.warning("ai spend: not installed in the event worker: %s", e)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--migrate', action='store_true', help='Initialize the schema and exit')
     parser.add_argument('--once', action='store_true', help='Process at most one job and exit')

@@ -186,3 +186,92 @@ def test_an_empty_store_and_a_missing_database_read_plainly():
     assert "No Claude calls recorded yet" in empty["note"] and "No Claude calls in this range" in empty["agents"]
     none = run_page({"configured": False})
     assert "DATABASE_URL is missing" in none["note"]
+
+
+# ── Wiring: each request is tagged with its person and agent, and nested in-process reads keep the asker ─────────────
+@pytest.fixture
+def probe(monkeypatch):
+    """Swap the views behind two real agent routes for ones that report what ai_spend sees (and can read the other in-process)."""
+    from flask import jsonify, request as rq
+
+    def outer():
+        seen = dict(ai_spend.current() or {})
+        inner = None
+        if rq.args.get("nest"):
+            c = appmod.app.test_client()
+            with c.session_transaction() as s:
+                s["google_user"] = {"email": "other@position2.com", "name": "O"}
+            inner = c.get("/p2/paid-marketing/api/strategy/options").get_json()
+        return jsonify(seen=seen, inner=inner, after=dict(ai_spend.current() or {}))
+    monkeypatch.setitem(appmod.app.view_functions, "paid_qa_checklist", outer)
+    monkeypatch.setitem(appmod.app.view_functions, "paid_strategy_options", lambda: jsonify(dict(ai_spend.current() or {})))
+
+
+def test_a_request_is_tagged_with_the_person_and_the_agent_and_untagged_after(probe):
+    out = client(STAFF).get("/p2/paid-marketing/api/qa/checklist").get_json()
+    assert out["seen"]["email"] == STAFF and out["seen"]["agent"] == "QA Agent" and out["seen"]["source"] == "web"
+    assert ai_spend.current() is None                         # nothing left behind for the next request on this thread
+
+
+def test_an_in_process_read_keeps_the_asker_and_their_agent(probe):
+    out = client(STAFF).get("/p2/paid-marketing/api/qa/checklist?nest=1").get_json()
+    assert out["inner"]["email"] == STAFF and out["inner"]["agent"] == "QA Agent"
+    assert out["after"]["email"] == STAFF and out["after"]["agent"] == "QA Agent"
+    assert ai_spend.current() is None
+
+
+def test_a_page_path_names_its_agent_through_the_hub_list():
+    assert ai_spend.agent_for_path("/p2/strategic-agents/company-people-intelligence/chat") == "Contact Finder"
+    assert ai_spend.agent_for_path("/p2/strategic-agents/thought-leader-pr/runs/3/collect") == "Thought Leader Intelligence"
+    assert ai_spend.agent_for_path("/p2/strategic-agents/event-conference-intelligence/profiles/draft") == "Event & Conference Intelligence"
+
+
+def test_a_resumed_master_turn_is_the_owners(monkeypatch):
+    from tracker import master_chat, master_store, vimi_catalog
+    seen = []
+    monkeypatch.setattr(master_store, "claim_dead", lambda tid, after: {"id": tid, "createdBy": "owner@position2.com"})
+    monkeypatch.setattr(appmod, "_master_tools_factory", lambda email, user: (None, set(), False, user))
+    monkeypatch.setattr(vimi_catalog, "roster", lambda hidden: [])
+    monkeypatch.setattr(master_chat, "resume", lambda **k: seen.append(dict(ai_spend.current() or {})))
+    tok = ai_spend.set_context("visitor@position2.com", "Master Agent")
+    try:
+        assert appmod._master_resume({"id": "t1", "status": "running"}) is True
+    finally:
+        ai_spend._CTX.reset(tok)
+    assert seen[0]["email"] == "owner@position2.com" and seen[0]["agent"] == "Master Agent" and seen[0]["source"] == "resumed"
+
+
+def test_the_event_worker_runs_a_job_as_its_submitter(monkeypatch):
+    from tracker import event_intel_jobs as J, event_intel_pipeline as pipeline, event_intel_store as store
+    import contextlib
+    seen = []
+
+    class Cur:
+        def execute(self, *a): pass
+        def fetchall(self): return []
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+
+    class Conn:
+        def cursor(self): return Cur()
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+    monkeypatch.setattr(J, "claim", lambda: {"run_id": 7, "email": "sub@position2.com", "token": "x",
+                                             "payload": {"mode": "m", "query": "q", "kwargs": {}, "code_version": J.code_version(),
+                                                         "runtime_versions": J.runtime_versions()}})
+    monkeypatch.setattr(J, "db", lambda: Conn())
+    monkeypatch.setattr(J, "_renew_loop", lambda job, stop: stop.wait(5))
+    monkeypatch.setattr(store, "update_run", lambda *a, **k: None)
+    monkeypatch.setattr(pipeline, "run_job", lambda *a, **k: seen.append(dict(ai_spend.current() or {})))
+    for name in ("finish", "complete", "_finish"):
+        if hasattr(J, name):
+            monkeypatch.setattr(J, name, lambda *a, **k: None)
+    with contextlib.suppress(Exception):
+        J.run_once()
+    assert seen and seen[0]["email"] == "sub@position2.com" and seen[0]["agent"] == "Event & Conference Intelligence"
+    assert ai_spend.current() is None
+
+
+def test_an_untagged_inner_read_is_its_own_agent(probe):
+    out = client(STAFF).get("/p2/paid-marketing/api/strategy/options").get_json()
+    assert out["email"] == STAFF and out["agent"] == "Strategy & Campaign Book"
