@@ -330,7 +330,7 @@ def analyze(full_name: str, articles: list[dict], company_hint: str | None = Non
     payload = {"person": full_name, "company_or_role_context": company_hint, "articles": digest}
     try:
         resp = client.messages.create(
-            model=os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-5"),
+            model="claude-sonnet-5-5",
             max_tokens=8000,
             system=_SYSTEM,
             messages=[{"role": "user", "content": json.dumps(payload, ensure_ascii=False)}],

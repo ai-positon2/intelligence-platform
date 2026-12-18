@@ -21072,7 +21072,7 @@ def _cpi_verify_intent_with_claude(text: str, intent: dict, context: str = "") -
         payload["conversation_so_far"] = context
     try:
         resp = client.messages.create(
-            model=os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-5"),
+            model="claude-sonnet-5-5",
             max_tokens=700,
             system=_CPI_INTENT_VERIFY_SYSTEM,
             messages=[{"role": "user", "content": json.dumps(payload)}])

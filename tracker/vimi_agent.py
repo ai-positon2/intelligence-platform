@@ -11,8 +11,7 @@ and the platform runs more than one worker: the worker that took the question ru
 appends its steps to Postgres, and the page polls whichever worker answers. The same shape as the Client
 Feedback Agent (tracker/paid_feedback.py), whose job table pattern this follows.
 
-The model, the rounds and the budget are set below; VIMI_MODEL picks the model (the default is the most capable one,
-falling back down MODELS if an id is retired or not enabled on the key, so chat never hard-fails on a name).
+The model, the rounds and the budget are set below. The platform uses Claude Sonnet 5.5 for every Claude call.
 """
 from __future__ import annotations
 
@@ -29,7 +28,7 @@ from . import vimi_tools as vt
 
 log = logging.getLogger(__name__)
 
-MODELS = (os.environ.get("VIMI_MODEL", "").strip(), "claude-opus-5-5", "claude-sonnet-5-5", "claude-sonnet-5")
+MODELS = ("claude-sonnet-5-5",)
 MAX_ROUNDS = 16
 MAX_TOKENS = 12000
 WALL_S = 400                      # after this the answer is written from what was read, whatever the round count

@@ -48,12 +48,12 @@ BEAT_S = 20
 CONCURRENCY = int(os.environ.get("LIINE_CALLS_CONCURRENCY", "6"))
 MAX_USD_PER_RUN = float(os.environ.get("LIINE_CALLS_MAX_USD_PER_RUN", "25"))
 ROWS_PER_READ = 1000
-MODELS = ["claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5"]
+MODELS = ["claude-sonnet-5-5"]
 MAX_TOKENS = 1200
 GIVE_UP_AFTER = 25                                    # failures in a row before the job stops (the API is down or out of credit)
 EVAL_STALE_S = 20 * 60
 SERVICE_ACCOUNT = "signal-tracker@signal-tracker-496308.iam.gserviceaccount.com"
-DEFAULT_MODEL = "claude-haiku-5-5"                    # a brand no admin has set reads its calls with this (an admin can pick Off)
+DEFAULT_MODEL = "claude-sonnet-5-5"                    # a brand no admin has set reads its calls with this (an admin can pick Off)
 WRITES_PER_REQUEST = 200                              # cells per batchUpdate
 AUTO_SYNC_S = 6 * 3600
 
@@ -606,7 +606,8 @@ def model_for(brand_key, ev=None):
         ev = (store.get_sync(brand_key) or {}).get("eval") or {}
     if "agentModel" not in ev:
         return DEFAULT_MODEL
-    return (ev.get("agentModel") or "").strip()
+    model = (ev.get("agentModel") or "").strip()
+    return (model if model in MODELS else DEFAULT_MODEL) if model else ""     # a model saved before the platform moved to Sonnet 5.5 reads with it now
 
 
 def set_model(brand_key, model):
@@ -688,6 +689,7 @@ def evaluate(brand_key, models, n=60, client=None):
     st = store.get_sync(brand_key) or {}
     prompt = st.get("prompt") or ""
     results = {}
+    models = [m for m in models if m in MODELS] or [DEFAULT_MODEL]
     store.update_eval(brand_key, status="running", startedAt=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), results={}, error=None)
     try:
         sample = store.sample_for_eval(brand_key, n)

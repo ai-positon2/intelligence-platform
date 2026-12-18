@@ -1,6 +1,6 @@
 """Market Radar: one structured-output model call, booked in the cost ledger.
 
-    parsed, meta = call_json(SYSTEM, user, SCHEMA, model="claude-haiku-5-5",
+    parsed, meta = call_json(SYSTEM, user, SCHEMA, model="claude-sonnet-5-5",
                              max_tokens=4000, run_id=run, stage="verify")
 
 Every step that asks a model for JSON (the profile, the search plan, the

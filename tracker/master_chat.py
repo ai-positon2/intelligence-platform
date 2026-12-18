@@ -28,9 +28,10 @@ from . import master_tools as mt
 
 log = logging.getLogger(__name__)
 
-MODEL = os.environ.get("MASTER_MODEL", "").strip() or "claude-opus-5-5"
+MODEL = "claude-sonnet-5-5"
 EFFORT = os.environ.get("MASTER_EFFORT", "").strip() or "high"
-SPEED = os.environ.get("MASTER_SPEED", "").strip().lower()          # "fast": Opus fast mode (up to 2.5x output speed, twice the price); anything else: standard
+SPEED = os.environ.get("MASTER_SPEED", "").strip().lower()          # "fast": fast mode (up to 2.5x output speed, twice the price), only on a model that has it (not Sonnet 5.5); anything else: standard
+FAST_MODELS = ("claude-opus-5-5", "claude-fable-5-2")
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 CODE_TOOL = {"type": "code_execution_20260521", "name": "code_execution"}
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
@@ -47,7 +48,7 @@ MAX_TURN_CHARS = 16000
 MAX_QUESTION_CHARS = 20000
 DRAFT_EVERY_S = 0.4               # how often the answer being written is saved for the page to show (the page polls about as often and types the text out smoothly in between)
 SANDBOX_STUCK = re.compile(r"detection_timeout|Detection timed out")     # the code sandbox stopped answering: every run, even print("ok"), waited 90 s and failed
-PRICE = {"input": 4.0, "output": 20.0, "cache_read": 0.4, "cache_write": 5.0}     # $ per million tokens (Claude Opus 5.5); cache write at 1.25x
+PRICE = {"input": 2.0, "output": 10.0, "cache_read": 0.1, "cache_write": 2.5}     # $ per million tokens (Claude Sonnet 5.5); cache write at 1.25x
 
 _FLAGS = {"no_fallbacks": False, "no_fast": 0.0}
 FAST_PAUSE_S = 600                # after fast mode is refused or rate limited, standard speed for this long
@@ -288,7 +289,7 @@ def _retryable(e):
 
 
 def call_model(client, *, system, messages, tools, container=None, tool_choice=None, on_event=None, effort=None, speed=None, on_retry=None):
-    """One streamed model call; each stream event goes to `on_event` as it arrives (the page shows the answer and the sandbox steps live). The Opus server-side fallback is asked for (dropped if the key refuses it); a dead container is dropped
+    """One streamed model call; each stream event goes to `on_event` as it arrives (the page shows the answer and the sandbox steps live). The server-side fallback is asked for (dropped if the key refuses it); a dead container is dropped
     (the caller then re-attaches files). A call the service or the network dropped (overloaded, a reset connection, even half way through the answer) is made again, up to
     three times, so one bad minute does not cost the person their question. Returns (message, container_id_or_None)."""
     retries = 0
@@ -296,7 +297,7 @@ def call_model(client, *, system, messages, tools, container=None, tool_choice=N
         kw = dict(model=MODEL, max_tokens=MAX_TOKENS, messages=_cached(messages), tools=tools,
                   system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
                   thinking={"type": "adaptive"}, output_config={"effort": effort if effort in EFFORTS else EFFORT})
-        fast = (speed or SPEED) == "fast" and time.monotonic() >= _FLAGS["no_fast"]
+        fast = (speed or SPEED) == "fast" and MODEL in FAST_MODELS and time.monotonic() >= _FLAGS["no_fast"]
         if fast:
             kw["speed"] = "fast"
         if container:

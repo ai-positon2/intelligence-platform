@@ -9,7 +9,7 @@ stored once (mr_pulses) and reused for a day by every client it fits.
 
 How one pulse is read:
 
-1. A query plan. Haiku writes four to six Google News queries for the
+1. A query plan. Sonnet 5.5 writes four to six Google News queries for the
    industry in the country edition's language ("NHS dentistry" in the UK
    edition, "Zahnärzte" in the German one) and the words a headline about
    the industry contains. The plan never names a company.
@@ -39,7 +39,7 @@ Every step reports what it could not read: a query Google refused, a feed
 that failed, a model call that broke. A pulse whose news could not be read
 is "failed", never an empty industry.
 
-Cost: Google News, feeds and the Federal Register are free. One Haiku call
+Cost: Google News, feeds and the Federal Register are free. One Sonnet 5.5 call
 (about $0.001) and one Sonnet call (about $0.05) per industry and country,
 booked against the run's ledger.
 """
@@ -69,8 +69,8 @@ REUSE_HOURS = 24
 # Raised when the way a pulse is read changes, so a pulse read the old way
 # is read again rather than reused for the rest of its day.
 PULSE_VERSION = 2
-PLAN_MODEL = os.environ.get("MR_PULSE_PLAN_MODEL", "claude-haiku-5-5")
-THEME_MODEL = os.environ.get("MR_PULSE_THEME_MODEL", "claude-sonnet-5-5")
+PLAN_MODEL = "claude-sonnet-5-5"
+THEME_MODEL = "claude-sonnet-5-5"
 FEDREG_URL = "https://www.federalregister.gov/api/v1/documents.json"
 
 # Publishers that sell market-research reports and publish their adverts as

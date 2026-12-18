@@ -305,7 +305,7 @@ def synthesize_report(run_id: int, classify_result: dict) -> dict:
 
     try:
         resp = client.messages.create(
-            model=os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-5"),
+            model="claude-sonnet-5-5",
             max_tokens=MAX_TOKENS,
             system=_SYSTEM,
             messages=[{"role": "user", "content": body}],

@@ -55,24 +55,24 @@ def run(owner_email):
               listed and listed[0]["status"] == "removed" and listed[0]["kind"] == "direct",
               str([(c["domain"], c["status"], c["kind"]) for c in listed]))
 
-        with ledger.track(run_id, "selftest", "anthropic", model="claude-haiku-5-5",
+        with ledger.track(run_id, "selftest", "anthropic", model="claude-sonnet-5-5",
                           prompt_tokens=2000, max_output_tokens=500, conn=conn) as call:
             call.record(usage={"input_tokens": 1000, "output_tokens": 200})
-        expected = Decimal("0.0002")   # 1,000 x $0.10/M + 200 x $0.50/M
+        expected = Decimal("0.004")   # 1,000 x $2/M + 200 x $10/M
         s = ledger.summary(run_id, conn=conn)
-        check("a measured Haiku call is priced exactly",
+        check("a measured Sonnet call is priced exactly",
               Decimal(str(s["total_usd"])) == expected and not s["partial"],
               "total %s, partial %s" % (s["total_usd"], s["partial"]))
 
         try:
-            ledger.reserve(run_id, "selftest", "anthropic", model="claude-opus-5-5",
+            ledger.reserve(run_id, "selftest", "anthropic", model="claude-sonnet-5-5",
                            prompt_tokens=100_000, max_output_tokens=10_000, conn=conn)
             check("a call that could pass the cap is refused", False, "it was booked")
         except ledger.BudgetExceeded as e:
             check("a call that could pass the cap is refused", True, str(e))
 
         try:
-            with ledger.track(run_id, "selftest", "anthropic", model="claude-haiku-5-5",
+            with ledger.track(run_id, "selftest", "anthropic", model="claude-sonnet-5-5",
                               prompt_tokens=1000, max_output_tokens=100, conn=conn):
                 raise TimeoutError("simulated lost reply")
         except TimeoutError:

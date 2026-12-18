@@ -217,7 +217,7 @@ def identify_handles(company_name: str, company_url: str | None = None) -> dict[
             # normal Message with the same .content shape the rest of this
             # function expects.
             with client.messages.stream(
-                model=os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-5"),
+                model="claude-sonnet-5-5",
                 # Headroom, not a tuned number. A 7-platform answer is well
                 # under 1k tokens on its own, but it is emitted at the END of
                 # a tool-use loop that also spends budget on up to 15 search

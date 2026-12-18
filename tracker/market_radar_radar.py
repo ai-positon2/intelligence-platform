@@ -28,11 +28,11 @@ question becomes "which new brands are entering the category?": launch
 headlines for the client's product words in each market's news edition,
 and shop domains registered in the last day (the free whoisds sample).
 Each candidate's homepage is read and judged against the client by the
-same Haiku check Phase 2 uses for competitors, and its domain age decides
+same Sonnet 5.5 check Phase 2 uses for competitors, and its domain age decides
 whether it is a NEW brand or an established one launching something.
 
 Costs: Overture, RDAP, Google News and the domain list are free. A few
-Haiku calls and at most MAX_BRAND_SEARCHES paid searches (about $0.003
+Sonnet 5.5 calls and at most MAX_BRAND_SEARCHES paid searches (about $0.003
 each) are booked against the run's ledger.
 """
 from __future__ import annotations
@@ -539,7 +539,7 @@ def brands_from_headlines(headlines, profile, *, run_id=None, client=None, llm=N
     user = "CLIENT: %s (%s)\n\nHEADLINES:\n%s" % (
         profile.get("name"), profile.get("one_liner") or "",
         "\n".join("%d. %s" % (i, h["title"]) for i, h in enumerate(headlines)))
-    data, _meta = llm.call_json(BRANDS_SYSTEM, user, BRANDS_SCHEMA, model="claude-haiku-5-5",
+    data, _meta = llm.call_json(BRANDS_SYSTEM, user, BRANDS_SCHEMA, model="claude-sonnet-5-5",
                                 max_tokens=3000, run_id=run_id, stage="radar_brands",
                                 client=client)
     out, seen = [], set()

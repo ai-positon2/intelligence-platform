@@ -25,7 +25,7 @@ from . import paid_compete_mix as mx
 
 logger = logging.getLogger(__name__)
 
-MODEL = "claude-opus-5-5"
+MODEL = "claude-sonnet-5-5"
 MAX_IDEAS = 6
 MAX_ADS = 10                      # their ads shown per platform
 PER_FORMAT = 2                    # the longest runners of each format first, so every format they use is seen
@@ -158,7 +158,7 @@ def ask_claude(system, content):
         return {"error": "ANTHROPIC_API_KEY is not configured on this deployment."}
     import anthropic
     client = anthropic.Anthropic(api_key=key, timeout=100.0, max_retries=1)
-    model = os.environ.get("COMPETE_BRIEF_MODEL", MODEL)
+    model = MODEL
     args = dict(model=model, max_tokens=16000, system=system, messages=[{"role": "user", "content": content}],
                 output_config={"effort": "medium", "format": {"type": "json_schema", "schema": SCHEMA}})
     try:

@@ -49,7 +49,7 @@ SLACK_SCOPES = ("search:read.public,search:read.private,search:read.mpim,search:
 GOOGLE_SCOPES = ("https://www.googleapis.com/auth/gmail.readonly "
                  "https://www.googleapis.com/auth/drive.readonly")
 
-MODEL = os.environ.get("FEEDBACK_MODEL", "claude-sonnet-5-5")
+MODEL = "claude-sonnet-5-5"
 MAX_TOOL_ROUNDS = 10
 MAX_TOKENS = 4096
 HTTP_TIMEOUT = 30
@@ -71,7 +71,7 @@ PROVIDERS = ("slack", "google")
 # pass, a prompt that keeps people matters out of the answer and Slack tools
 # that leave direct messages out.
 
-SCREEN_MODEL = os.environ.get("FEEDBACK_SCREEN_MODEL", "claude-haiku-5-5")
+SCREEN_MODEL = "claude-sonnet-5-5"
 
 # The people guardrail below is switched off for now: everyone gets the admin
 # experience. Set FEEDBACK_GUARDRAIL=1 to bring it back; the code is intact.
@@ -137,7 +137,7 @@ def screen_with_model(question, history, client):
     recent = [t for t in clean_history(history) if t["role"] == "user"][-3:]
     convo = "".join("Earlier question: %s\n\n" % truncate(t["content"], 1500) for t in recent)
     convo += "Last question: %s" % truncate(question, MAX_QUESTION_CHARS)
-    resp = client.messages.create(model=SCREEN_MODEL, max_tokens=5, system=_screen_instructions(),
+    resp = client.messages.create(model=SCREEN_MODEL, max_tokens=1024, output_config={"effort": "low"}, system=_screen_instructions(),
                                   messages=[{"role": "user", "content": convo}])
     verdict = "".join(getattr(b, "text", "") for b in resp.content
                       if getattr(b, "type", None) == "text").strip().upper()

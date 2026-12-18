@@ -32,7 +32,7 @@ from . import market_radar_site as site_reader
 
 logger = logging.getLogger(__name__)
 
-MODEL = os.environ.get("MR_PROFILE_MODEL", "claude-sonnet-5-5")
+MODEL = "claude-sonnet-5-5"
 MAX_OUTPUT_TOKENS = 8000
 HOME_CHARS = 14_000
 PAGE_CHARS = 7_000

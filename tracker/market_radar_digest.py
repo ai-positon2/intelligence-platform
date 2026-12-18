@@ -15,7 +15,7 @@ SEEN since the previous update (or the last seven days for the first one):
   * the industry pulse's themes, when it was read again since then.
 
 Then the same two steps as the report: Sonnet writes a headline and the
-changes that matter with "so what", every line citing those items; Haiku
+changes that matter with "so what", every line citing those items; Sonnet 5.5
 removes any line whose facts are not in its evidence. A week with nothing
 new is said plainly without a model call. The update is stored before it
 is sent, and each delivery's result (sent, failed and why, or not set up)
@@ -37,7 +37,7 @@ FIRST_WINDOW_DAYS = 7
 MAX_MOVES = 25
 HIRING_CHANGE = 5
 HIRING_SHARE = 0.10
-WRITER_MODEL = os.environ.get("MR_DIGEST_MODEL", rep.WRITER_MODEL)
+WRITER_MODEL = rep.WRITER_MODEL
 PUBLIC_BASE = os.environ.get("PUBLIC_BASE_URL", "https://intelligence.position2.com")
 
 

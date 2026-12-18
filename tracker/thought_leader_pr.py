@@ -1699,7 +1699,7 @@ def analyze_comment_sentiment(comments: list[dict]) -> dict:
         from anthropic import Anthropic
         client = Anthropic(api_key=key, timeout=120.0, max_retries=1)
         resp = client.messages.create(
-            model=os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-5"),
+            model="claude-sonnet-5-5",
             # 16000, not the 3000 this shipped with: MAX_COMMENTS_DIGEST is 80
             # items, and the prompt requires a sentiment label for every one
             # of them plus themes/notable_comments -- 3000 was tight enough
@@ -2161,7 +2161,7 @@ def synthesize_report(run: dict) -> dict:
         from anthropic import Anthropic
         client = Anthropic(api_key=key, timeout=120.0, max_retries=1)
         resp = client.messages.create(
-            model=os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-5"),
+            model="claude-sonnet-5-5",
             # 4000, not the 2500 this shipped with: the payload now carries
             # up to seven reaction sources (fixed above, see _reaction_
             # summary) instead of two, and the verdict/alignment fields

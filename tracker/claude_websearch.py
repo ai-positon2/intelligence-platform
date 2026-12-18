@@ -481,7 +481,7 @@ def _ask(system: str, user: str, *, max_uses: int = 8, max_tokens: int = 8000,
                 "error": _err(ERR_NOT_CONFIGURED,
                               "ANTHROPIC_API_KEY is not configured on this deployment.")}
 
-    model_id = model or os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-5")
+    model_id = model or "claude-sonnet-5-5"
 
     global _WEB_SEARCH_TOOL
     if max_uses > 0 and tool_versions:
@@ -818,7 +818,7 @@ def ask(system: str, user: str, *, max_uses: int = 8, max_tokens: int = 8000,
         return _ask(system, user, **kw)
     began = time.monotonic()
     try:
-        reservation = reserve_call(system,user,model or os.getenv('ANTHROPIC_MODEL','claude-sonnet-5'),max_tokens,max_uses)
+        reservation = reserve_call(system,user,model or "claude-sonnet-5-5",max_tokens,max_uses)
         if reservation['cached'] is not None:
             return reservation['cached']
     except RuntimeError as exc:

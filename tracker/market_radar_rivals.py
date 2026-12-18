@@ -19,7 +19,7 @@ cannot share a domain):
   5. for a local business, every place of the same category within the
      radius, from Overture Maps' open places data (free).
 
-Every candidate's homepage is then read by this server and judged by Haiku
+Every candidate's homepage is then read by this server and judged by Sonnet 5.5
 5.5, in batches: is it a business (not a directory, article, marketplace or
 social page), does it sell the same thing, to the same people, where. A
 candidate whose site could not be read is not silently kept or dropped: it
@@ -44,9 +44,9 @@ from . import market_radar_site as site_reader
 
 logger = logging.getLogger(__name__)
 
-PLAN_MODEL = os.environ.get("MR_RIVALS_PLAN_MODEL", "claude-sonnet-5-5")
-VERIFY_MODEL = os.environ.get("MR_RIVALS_VERIFY_MODEL", "claude-haiku-5-5")
-RANK_MODEL = os.environ.get("MR_RIVALS_RANK_MODEL", "claude-sonnet-5-5")
+PLAN_MODEL = "claude-sonnet-5-5"
+VERIFY_MODEL = "claude-sonnet-5-5"
+RANK_MODEL = "claude-sonnet-5-5"
 
 MAX_QUERIES = 10
 SEARCH_GROUP = 4           # queries per Apify run; the runs go in parallel
@@ -461,7 +461,7 @@ def read_all(items, reader=read_home):
         return dict(zip([i["domain"] for i in items], pool.map(reader, items)))
 
 
-# == 2. the check: one Haiku call per batch of candidates ============================
+# == 2. the check: one Sonnet 5.5 call per batch of candidates ============================
 
 VERIFY_SCHEMA = {
     "type": "object", "additionalProperties": False, "required": ["verdicts"],
@@ -531,7 +531,7 @@ def _candidate_line(item, brief):
 
 
 def verify(items, briefs, profile, *, run_id=None, client=None):
-    """Haiku's verdict for every readable candidate, by domain, and the
+    """Sonnet 5.5's verdict for every readable candidate, by domain, and the
     errors of any batch that failed (its candidates stay unjudged)."""
     readable = [i for i in items if (briefs.get(i["domain"]) or {}).get("status") == "ok"]
     batches = [readable[i:i + VERIFY_BATCH] for i in range(0, len(readable), VERIFY_BATCH)]

@@ -220,7 +220,7 @@ def analyze_image(image_url: str, context: dict | None = None) -> dict:
 
     try:
         resp = client.messages.create(
-            model=os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-5"),
+            model="claude-sonnet-5-5",
             max_tokens=MAX_TOKENS,
             system=SYSTEM_PROMPT,
             messages=[{
@@ -278,7 +278,7 @@ def analyze_image_bytes(image_bytes: bytes, media_type: str = "image/jpeg",
 
     try:
         resp = client.messages.create(
-            model=os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-5"),
+            model="claude-sonnet-5-5",
             max_tokens=MAX_TOKENS,
             system=SYSTEM_PROMPT,
             messages=[{
@@ -329,7 +329,7 @@ def probe() -> dict:
     import base64
     key = os.environ.get("ANTHROPIC_API_KEY", "")
     out: dict = {"configured": bool(key), "key_len": len(key),
-                 "model": os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-5"),
+                 "model": "claude-sonnet-5-5",
                  "ok": False, "elapsed_ms": 0, "error": ""}
     if not key:
         out["error"] = "ANTHROPIC_API_KEY is not set on this environment."
@@ -371,7 +371,7 @@ def probe_url() -> dict:
     distinct question from probe()'s."""
     key = os.environ.get("ANTHROPIC_API_KEY", "")
     out: dict = {"configured": bool(key), "key_len": len(key),
-                 "model": os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-5"),
+                 "model": "claude-sonnet-5-5",
                  "probe_url": PROBE_IMAGE_URL,
                  "ok": False, "elapsed_ms": 0, "error": ""}
     if not key:

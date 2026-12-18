@@ -3,7 +3,7 @@ from decimal import Decimal
 
 PRICING_SOURCE='https://platform.claude.com/docs/en/about-claude/pricing'
 PRICING_CHECKED='2026-09-10'
-RATES={'claude-sonnet-5':(2,10), 'claude-sonnet-4-6':(3,15), 'claude-sonnet-4-5':(3,15)}
+RATES={'claude-sonnet-5-5':(2,10), 'claude-sonnet-5':(2,10), 'claude-sonnet-4-6':(3,15), 'claude-sonnet-4-5':(3,15)}
 USD_PER_SEARCH=Decimal(1)/100
 
 

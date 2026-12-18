@@ -29,7 +29,7 @@ def extract(text, url, kind, name, host, identity, prompt, extractor):
     if not job or not identity:
         return extractor(text, url, kind, name, host)
     key = text_hash(json.dumps([VERSION, identity, url, kind, name, host,
-        text_hash(text), text_hash(prompt), os.getenv('ANTHROPIC_MODEL', 'claude-sonnet-5')]))
+        text_hash(text), text_hash(prompt), "claude-sonnet-5-5"]))
     with J.db() as conn, conn.cursor() as cur:
         cur.execute('''SELECT c.result,c.run_id,c.created_at FROM evi_extraction_cache c
             JOIN evi_runs r ON r.id=c.run_id JOIN evi_jobs j ON j.run_id=c.run_id

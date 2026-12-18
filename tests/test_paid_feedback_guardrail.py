@@ -228,4 +228,4 @@ def test_with_the_guardrail_off_a_restricted_user_is_answered_like_an_admin(jobs
     client = FakeClient([([text("Here you go.")], "end_turn")])
     fb.start("Who is leaving the team?", [], STAFF, restricted=True, client_factory=lambda: client, spawn=False)
     assert jobs["done"]["answer"] == "Here you go." and len(client.calls) == 1
-    assert client.calls[0]["model"] != fb.SCREEN_MODEL and "ACCESS LEVEL" not in str(client.calls[0].get("system"))
+    assert client.calls[0].get("system") != fb._screen_instructions() and "ACCESS LEVEL" not in str(client.calls[0].get("system"))

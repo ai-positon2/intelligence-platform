@@ -206,7 +206,7 @@ def compact_for_llm(dashboard: dict) -> dict:
 
 def _call(client, payload: dict, max_tokens: int) -> tuple[str, str | None]:
     resp = client.messages.create(
-        model=os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-5"),
+        model="claude-sonnet-5-5",
         max_tokens=max_tokens,
         system=_SYSTEM,
         messages=[{"role": "user", "content": json.dumps(payload, default=str)}])
@@ -327,7 +327,7 @@ def probe() -> dict:
     reports what actually happened instead of collapsing every outcome to
     None. Mirrors tracker/lps_enrichment.py's probe(). Never raises."""
     key = os.environ.get("ANTHROPIC_API_KEY", "")
-    model = os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-5")
+    model = "claude-sonnet-5-5"
     result: dict[str, Any] = {"configured": bool(key), "key_len": len(key), "model": model}
     if not key:
         result["error"] = "ANTHROPIC_API_KEY is not set on this deployment."

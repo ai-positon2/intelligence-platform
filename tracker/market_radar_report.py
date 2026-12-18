@@ -18,7 +18,7 @@ Three steps, each checkable on its own:
    implications, opportunities, threats and what to watch. Every statement
    cites pack references; one that cites nothing real is dropped in code.
 
-3. THE CITATION CHECK. Haiku reads each statement next to the evidence it
+3. THE CITATION CHECK. Sonnet 5.5 reads each statement next to the evidence it
    cites and says whether its facts (names, numbers, dates, places, what
    happened, and whether it has happened) are in that evidence. A statement
    that is not supported is removed, not softened, and the report says how
@@ -37,8 +37,8 @@ from datetime import datetime, timezone
 
 logger = logging.getLogger(__name__)
 
-WRITER_MODEL = os.environ.get("MR_REPORT_MODEL", "claude-sonnet-5-5")
-CHECK_MODEL = os.environ.get("MR_REPORT_CHECK_MODEL", "claude-haiku-5-5")
+WRITER_MODEL = "claude-sonnet-5-5"
+CHECK_MODEL = "claude-sonnet-5-5"
 MAX_MOVES = 50
 MAX_THEMES = 8
 MAX_SOURCES = 4

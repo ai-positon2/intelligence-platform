@@ -76,7 +76,7 @@ def test_temperature_is_never_sent_to_the_production_default(transport):
     """claude-sonnet-5 rejects sampling parameters with a 400. Sending one
     would fail every call this module makes."""
     C.ask("s", "u")
-    assert transport["kw"]["model"] == "claude-sonnet-5"
+    assert transport["kw"]["model"] == "claude-sonnet-5-5"
     assert "temperature" not in transport["kw"]
 
 

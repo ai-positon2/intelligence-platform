@@ -10,7 +10,7 @@ articles were mostly shoe reviews and deal posts, Planet Fitness's were
 crime reports at its gyms, and the moves that were there came as many
 headlines each (Lululemon's C-suite overhaul: 13 different headlines from
 13 outlets the same day; Ganni x Lululemon: 6). Matching titles cannot fold
-those, so Haiku reads the company's new headlines in one call and returns:
+those, so Sonnet 5.5 reads the company's new headlines in one call and returns:
 
   * events: each with a type from TYPES, a status (planned is not opened),
     an English title, the place if any, the event's own date when a
@@ -55,7 +55,7 @@ from . import market_radar_news as news
 
 logger = logging.getLogger(__name__)
 
-MODEL = os.environ.get("MR_SIGNALS_MODEL", "claude-haiku-5-5")
+MODEL = "claude-sonnet-5-5"
 MAX_ITEMS = 120              # headlines per company per collection
 WINDOW_DAYS = 90
 CONTEXT_EVENTS = 40          # open events offered to the model per company
@@ -559,7 +559,7 @@ def run_for_client(client_id, owner_email, *, run_id=None, store=None, now=None,
             return {"entity_id": e["id"], "domain": e["domain"], "name": e.get("name"),
                     "status": "failed", "note": "%s: %s" % (type(ex).__name__, str(ex)[:200])}
 
-    # A company with a hundred headlines takes Haiku about a minute; three
+    # A company with a hundred headlines takes Sonnet 5.5 about a minute; three
     # at a time keeps a twelve-competitor collection to a few minutes.
     with concurrent.futures.ThreadPoolExecutor(max_workers=PARALLEL) as pool:
         rows = list(pool.map(one, companies))

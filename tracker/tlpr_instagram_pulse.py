@@ -325,7 +325,7 @@ def analyze(full_name: str, posts: list[dict]) -> dict:
     payload = {"person": full_name, "posts": digest}
     try:
         resp = client.messages.create(
-            model=os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-5"),
+            model="claude-sonnet-5-5",
             max_tokens=16000,
             system=_SYSTEM,
             messages=[{"role": "user", "content": json.dumps(payload, ensure_ascii=False)}],

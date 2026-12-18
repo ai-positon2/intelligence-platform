@@ -348,7 +348,7 @@ def test_a_plain_answer_with_dashes_removed_and_the_request_shape():
     assert kw["fallbacks"] == "default" and C.FALLBACK_BETA in kw["betas"]
     assert {"type": "code_execution_20260521", "name": "code_execution"} in kw["tools"]
     assert kw["system"][0]["cache_control"] == {"type": "ephemeral"} and kw["messages"][-1]["content"][-1]["cache_control"] == {"type": "ephemeral"}
-    assert out["usage"]["input_tokens"] == 1000 and out["usage"]["cost_usd"] == round((1000 * 4 + 100 * 20) / 1e6, 4)
+    assert out["usage"]["input_tokens"] == 1000 and out["usage"]["cost_usd"] == round((1000 * 2 + 100 * 10) / 1e6, 4)
 
 
 def test_direct_and_code_tool_calls_are_answered_with_tool_results_only():
@@ -421,6 +421,7 @@ def test_fallbacks_are_dropped_once_if_the_key_refuses_them():
 
 
 def test_effort_and_fast_mode_can_be_set_per_turn_and_fast_mode_falls_back_when_refused(monkeypatch):
+    monkeypatch.setattr(C, "MODEL", "claude-opus-5-5")                                # fast mode exists only on a model that has it (not Sonnet 5.5)
     out, client, _, _ = run([msg([{"type": "text", "text": "a"}])], tune={"effort": "medium", "speed": "fast"})
     assert client.calls[0]["output_config"] == {"effort": "medium"} and client.calls[0]["speed"] == "fast" and out["usage"]["tune"] == {"effort": "medium", "speed": "fast"}
     out, client, _, _ = run([msg([{"type": "text", "text": "a"}])], tune={"effort": "nonsense", "speed": "standard"})
@@ -439,7 +440,7 @@ def test_a_fast_call_costs_twice_as_much():
     C._add_usage(fast, msg([], usage={"input_tokens": 1000, "output_tokens": 100, "speed": "fast"}))
     assert fast["cost_usd"] == 2 * std["cost_usd"] and fast["fast_calls"] == 1 and "fast_calls" not in std
     C._add_usage(std, msg([], usage={"input_tokens": 1000, "output_tokens": 100}))
-    assert std["cost_usd"] == round(2 * (1000 * 4 + 100 * 20) / 1e6, 4) and std["input_tokens"] == 2000
+    assert std["cost_usd"] == round(2 * (1000 * 2 + 100 * 10) / 1e6, 4) and std["input_tokens"] == 2000
 
 
 def test_other_errors_are_raised():

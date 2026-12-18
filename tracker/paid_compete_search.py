@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 
 MAX_RESULTS = 8
 SURE = ("high", "medium")
-_MODEL = "claude-sonnet-5"
+_MODEL = "claude-sonnet-5-5"
 _WEB_SEARCH_VERSIONS = ("web_search_20260318", "web_search_20260209", "web_search_20250305")
 _SYSTEM = (
     "You find the official Facebook page of one company, to read the ads it runs. Use web search and check that the page belongs to this company: its About section or its posts link to the company's real "
@@ -152,7 +152,7 @@ def ask_claude(name, domain):
     last = None
     for version in _WEB_SEARCH_VERSIONS:
         try:
-            with client.messages.stream(model=os.environ.get("ANTHROPIC_MODEL", _MODEL), max_tokens=2000, system=_SYSTEM, tools=[{"type": version, "name": "web_search", "max_uses": 4}],
+            with client.messages.stream(model="claude-sonnet-5-5", max_tokens=2000, system=_SYSTEM, tools=[{"type": version, "name": "web_search", "max_uses": 4}],
                                         messages=[{"role": "user", "content": text}]) as stream:
                 resp = stream.get_final_message()
         except Exception as e:                                                       # noqa: BLE001
