@@ -8260,6 +8260,17 @@ def paid_query_check():
     return jsonify(out)
 
 
+@app.route("/p2/paid-marketing/api/meta-pixel-diagnostics")
+@admin_required
+def paid_meta_pixel_diagnostics():
+    """An admin's read-only probe of what Meta's API answers about the Diagnostics of an ad account's pixels (tracker/paid_track_probe.py). ?meta=<act_ id>."""
+    from tracker import paid_meta, paid_store, paid_track_probe
+    act = paid_meta.norm_id(request.args.get("meta") or "")
+    if not act:
+        return jsonify(error="Give ?meta=<act_ id>."), 400
+    return jsonify(paid_track_probe.probe(act, lambda path, params: paid_meta._get(path, params, paid_store)))
+
+
 @app.route("/p2/paid-marketing/api/adstrength/suggest", methods=["POST"])
 @position2_required
 def paid_adstrength_suggest():

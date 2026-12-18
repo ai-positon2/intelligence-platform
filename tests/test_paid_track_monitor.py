@@ -47,6 +47,7 @@ class World:
         self.fail, self.quota = set(), False
         self.fail_kinds, self.meta_fail = (), ()                                                    # the parts of the read that are refused (Google's, Meta's) while the account itself reads
         self.pixel_fired, self.meta_quiet = "2026-10-26T06:00:00+0000", 0
+        self.purchase_quiet = 0                                                                     # whole days since the pixel's Purchase event last arrived (the pixel's PageView keeps coming)
 
     def days(self, cid):
         n = self.quiet[cid]
@@ -62,7 +63,9 @@ class World:
     def pages(self, path, params):
         n = self.meta_quiet
         rows = [T.meta_row("9", (self.day - dt.timedelta(days=i)).isoformat(), leads="0" if i <= n else "3") for i in range(1, 31)]
-        return T.meta_pages(insights=rows, pixels=[{"id": "1", "name": "Site", "last_fired_time": self.pixel_fired}], fail=self.meta_fail)(path, params)
+        stats = [{"start_time": (self.day - dt.timedelta(days=i)).isoformat() + "T00:00:00+0000",
+                  "data": [{"value": "PageView", "count": 1500}, {"value": "Purchase", "count": 0 if i <= self.purchase_quiet else 9}]} for i in range(1, 31)]
+        return T.meta_pages(insights=rows, pixels=[{"id": "1", "name": "Site", "last_fired_time": self.pixel_fired}], fail=self.meta_fail, stats=stats)(path, params)
 
 
 def spec_of(store, world, day=DAY, hour=7, workers=4):
@@ -270,3 +273,20 @@ def test_the_spec_names_the_monitor_and_its_page():
     spec = tm.make_spec(search_fn=lambda *a: [], list_fn=lambda: [])
     assert spec["agent"] == "track" and spec["label"] == "Tracking & Data Health" and tm.PAGE == "/p2/paid-marketing/tracking-health"
     assert math.ORDER[0] == "no_conv"
+
+
+def test_a_purchase_event_that_stops_while_the_pixel_fires_is_sent_by_email_and_to_slack_once():
+    s, dv, w = configured(), Deliver(), World()
+    run(s, w, dv, d(0), accounts=[M])                                                                 # the baseline day: nothing is sent
+    assert not dv.emails and not dv.slacks
+    w.purchase_quiet = 3
+    r1 = run(s, w, dv, d(1), accounts=[M])
+    assert r1["new"] == 1 and r1["alerted"] == 1 and len(dv.emails) == 1 and len(dv.slacks) == 1
+    assert dv.emails[0]["to"] == ["ppc@example.com"] and dv.slacks[0]["channel"] == "#alerts"
+    assert "Purchase" in dv.emails[0]["text"] and "Meta Co" in dv.emails[0]["text"] and dv.emails[0]["subject"].startswith("HIGH: Tracking & Data Health")
+    assert "Purchase" in str(dv.slacks[0]["blocks"])
+    run(s, w, dv, d(2), accounts=[M])
+    assert len(dv.emails) == 1 and len(dv.slacks) == 1                                                # still stopped: not sent again
+    w.purchase_quiet = 0
+    r3 = run(s, w, dv, d(3), accounts=[M])
+    assert r3["resolved"] == 1
