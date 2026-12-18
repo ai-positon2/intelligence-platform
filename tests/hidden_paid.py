@@ -27,7 +27,7 @@ def visible(raw_template):
     return _BLOCK.sub(lambda m: "" if m.group(1) in hidden() else m.group(2), raw_template)
 
 
-def rendered(path, email="ana@position2.com"):
+def rendered(path, email="divith.k@position2.com"):   # an admin: Competitor Analysis is admin-only, and its card is only a link for one
     c = appmod.app.test_client()
     with c.session_transaction() as sess:
         sess["google_user"] = {"email": email, "name": "T"}

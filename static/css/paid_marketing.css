@@ -2011,3 +2011,8 @@ video.ca-ad-m{background:#000}
 .cc-status select{padding:9px 12px;border-radius:10px;border:1px solid var(--pm-line2);background:var(--pm-panel2);color:var(--pm-ink);font:600 13.5px 'Space Grotesk',sans-serif}
 .cc-status select option{background:#fff;color:#000}
 .cc-paused{padding:2px 9px;border-radius:999px;border:1px solid var(--pm-line2);color:var(--pm-muted);font:700 11px 'Space Grotesk',sans-serif;letter-spacing:.04em;text-transform:uppercase}
+
+/* Competitor Analysis is admin-only for now (ADMIN_ONLY_PAID_AGENTS in app.py): the card stays on the page for everyone else, locked and not a link. */
+.dash-card.ca-locked{opacity:.55;filter:grayscale(.6);cursor:not-allowed}
+.dash-card.ca-locked:hover{transform:none}
+.dash-card.ca-locked .card-arrow{opacity:.7}

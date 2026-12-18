@@ -76,8 +76,8 @@ html::-webkit-scrollbar,body::-webkit-scrollbar{width:0;height:0;display:none;}
     <div class="icon-wrap">🔒</div>
     <div class="code">403 — Access Denied</div>
     <h1>You don't have permission</h1>
-    <p>This page is restricted to admin users only.<br/>If you think this is a mistake, contact Krishna.</p>
-    <a href="/hub" class="btn-home">← Back to Hub</a>
+    <p>{% if message %}{{ message }}{% else %}This page is restricted to admin users only.<br/>If you think this is a mistake, contact Krishna.{% endif %}</p>
+    <a href="{{ back or '/hub' }}" class="btn-home">← {{ back_label or 'Back to Hub' }}</a>
   </div>
 <style>
 .card{animation:pgPop .8s cubic-bezier(.22,1,.36,1) both}

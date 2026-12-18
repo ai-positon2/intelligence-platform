@@ -16,7 +16,7 @@ from test_paid_compete_math import pool_with_price  # noqa: E402
 from tracker import paid_compete_fetch as cf  # noqa: E402
 from tracker import paid_compete_settings as cs  # noqa: E402
 
-STAFF = "ana@position2.com"
+STAFF = "divith.k@position2.com"      # an admin: Competitor Analysis is admin-only (ADMIN_ONLY_PAID_AGENTS)
 API = "/p2/paid-marketing/api/compete"
 PAGE = "/p2/paid-marketing/competitor-analysis"
 G, MA = "1234567890", "act_1234567"
