@@ -552,6 +552,9 @@ def report(days=30, connect=None):
                          output_tokens=int(tout or 0), web_searches=int(ws or 0), unpriced=int(unpriced or 0),
                          last=last.isoformat() if last else None)
                 return d
+            cur.execute("SELECT MIN(created_at) FROM ai_spend_log")
+            first = cur.fetchone()[0]
+            out["since"] = first.isoformat() if first else None
             tot = q("SELECT " + sums + " FROM ai_spend_log {W}")[0]
             out["total"] = pack(tot, [])
             out["total"]["people"] = q("SELECT COUNT(DISTINCT email) FROM ai_spend_log {W}")[0][0]

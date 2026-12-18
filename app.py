@@ -13935,6 +13935,31 @@ def admin_agent_usage():
 def admin_agent_usage_data():
     return jsonify(_fetch_agent_usage(force=request.args.get("fresh") in ("1", "true", "yes")))
 
+# ── AI spend (tracker/ai_spend.py) ──────────────────────────────────────────────────────────────────────────────────────
+# What every Claude call cost, which agent made it and who asked. The hook that records the calls is installed near the
+# top of this file; this is the admin page that reads them back.
+@app.route("/p2/admin/ai-spend")
+@admin_required
+def admin_ai_spend():
+    """Shell page -- JS fetches /p2/admin/ai-spend/data."""
+    return render_template("admin_ai_spend.html", user=_get_user())
+
+
+@app.route("/p2/admin/ai-spend/data")
+@admin_required
+def admin_ai_spend_data():
+    from tracker import ai_spend
+    try:
+        days = max(0, min(int(request.args.get("days", "30")), 3650))
+    except ValueError:
+        days = 30
+    try:
+        return jsonify(ai_spend.report(days=days))
+    except Exception as e:                                                          # noqa: BLE001
+        log.warning("ai spend report failed: %s", e)
+        return jsonify(configured=True, error="The AI spend store could not be read."), 503
+
+
 # ── Legacy admin URLs (pre-rename) ───────────────────────────────────────────
 # These pages' URLs originally didn't match their display names (e.g. "Public
 # Page Analytics" lived at /p2/admin/members). Renamed the routes above to
