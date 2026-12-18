@@ -168,7 +168,7 @@ function drawAdmin(){
     '<div class="lc-admin-row"><label><span>Model</span><select class="ps-sel" id="agentSel"><option value="">Off</option>'+
     models.map(function(m){return '<option value="'+esc(m)+'"'+(st.agentModel===m?" selected":"")+'>'+esc(m)+'</option>';}).join("")+
     '</select></label><button type="button" class="pm-btn-ghost" id="agentSave">Save</button>'+
-    '<span class="lc-sep"></span><label><span>Check</span><select class="ps-sel" id="evalModels"><option value="claude-sonnet-5-5,claude-haiku-5-5">Sonnet and Haiku</option>'+
+    '<span class="lc-sep"></span><label><span>Check</span><select class="ps-sel" id="evalModels">'+
     models.map(function(m){return '<option value="'+esc(m)+'">'+esc(m)+'</option>';}).join("")+'</select></label>'+
     '<label><span>Calls</span><select class="ps-sel" id="evalN"><option>30</option><option selected>60</option><option>100</option></select></label>'+
     '<button type="button" class="pm-btn-ghost" id="evalBtn"'+(ev.status==="running"?" disabled":"")+'>'+(ev.status==="running"?"Checking…":"Check against the team's Type")+'</button></div>'+
