@@ -130,7 +130,7 @@ def test_one_date_range_drives_every_section_and_the_old_choices_are_gone():
     for gone in ('id="basis"', 'id="forms"', 'id="partial"', "Leads counted by", "Form leads from", "Include this week so far", "Last touch channel</option>",
                  "s_calls", "s_wow", "s_lwow"):
         assert gone not in html and gone not in js, gone
-    assert 'S.basis="last"' not in js and 'basis:"initial"' in js and 'forms:"crm"' in js     # first touch (the deck's rule) and the CRM tab are fixed, not choices
+    assert 'S.basis="last"' not in js and 'basis:"either"' in js and 'forms:"liine"' in js    # first or last touch, and the Liine forms tab (the deck's rules) are fixed, not choices
 
 
 def test_the_deck_wording_and_columns_are_on_the_page():
@@ -483,9 +483,10 @@ def test_a_lead_counts_as_google_ads_by_its_first_touch_even_when_it_came_back_a
     out = liine.aggregate([("Liine Google Calls", rows)])
     first_touch_google = sum(r[8] for r in out["rows"] if r[1] == "g")
     last_touch_google = sum(r[8] for r in out["rows"] if r[2] == "g")
-    assert first_touch_google == 2 and last_touch_google == 1                       # both are in the rows; the page reads the first-touch one
+    assert first_touch_google == 2 and last_touch_google == 1                       # both are in the rows; the page counts a lead when either one is Google Ads
     _, js = _script()
-    assert 'basis:"initial"' in js and 'var ini=S.basis==="initial"' in js.replace(" ", " ")
+    assert 'basis:"either"' in js and "(x[1]!==kind&&x[2]!==kind)" in js.replace(" ", "")   # Google Ads by the first touch OR the last touch channel
+    assert "if(x[7])o.surg+=c" in js.replace(" ", "")                                     # surgical by the last touch division (3 of 13 for the Dec 14 week)
 
 
 def test_the_page_shows_whole_monday_weeks_four_by_default_and_three_months():
