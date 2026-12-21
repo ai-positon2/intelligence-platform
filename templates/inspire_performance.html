@@ -113,7 +113,7 @@ var CAT_COL = {"Opportunity":"#4ade80","Job Inquiry":"#22d3ee","Call Back":"#5b9
 /* basis: a lead counts as Google Ads or Local Services by its last touch channel. forms: form leads come from the CRM Form Data tab (its Type is the outcome),
    or from the Liine forms tab when the Data Dump has no CRM tab. Neither is a choice on the page. from/to: the date range every table follows. */
 var D = null, S = {acct:"inspire", basis:"last", forms:"crm", from:"", to:""}, charts = {};
-var MAX_WEEKS = 26, MAX_MONTHS = 13, MONTHS_SHOWN = 3, WEEKS_DEFAULT = 4;
+var MAX_WEEKS = 26, MAX_MONTHS = 13, MONTHS_SHOWN = 3, WEEKS_SHOWN = 4;
 
 function $(id){return document.getElementById(id);}
 function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
@@ -132,8 +132,9 @@ function num(v){return Math.round(v||0).toLocaleString();}
 function div(a,b){return b>0?a/b:null;}
 function dash(v,f){return v==null?"–":f(v);}
 
-/* ---- the periods: whole Monday-to-Sunday weeks (the chosen dates snap to Monday and Sunday) and the calendar months; the months are the last three ending
-   with the month of the last chosen day (more when the dates span more), and the month of that last day is counted up to it ---- */
+/* ---- the periods: whole Monday-to-Sunday weeks (the chosen dates snap to Monday and Sunday). The dates open on the last complete week, the one the cards show.
+   The week tables list at least the last four weeks and the month tables at least the last three months ending with the chosen dates (more when the dates span more);
+   the month of the last chosen day is counted up to that day ---- */
 function lastWeeks(n){            /* the n complete Monday weeks before the current one, as [from, to] */
   var m=monday(D.end),to=addDays(m,-1);
   return [addDays(m,-7*n),to];
@@ -149,7 +150,10 @@ function snap(from,to){            /* whole weeks only: the first date moves bac
   return [a,b];
 }
 function weeksList(){
-  var o=[],w=monday(S.from),end=monday(S.to);
+  var end=monday(S.to),first=monday(S.from),min=addDays(end,-7*(WEEKS_SHOWN-1));
+  if(min<first)first=min;
+  if(first<monday(D.start))first=monday(D.start);
+  var o=[],w=first;
   while(w<=end){o.push(w);w=addDays(w,7);}
   return o.slice(-MAX_WEEKS);
 }
@@ -161,8 +165,7 @@ function monthsList(){
   while(m<=b){o.push(m);var d=new Date(Date.UTC(p[0],p[1]-1+o.length,1));m=d.getUTCFullYear()+"-"+pad(d.getUTCMonth()+1);}
   return o.slice(-MAX_MONTHS);
 }
-function clip(a,b){return [a<S.from?S.from:a,b>S.to?S.to:b];}
-function wrange(w){return clip(w,addDays(w,6));}
+function wrange(w){return [w,addDays(w,6)];}
 function mrange(m){var e=monthEnd(m);return [m+"-01",e>S.to?S.to:e];}
 function whole(list,fn){return [fn(list[0])[0],fn(list[list.length-1])[1]];}
 
@@ -354,7 +357,7 @@ function details(){
     "<li>Calls, online bookings and opportunities come from the Inspire Leads Data Dump, by the date of the lead. A lead counts as Google Ads (or Local Services) by its last touch channel. The categories (Opportunity, Call Back and the rest) are the ones the sheet gives. Opportunity is the calls, forms and online bookings marked as an opportunity; online bookings are in parentheses. Total Conv. is every call, form and online booking; Online Booking is the forms plus the online bookings; CPA is spend divided by Total Conv.; CPO is spend divided by opportunities.</li>"+
     "<li>Form leads come from the CRM Form Data tab: its Type is the outcome (Opportunity, General or Unknown) and Lead Type says Surgical or Non-Surgical.</li>"+
     "<li>Local Services leads come from the LSA tab: every row is a lead (its Count column). The leads whose Lead Status is Opportunity are the opportunities; they stay counted as leads too. CPL is Local Services spend divided by the leads, CPO by the opportunities.</li>"+
-    "<li>Weeks run Monday to Sunday and only complete weeks show. Pick any dates at the top: the first moves back to its Monday and the last forward to its Sunday. By default the last four weeks show. The month tables show the last three months up to the last day chosen, so the current month is counted to that day.</li>"+
+    "<li>Weeks run Monday to Sunday and only complete weeks show. Pick any dates at the top: the first moves back to its Monday and the last forward to its Sunday. By default the last complete week shows, and the week tables always list at least the four weeks up to it. The month tables show the last three months up to the last day chosen, so the current month is counted to that day.</li>"+
     "<li>Only counts are shown. No patient name, phone number or email is read into this page.</li>";
   var li=D.liine;
   if(li&&li.connected){
@@ -393,7 +396,7 @@ function accts(){
 }
 
 /* ---- the date range ---- */
-var PRESETS=[["Last 4 weeks",4],["Last 8 weeks",8],["Last 12 weeks",12],["Last 6 months",26]];
+var PRESETS=[["Last week",1],["Last 4 weeks",4],["Last 8 weeks",8],["Last 12 weeks",12],["Last 6 months",26]];
 function setRange(from,to){
   if(from>to){var t=from;from=to;to=t;}
   var r=snap(from,to);from=r[0];to=r[1];
@@ -420,7 +423,7 @@ function load(fresh){
     D=d;
     /* without the CRM tab the Liine forms tab is the only source of form leads */
     if(D.liine&&D.liine.connected&&!D.liine.crm){S.forms="liine";}
-    if(!S.from){var r=lastWeeks(WEEKS_DEFAULT),sn=snap(r[0],r[1]);S.from=sn[0];S.to=sn[1];}
+    if(!S.from){var r=lastWeeks(1),sn=snap(r[0],r[1]);S.from=sn[0];S.to=sn[1];}
     $("from").textContent=dlong(S.from);$("to").textContent=dlong(S.to);
     presets();skeleton();accts();drawAll();
   }).catch(function(e){

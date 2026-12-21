@@ -468,7 +468,8 @@ def test_the_calendar_starts_its_weeks_on_monday_and_takes_only_complete_weeks()
 def test_the_page_shows_whole_monday_weeks_four_by_default_and_three_months():
     html, js = _script()
     j = js.replace(" ", "")
-    assert "WEEKS_DEFAULT=4" in j and "MONTHS_SHOWN=3" in j and "lastWeeks(WEEKS_DEFAULT)" in j                      # last four weeks by default
+    assert "WEEKS_SHOWN=4" in j and "MONTHS_SHOWN=3" in j and "lastWeeks(1),sn=snap" in j                                  # the dates open on the last complete week, like the cards
+    assert "min=addDays(end,-7*(WEEKS_SHOWN-1))" in j and "functionwrange(w){return[w,addDays(w,6)];}" in j               # the tables list at least four whole weeks up to it
     assert "functionsnap(from,to)" in j and "monday(clampDate(from))" in j and "addDays(monday(clampDate(to)),6)" in j        # the dates snap to a Monday and a Sunday
     assert "functionlastSunday()" in j and "This month" not in js                                                           # only complete weeks; no partial-month shortcut
     assert 'm+"-01",e>S.to?S.to:e' in j                                                                                     # the last month is counted up to the last chosen day
