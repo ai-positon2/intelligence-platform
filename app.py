@@ -6918,8 +6918,9 @@ def _todo_run(trigger, force=False):
         channel = os.environ.get("FEEDBACK_TODO_CHANNEL", "").strip() or dtd.DEFAULT_CHANNEL
         if use_canvas:
             rec = dtc.run(store, dtc.Canvas(), groups=groups, ask=ask, skip=skip, owner=paid_am.owner_of, kind=kind, people=_am_people())
-            if rec["errors"] and rec["errors"][0].startswith(("Canvas read", "Canvas write")) and not rec["posted"] and kind == "daily":       # the canvas cannot be read (a missing Slack scope): the list still goes out in the channel
+            if rec["errors"] and rec["errors"][0].startswith(("Canvas read", "Canvas write")) and not rec["posted"] and kind == "daily" and dtc.chat_fallback_due(store, now):       # the canvas cannot be read (a missing Slack scope): the list still goes out in the channel, once a day
                 log.warning("daily to-do canvas could not be read (%s): posting the list in the channel instead", rec["errors"][0])
+                dtc.chat_fallback_done(store, now)                                  # marked before posting: a failed post is not retried into a second list
                 dtd.run(store, market_radar_deliver, groups=groups, people=_am_people(), ask=lambda am, accounts, done: ask(am, accounts, done),
                         channel=channel, skip=skip, owner=paid_am.owner_of, note="The canvas was not updated (%s). Posting here instead." % rec["errors"][0][:200])
             return
