@@ -126,7 +126,7 @@ def test_one_date_range_drives_every_section_and_the_old_choices_are_gone():
     assert 'id="from"' in html and 'id="to"' in html and 'id="presets"' in html
     for fn in ("renderCalls", "renderGoogle", "renderLsa", "renderKpis"):
         assert fn in js
-    assert js.count("weeksList()") >= 4 and js.count("monthsList()") >= 2                 # every table takes its weeks and months from the range
+    assert js.count("weeksList(") >= 5 and js.count("monthsList()") >= 2                 # every table takes its weeks and months from the range
     for gone in ('id="basis"', 'id="forms"', 'id="partial"', "Leads counted by", "Form leads from", "Include this week so far", "Last touch channel</option>",
                  "s_calls", "s_wow", "s_lwow"):
         assert gone not in html and gone not in js, gone
@@ -477,7 +477,8 @@ def test_the_page_shows_whole_monday_weeks_four_by_default_and_three_months():
     html, js = _script()
     j = js.replace(" ", "")
     assert "WEEKS_SHOWN=4" in j and "MONTHS_SHOWN=3" in j and "lastWeeks(1),sn=snap" in j                                  # the dates open on the last complete week, like the cards
-    assert "min=addDays(end,-7*(WEEKS_SHOWN-1))" in j and "functionwrange(w){return[w,addDays(w,6)];}" in j               # the tables list at least four whole weeks up to it
+    assert "min=addDays(end,-7*((least||WEEKS_SHOWN)-1))" in j and "functionwrange(w){return[w,addDays(w,6)];}" in j      # the tables list at least four whole weeks up to it
+    assert "CALL_WEEKS=6" in j and "ws=weeksList(CALL_WEEKS)" in j                                                        # the calls table lists six, as the deck does
     assert "functionsnap(from,to)" in j and "monday(clampDate(from))" in j and "addDays(monday(clampDate(to)),6)" in j        # the dates snap to a Monday and a Sunday
     assert "functionlastSunday()" in j and "This month" not in js                                                           # only complete weeks; no partial-month shortcut
     assert 'm+"-01",e>S.to?S.to:e' in j                                                                                     # the last month is counted up to the last chosen day
