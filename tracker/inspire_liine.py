@@ -205,6 +205,8 @@ def _crm_rows(values, head, agg, skipped, cats):
             skipped["other_source"][k] = skipped["other_source"].get(k, 0) + 1
             continue
         kind = channel_kind(cell(row, c_from))
+        if kind is None and re.match(r"\s*website form\b", str(cell(row, c_from)).lower()):
+            kind = "g"                                  # a practice's own website form lead: the deck counts it with Google Ads
         if kind is None:
             k = (str(cell(row, c_from)).strip() or "(blank)")[:40]
             skipped["other_channel"][k] = skipped["other_channel"].get(k, 0) + 1

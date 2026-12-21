@@ -130,7 +130,7 @@ def test_one_date_range_drives_every_section_and_the_old_choices_are_gone():
     for gone in ('id="basis"', 'id="forms"', 'id="partial"', "Leads counted by", "Form leads from", "Include this week so far", "Last touch channel</option>",
                  "s_calls", "s_wow", "s_lwow"):
         assert gone not in html and gone not in js, gone
-    assert 'S.basis="last"' not in js and 'basis:"either"' in js and 'forms:"liine"' in js    # first or last touch, and the Liine forms tab (the deck's rules) are fixed, not choices
+    assert 'S.basis="last"' not in js and 'basis:"either"' in js and "S.forms" not in js    # first or last touch (the deck's rule) is fixed, not a choice; forms are the Liine tab plus the CRM tab
 
 
 def test_the_deck_wording_and_columns_are_on_the_page():
@@ -142,7 +142,9 @@ def test_the_deck_wording_and_columns_are_on_the_page():
         assert col in js, col
     assert 'L_HEAD=["Ad Spend","Impressions","Leads","CPL","Opportunity","CPO"]' in js           # the deck's LSA columns: opportunities are the leads whose Lead Status says so
     assert "text-align:center" in html and "th:first-child,td:first-child{text-align:left}" in html                        # the numbers are centred, the first column stays left
-    assert "ob=l?l.ob+l.forms" in js.replace(" ", "")                                      # Online Booking is the forms plus the online bookings
+    flat = js.replace(" ", "")
+    assert "ob=l?(bookingStyle()?l.ob+l.forms:l.forms)" in flat                            # Inspire and Marietta: Online Booking is the forms plus the online bookings
+    assert "calls=l?(bookingStyle()?l.calls:l.calls+l.ob)" in flat and 'bookingStyle()?"OnlineBooking":"Forms"' in flat   # the other practices: Calls include the bookings, Forms is its own column
     for row in ("Job Inquiry", "Call Back", "Reschedule", "General", "Spam", "Wrong", "Unknown"):
         assert row in liine.CATEGORIES
 
@@ -607,11 +609,12 @@ def crm(source, lead_type, typ, day="2026-12-08", practice="Inspire Aesthetics",
 
 def test_crm_form_leads_count_by_their_type_lead_type_and_google_ads_source():
     rows = [CRM_HEAD, crm("Google Ads: Liposuction", "Surgical", "Opportunity"), crm("Google Ads: Botox", "Non-Surgical", "General"),
-            crm("Google Ads: Tummy Tuck", "Surgical", "Unknown", practice="Marietta"), crm("Facebook Ads", "Surgical", "Opportunity"),
+            crm("Google Ads: Tummy Tuck", "Surgical", "Unknown", practice="Marietta"), crm("Facebook Ads", "Surgical", "Opportunity"), crm("Website Form: Body Contouring", "Non-Surgical", "Unknown"),
             crm("Google Ads: Botox", "Surgical", "Opportunity", practice="Somebody Else"), crm("Google Ads: X", "Surgical", "Opportunity", day="")]
     out = liine.aggregate([("CRM Form Data", rows)])
     by = {(r[0], r[1], liine.CATEGORIES[r[4]], liine.INTERACTIONS[r[5]], r[6]): r[8] for r in out["rows"]}
-    assert by == {("inspire", "g", "Opportunity", "crm_form", 1): 1, ("inspire", "g", "General", "crm_form", 0): 1, ("marietta", "g", "Unknown", "crm_form", 1): 1}
+    assert by == {("inspire", "g", "Opportunity", "crm_form", 1): 1, ("inspire", "g", "General", "crm_form", 0): 1, ("marietta", "g", "Unknown", "crm_form", 1): 1,
+                  ("inspire", "g", "Unknown", "crm_form", 0): 1}                       # "Website Form: ..." is a practice's own form lead and counts with Google Ads
     assert out["skipped"]["other_channel"] == [("Facebook Ads", 1)] and out["skipped"]["other_source"] == [("Somebody Else", 1)] and out["skipped"]["no_date"] == 1
 
 
@@ -623,7 +626,6 @@ def test_the_crm_tab_is_noted_and_the_liine_forms_tab_stands_in_without_it():
     assert liine.read(service=_Factory(_Sheets(d)))["crm"] is False
 
 
-def test_form_leads_come_from_one_source_on_the_page():
+def test_form_leads_are_the_liine_forms_tab_plus_the_crm_tab_on_the_page():
     _, js = _script()
-    assert "x[5]===2&&S.forms!==\"liine\"" in js.replace(" ", "") or 'S.forms!=="liine"' in js
-    assert 'S.forms!=="crm"' in js and "never both" in js
+    assert "S.forms" not in js and "never both" not in js                      # neither form source is switched off: the deck adds them (Hampton Roads)
