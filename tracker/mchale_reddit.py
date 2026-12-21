@@ -90,11 +90,11 @@ def _account(http, tok):
     return data[0].get("id")
 
 
-def daily(start, end, http=None):
-    """([[day, impressions, clicks, spend, conversions], ...], [[day, campaign, impressions, clicks, spend, conversions], ...])"""
-    http = http or requests
-    tok = _access(http)
-    acct = _account(http, tok)
+PAGE_CAP = 50        # one report call hands back at most this many rows (the live page got exactly 50 and nothing after 15 Dec)
+
+
+def _metrics(http, tok, acct, start, end):
+    """Every report row for start..end. A call that comes back full may have been cut off, so that range is split in two and asked again."""
     body = {"data": {"starts_at": start + "T00:00:00Z", "ends_at": (dt.date.fromisoformat(end) + dt.timedelta(days=1)).isoformat() + "T00:00:00Z",
                      "fields": ["IMPRESSIONS", "CLICKS", "SPEND"], "breakdowns": ["DATE", "CAMPAIGN_ID"]}}
     try:
@@ -104,13 +104,28 @@ def daily(start, end, http=None):
         raise RedditError("Reddit could not be reached. Try again in a minute.")
     if r.status_code >= 400:
         _fail(r, "the report")
+    rows = ((r.json() or {}).get("data") or {}).get("metrics") or []
+    if len(rows) >= PAGE_CAP and start < end:
+        a, b = dt.date.fromisoformat(start), dt.date.fromisoformat(end)
+        mid = a + (b - a) // 2
+        return (_metrics(http, tok, acct, start, mid.isoformat()) +
+                _metrics(http, tok, acct, (mid + dt.timedelta(days=1)).isoformat(), end))
+    return rows
+
+
+def daily(start, end, http=None):
+    """([[day, impressions, clicks, spend, conversions], ...], [[day, campaign, impressions, clicks, spend, conversions], ...])"""
+    http = http or requests
+    tok = _access(http)
+    acct = _account(http, tok)
+    metrics = _metrics(http, tok, acct, start, end)
     names = {}
     c = _get(http, tok, "/ad_accounts/%s/campaigns" % acct)
     if c.status_code < 400:
         for x in (c.json() or {}).get("data") or []:
             names[str(x.get("id"))] = x.get("name")
     out, camps = {}, []
-    for m in ((r.json() or {}).get("data") or {}).get("metrics") or []:
+    for m in metrics:
         day = str(m.get("date") or m.get("day") or "")[:10]
         if not day:
             continue

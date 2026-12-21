@@ -286,6 +286,44 @@ def test_reddit_report_reads_spend_in_micros_and_shows_errors():
             os.environ.pop(k, None)
 
 
+def test_reddit_report_asks_again_when_a_call_comes_back_cut_off_at_fifty_rows():
+    import datetime as dt
+    from tracker import mchale_reddit as rd
+
+    class R:
+        def __init__(self, code, js): self.status_code, self._j, self.text = code, js, ""
+        def json(self): return self._j
+
+    start = dt.date(2026, 11, 11)
+    everything = [{"date": (start + dt.timedelta(days=i)).isoformat(), "campaign_id": c, "impressions": 100, "clicks": 2, "spend": 10000000}
+                  for c in ("a", "b", "c") for i in range(41)]                          # 123 rows over 41 days, grouped by campaign
+    calls = []
+
+    class H:
+        def post(self, url, **kw):
+            if "access_token" in url:
+                return R(200, {"access_token": "t"})
+            d = kw["json"]["data"]
+            a, b = d["starts_at"][:10], d["ends_at"][:10]
+            calls.append((a, b))
+            inside = [r for r in everything if a <= r["date"] < b]
+            return R(200, {"data": {"metrics": inside[:50]}})                           # Reddit stops after 50 rows
+        def get(self, url, **kw):
+            return R(200, {"data": [{"id": "a2_x"}]})
+
+    import os
+    for k in ("REDDIT_CLIENT_ID", "REDDIT_CLIENT_SECRET", "REDDIT_REFRESH_TOKEN"):
+        os.environ[k] = "x"
+    try:
+        days, camps = rd.daily("2026-11-11", "2026-12-21", H())
+    finally:
+        for k in ("REDDIT_CLIENT_ID", "REDDIT_CLIENT_SECRET", "REDDIT_REFRESH_TOKEN"):
+            os.environ.pop(k, None)
+    assert len(camps) == 123 and len(days) == 41                                         # nothing lost, the last day is there
+    assert days[-1][0] == "2026-12-21" and days[-1][1] == 300 and days[-1][3] == 30.0    # three campaigns on the last day
+    assert len(calls) > 1
+
+
 def test_mql_rows_use_the_conversion_action_named_mql():
     raw = [{"campaign": {"name": "P2_PMax_Design", "status": "ENABLED", "advertisingChannelType": "PERFORMANCE_MAX"}, "adGroup": {"name": "x"},
             "segments": {"date": "2026-12-01", "conversionActionName": "MQL"}, "metrics": {"conversions": 2}},
