@@ -456,6 +456,15 @@ def test_a_sheet_without_the_lead_status_column_says_so_instead_of_showing_zero_
     assert out["lsa_read"] is True and out["lsa_opp_read"] is False
 
 
+def test_the_calendar_starts_its_weeks_on_monday_and_takes_only_complete_weeks():
+    html, js = _script()
+    j = js.replace(" ", "")
+    assert 'type="date"' not in html and 'type=date' not in html and 'id="cal"' in html                                    # not the browser's own (Sunday-first) date picker
+    assert 'WD=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"]' in j and "getUTCDay()+6)%7" in j                              # the grid starts on Monday
+    assert "functionokDay(d){returnd>=monday(D.start)&&d<=lastSunday();}" in j                                               # no day outside the complete weeks can be picked
+    assert 'if(w==="from")setRange(s,S.to);elsesetRange(S.from,s);' in j and "Weeksthe" not in j
+
+
 def test_the_page_shows_whole_monday_weeks_four_by_default_and_three_months():
     html, js = _script()
     j = js.replace(" ", "")

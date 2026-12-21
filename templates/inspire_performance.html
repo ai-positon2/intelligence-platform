@@ -27,7 +27,21 @@
     button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--b);outline-offset:2px}
     select{font:inherit;font-size:12.5px;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:6px 8px;color-scheme:dark}
     select option{color:#000;background:#fff}
-    input[type=date]{font:inherit;font-size:12.5px;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:5px 8px;color-scheme:dark}
+    .dpb{font:inherit;font-size:12.5px;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:6px 10px;cursor:pointer;min-width:148px;text-align:left}
+    .dpb:hover,.dpb.on{border-color:var(--g)}
+    .cal{position:absolute;z-index:60;width:272px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px;box-shadow:0 12px 32px rgba(0,0,0,.5)}
+    .cal .hd{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;font-weight:600;font-size:13px}
+    .cal .hd button{background:none;border:1px solid var(--line);color:var(--text);border-radius:8px;width:28px;height:26px;cursor:pointer}
+    .cal .hd button:disabled{opacity:.3;cursor:default}
+    .cal .g7{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;text-align:center}
+    .cal .wd{font-size:11px;color:var(--muted);padding:3px 0}
+    .cal .d{font:inherit;font-size:12.5px;color:var(--text);background:none;border:0;border-radius:6px;height:30px;cursor:pointer;padding:0}
+    .cal .d:hover:not(:disabled){background:#23233d}
+    .cal .d:disabled{color:#4a4a63;cursor:default}
+    .cal .d.out{color:var(--muted)}
+    .cal .d.in{background:#1d2a2a}
+    .cal .d.edge{background:var(--g);color:#04130a;font-weight:700}
+    .cal .note{font-size:11px;color:var(--muted);margin-top:6px;text-align:center}
     .range{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
     .range .seg button{padding:6px 10px}
     label.sub{display:inline-flex;gap:6px;align-items:center}
@@ -76,8 +90,8 @@
     </div>
     <div class="ctl">
       <div class="range" role="group" aria-label="Date range">
-        <label class="sub">From <input type="date" id="from"></label>
-        <label class="sub">To <input type="date" id="to"></label>
+        <label class="sub">From <button type="button" class="dpb" id="from" aria-haspopup="dialog"></button></label>
+        <label class="sub">To <button type="button" class="dpb" id="to" aria-haspopup="dialog"></button></label>
         <span class="seg" id="presets" aria-label="Quick ranges"></span>
       </div>
       <button class="btn" id="refresh">Refresh</button>
@@ -85,6 +99,7 @@
   </div>
   <div class="seg" id="accts" role="group" aria-label="Practice" style="margin-bottom:14px"></div>
 
+  <div class="cal" id="cal" role="dialog" aria-label="Choose a date" hidden></div>
   <div id="notices"></div>
   <div id="app"><div class="load">Loading the numbers...</div></div>
 </div>
@@ -384,7 +399,7 @@ function setRange(from,to){
   var r=snap(from,to);from=r[0];to=r[1];
   if(((U(to)-U(from))/864e5+1)/7>MAX_WEEKS)from=addDays(monday(to),-7*(MAX_WEEKS-1));        /* at most MAX_WEEKS weeks */
   S.from=from;S.to=to;
-  $("from").value=from;$("to").value=to;
+  $("from").textContent=dlong(from);$("to").textContent=dlong(to);
   if(D)drawAll();
 }
 function presets(){
@@ -405,17 +420,50 @@ function load(fresh){
     D=d;
     /* without the CRM tab the Liine forms tab is the only source of form leads */
     if(D.liine&&D.liine.connected&&!D.liine.crm){S.forms="liine";}
-    $("from").min=$("to").min=monday(D.start);$("from").max=$("to").max=lastSunday();
     if(!S.from){var r=lastWeeks(WEEKS_DEFAULT),sn=snap(r[0],r[1]);S.from=sn[0];S.to=sn[1];}
-    $("from").value=S.from;$("to").value=S.to;
+    $("from").textContent=dlong(S.from);$("to").textContent=dlong(S.to);
     presets();skeleton();accts();drawAll();
   }).catch(function(e){
     $("app").innerHTML="<div class='notice'>"+esc(e.message||"The numbers could not be loaded.")+"</div>";
   });
 }
 $("refresh").onclick=function(){load(true);};
-$("from").onchange=function(){if(this.value)setRange(this.value,S.to||this.value);};
-$("to").onchange=function(){if(this.value)setRange(S.from||this.value,this.value);};
+/* ---- the calendar: a month grid that starts on Monday, like the weeks in the tables. The first date picked moves to its Monday, the last to its Sunday ---- */
+var WD=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"],MONTHS=["January","February","March","April","May","June","July","August","September","October","November","December"];
+var cal={which:null,month:""};
+function dlong(s){var p=s.split("-"),d=new Date(U(s));return WD[(d.getUTCDay()+6)%7]+", "+MON[+p[1]-1]+" "+(+p[2])+", "+p[0];}
+function okDay(d){return d>=monday(D.start)&&d<=lastSunday();}
+function monthShift(m,n){var p=m.split("-").map(Number),d=new Date(Date.UTC(p[0],p[1]-1+n,1));return d.getUTCFullYear()+"-"+pad(d.getUTCMonth()+1);}
+function closeCal(){$("cal").hidden=true;cal.which=null;$("from").classList.remove("on");$("to").classList.remove("on");}
+function drawCal(){
+  var el=$("cal"),m=cal.month,p=m.split("-").map(Number),first=m+"-01",lead=(new Date(U(first)).getUTCDay()+6)%7,days=new Date(Date.UTC(p[0],p[1],0)).getUTCDate();
+  var h="<div class='hd'><button type='button' data-n='-1' aria-label='Previous month'"+(monthShift(m,-1)<monday(D.start).slice(0,7)?" disabled":"")+">&lsaquo;</button><span>"+MONTHS[p[1]-1]+" "+p[0]+"</span>"+
+    "<button type='button' data-n='1' aria-label='Next month'"+(monthShift(m,1)>lastSunday().slice(0,7)?" disabled":"")+">&rsaquo;</button></div><div class='g7'>"+
+    WD.map(function(w){return "<div class='wd'>"+w+"</div>";}).join("");
+  for(var i=0;i<lead;i++)h+="<span></span>";
+  for(var d=1;d<=days;d++){
+    var s=m+"-"+pad(d),cls="d"+(s===S.from||s===S.to?" edge":(s>S.from&&s<S.to?" in":""));
+    h+="<button type='button' class='"+cls+"' data-d='"+s+"'"+(okDay(s)?"":" disabled")+">"+d+"</button>";
+  }
+  el.innerHTML=h+"</div><div class='note'>Weeks run Monday to Sunday. "+(cal.which==="from"?"The first date moves to its Monday.":"The last date moves to its Sunday.")+"</div>";
+  Array.prototype.forEach.call(el.querySelectorAll("button[data-n]"),function(b){b.onclick=function(){cal.month=monthShift(cal.month,+b.getAttribute("data-n"));drawCal();};});
+  Array.prototype.forEach.call(el.querySelectorAll("button[data-d]"),function(b){
+    b.onclick=function(){var s=b.getAttribute("data-d"),w=cal.which;closeCal();if(w==="from")setRange(s,S.to);else setRange(S.from,s);};
+  });
+}
+function openCal(which){
+  if(!D)return;
+  if(cal.which===which){closeCal();return;}
+  closeCal();
+  cal.which=which;cal.month=(which==="from"?S.from:S.to).slice(0,7);
+  var b=$(which),r=b.getBoundingClientRect(),el=$("cal");
+  b.classList.add("on");drawCal();el.hidden=false;
+  el.style.left=Math.max(8,Math.min(r.left+window.scrollX,window.innerWidth-290))+"px";el.style.top=(r.bottom+window.scrollY+6)+"px";
+}
+$("from").onclick=function(e){e.stopPropagation();openCal("from");};
+$("to").onclick=function(e){e.stopPropagation();openCal("to");};
+document.addEventListener("click",function(e){if(!$("cal").hidden&&!$("cal").contains(e.target))closeCal();});
+document.addEventListener("keydown",function(e){if(e.key==="Escape")closeCal();});
 load(false);
 })();
 </script>
