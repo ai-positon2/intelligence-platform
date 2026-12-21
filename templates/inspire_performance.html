@@ -111,9 +111,9 @@
 var API = {{ data_url|tojson }};
 var CAT_COL = {"Opportunity":"#4ade80","Job Inquiry":"#22d3ee","Call Back":"#5b9dff","Reschedule":"#a78bfa","General":"#94a3b8","Spam":"#f87171","Wrong":"#fb923c","Unknown":"#facc15","Other":"#64748b"};
 /* basis: a lead counts as Google Ads when its first touch (initial) OR its last touch marketing channel is Google Ads, as the weekly deck does.
-   forms: form leads come from the Liine forms tab, as in the deck (the CRM Form Data tab stops at September). Neither is a choice on the page.
+   forms: form leads are the Liine forms tab plus the CRM Form Data tab, as in the deck (the CRM tab's block for a practice may stop earlier than the Liine tabs). Neither is a choice on the page.
    from/to: the date range every table follows. */
-var D = null, S = {acct:"inspire", basis:"either", forms:"liine", from:"", to:""}, charts = {};
+var D = null, S = {acct:"inspire", basis:"either", from:"", to:""}, charts = {};
 var MAX_WEEKS = 26, MAX_MONTHS = 13, MONTHS_SHOWN = 3, WEEKS_SHOWN = 4, CALL_WEEKS = 6;
 
 function $(id){return document.getElementById(id);}
@@ -188,7 +188,6 @@ function L(kind,r){
   var o={n:0,ob:0,calls:0,forms:0,opp:0,surg:0,cat:{},catOb:{}};
   D.liine.rows.forEach(function(x){
     /* [practice, kind by initial touch, kind by last touch, day, category, interaction, surgical (initial), surgical (last), count] */
-    if((x[5]===2&&S.forms!=="liine")||(x[5]===3&&S.forms!=="crm"))return;      /* form leads come from one source, never both */
     if((x[1]!==kind&&x[2]!==kind)||x[3]<r[0]||x[3]>r[1]||!pick(x[0]))return;      /* first touch or last touch */
     var c=x[8],name=D.categories[x[4]];
     o.n+=c;o.cat[name]=(o.cat[name]||0)+c;
@@ -212,11 +211,13 @@ function LSAO(r){                 /* the leads whose Lead Status is Opportunity 
 }
 
 /* ---- rows of the deck's tables ---- */
+/* the deck's Google table has an Online Booking column (bookings plus forms) for Inspire and Marietta, and Calls (calls plus bookings) with a Forms column for the other practices */
+function bookingStyle(){return S.acct==="inspire"||S.acct==="marietta"||S.acct==="all";}
 function gRow(r){
-  var g=G("g",r),l=L("g",r),tot=l?l.n:null,ob=l?l.ob+l.forms:null;
+  var g=G("g",r),l=L("g",r),tot=l?l.n:null,ob=l?(bookingStyle()?l.ob+l.forms:l.forms):null,calls=l?(bookingStyle()?l.calls:l.calls+l.ob):null;
   return {g:g,l:l,spend:g?g.cost:null,impr:g?g.impr:null,clicks:g?g.clicks:null,
     ctr:g?div(g.clicks,g.impr):null,cpc:g?div(g.cost,g.clicks):null,
-    calls:l?l.calls:null,ob:ob,tot:tot,cpa:g&&l?div(g.cost,tot):null,opp:l?l.opp:null,cpo:g&&l?div(g.cost,l.opp):null};
+    calls:calls,ob:ob,tot:tot,cpa:g&&l?div(g.cost,tot):null,opp:l?l.opp:null,cpo:g&&l?div(g.cost,l.opp):null};
 }
 function LSAS(r){                 /* Local Services traffic and cost from the Data Dump's LSA Spends tab; Google Ads' own Local Services rows only when that tab is missing */
   if(!lOn()||!D.liine.lsa_spend_read)return G("l",r);
@@ -241,7 +242,7 @@ function lCells(x){
   return [dash(x.spend,function(v){return money(v);}),dash(x.impr,num),dash(x.leads,num),dash(x.cpl,function(v){return money(v);}),
     dash(x.opp,num),dash(x.cpo,function(v){return money(v);})];
 }
-var G_HEAD=["Ad Spend","Impressions","Clicks","CTR","CPC","Calls","Online Booking","Total Conv.","CPA","Opportunity","CPO"];
+function gHead(){return ["Ad Spend","Impressions","Clicks","CTR","CPC","Calls",bookingStyle()?"Online Booking":"Forms","Total Conv.","CPA","Opportunity","CPO"];}
 var L_HEAD=["Ad Spend","Impressions","Leads","CPL","Opportunity","CPO"];
 function perfTable(first,head,rows,totalLabel,totalCells){
   var h="<div class='scroll'><table><thead><tr><th>"+first+"</th>"+head.map(function(t){return "<th>"+t+"</th>";}).join("")+"</tr></thead><tbody>";
@@ -312,11 +313,11 @@ function renderGoogle(){
   var el=$("gwow"),el2=$("gmom");
   if(!gOn()){var m="<div class='empty'>"+esc((D.google&&D.google.problem)||"Google Ads is not connected.")+"</div>";el.innerHTML=m;el2.innerHTML=m;drop("ch_gw");drop("ch_gm");return;}
   var ws=weeksList(),rows=ws.slice().reverse().map(function(w){return [wlabel(w),gCells(gRow(wrange(w)))];});
-  el.innerHTML=perfTable("Week",G_HEAD,rows,"Totals For Google Ads",gCells(gRow(whole(ws,wrange))));
+  el.innerHTML=perfTable("Week",gHead(),rows,"Totals For Google Ads",gCells(gRow(whole(ws,wrange))));
   var series=ws.map(function(w){return gRow(wrange(w));});
   combo("ch_gw",ws.map(dshort),series.map(function(x){return Math.round(x.spend||0);}),series.map(function(x){return x.tot;}),"Total conversions",series.map(function(x){return x.opp;}),"Opportunities");
   var ms=monthsList(),mrows=ms.slice().reverse().map(function(m){return [mlabel(m),gCells(gRow(mrange(m)))];});
-  el2.innerHTML=perfTable("Month",G_HEAD,mrows,"Totals For Google Ads",gCells(gRow(whole(ms,mrange))));
+  el2.innerHTML=perfTable("Month",gHead(),mrows,"Totals For Google Ads",gCells(gRow(whole(ms,mrange))));
   var ser=ms.map(function(m){return gRow(mrange(m));});
   combo("ch_gm",ms.map(mlabel),ser.map(function(x){return Math.round(x.spend||0);}),ser.map(function(x){return x.tot;}),"Total conversions",ser.map(function(x){return x.opp;}),"Opportunities");
 }
@@ -355,7 +356,7 @@ function details(){
   var h="<details><summary>How these numbers are counted</summary><ul>"+
     "<li>Spend, impressions and clicks come from Google Ads. Local Services campaigns are counted on their own (LSA tables) and never added to the Google Ads tables: their traffic and cost come from the Data Dump's LSA Spends tab, and a campaign that tab lists is left out of the Google Ads numbers even when Google Ads shows it too.</li>"+
     "<li>Calls, online bookings and opportunities come from the Inspire Leads Data Dump, by the date of the lead. A lead counts as Google Ads (or Local Services) when its first touch or its last touch marketing channel is Google Ads, even when the other one was Direct or Google Business Profile. The categories (Opportunity, Call Back and the rest) are the ones the sheet gives. Opportunity is the calls, forms and online bookings marked as an opportunity; online bookings are in parentheses. Total Conv. is every call, form and online booking; Online Booking is the forms plus the online bookings; CPA is spend divided by Total Conv.; CPO is spend divided by opportunities.</li>"+
-    "<li>Form leads come from the Liine forms tab and count with the online bookings in the Online Booking column.</li>"+
+    "<li>Form leads are the Liine forms tab plus the CRM Form Data tab (its Type is the outcome: Opportunity, General or Unknown). For Inspire and Marietta they are counted with the online bookings in the Online Booking column; for the other practices the Calls column includes the online bookings and Forms shows the forms, as in the deck.</li>"+
     "<li>Local Services leads come from the LSA tab: every row is a lead (its Count column). The leads whose Lead Status is Opportunity are the opportunities; they stay counted as leads too. CPL is Local Services spend divided by the leads, CPO by the opportunities.</li>"+
     "<li>Weeks run Monday to Sunday and only complete weeks show. Pick any dates at the top: the first moves back to its Monday and the last forward to its Sunday. By default the last complete week shows, and the week tables always list at least the four weeks up to it. The month tables show the last three months up to the last day chosen, so the current month is counted to that day.</li>"+
     "<li>Only counts are shown. No patient name, phone number or email is read into this page.</li>";
