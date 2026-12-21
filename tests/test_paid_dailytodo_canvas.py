@@ -209,6 +209,39 @@ def test_when_each_run_is_due():
     assert c.next_run(s, MON.replace(hour=4, minute=40)) == "daily"                   # a morning run that failed is tried again
 
 
+def test_a_failing_morning_run_is_tried_a_few_times_with_a_wait_and_then_left_alone():
+    s = Store()
+    fail = lambda m: {"at": (MON + dt.timedelta(minutes=m)).isoformat(), "kind": "daily", "errors": ["Divith: x"]}
+    s.state_set(dtd.KEY_RUNS, [fail(0)])
+    assert c.next_run(s, MON + dt.timedelta(minutes=1)) is None and c.next_run(s, MON + dt.timedelta(minutes=19)) is None      # the timer looks every minute: not every minute
+    assert c.next_run(s, MON + dt.timedelta(minutes=20)) == "daily"
+    s.state_set(dtd.KEY_RUNS, [fail(40), fail(20), fail(0)])
+    assert c.next_run(s, MON + dt.timedelta(minutes=90)) is None and c.next_run(s, MON + dt.timedelta(hours=4)) is None        # three tries, then no more today
+    assert c.next_run(s, MON + dt.timedelta(days=1)) == "daily"                                                            # the next weekday starts fresh
+
+
+def test_the_channel_gets_the_list_instead_of_the_canvas_once_a_day(monkeypatch):
+    s, ran, now = Store(), [], [MON]
+    monkeypatch.delenv("TODO_USE_CANVAS", raising=False)
+    monkeypatch.setattr(app_module, "_mon_store", lambda: s)
+    monkeypatch.setattr(app_module, "_am_rows", lambda: ([], "", ""))
+    monkeypatch.setattr(app_module, "_am_rows_raw", lambda: ([], "", ""))
+    monkeypatch.setattr("tracker.paid_feedback.default_client", lambda: None)
+    monkeypatch.setattr(c, "Canvas", lambda *a, **k: type("X", (), {"read": lambda self: "", "write": lambda self, md: (_ for _ in ()).throw(c.CanvasError("canvases.edit: ratelimited"))})())
+    monkeypatch.setattr(dtd, "run", lambda *a, **k: ran.append("chat"))
+    monkeypatch.setattr(dtd, "groups_from_rows", lambda rows: {})
+    monkeypatch.setattr(app_module, "datetime", type("D", (), {"now": staticmethod(lambda tz=None: now[0])}))
+    app_module._todo_run("platform timer")
+    now[0] = MON + dt.timedelta(minutes=21)
+    app_module._todo_run("platform timer")
+    now[0] = MON + dt.timedelta(minutes=42)
+    app_module._todo_run("schedule", True)                                              # even a forced run or a later try does not post a second list the same day
+    assert ran == ["chat"]
+    now[0] = MON + dt.timedelta(days=1)
+    app_module._todo_run("platform timer")
+    assert ran == ["chat", "chat"]
+
+
 def test_the_hourly_prompt_asks_for_the_last_hours_and_names_what_is_on_the_list():
     p = dtd.prompt_for("Siddesh", ["D&J"], [], "2026-12-14", window=c.WINDOW_HOURLY, listed=["D&J: reply to the invoice"])
     assert "for the last three hours and list" in p and "already on the list" in p and "D&J: reply to the invoice" in p

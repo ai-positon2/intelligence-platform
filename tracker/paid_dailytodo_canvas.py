@@ -31,6 +31,9 @@ IST = dt.timedelta(hours=5, minutes=30)
 HOURLY_FROM = (4, 30)                 # 10:00 IST
 HOURLY_UNTIL = (13, 0)                # 18:30 IST
 HOURLY_GAP_MIN = 115
+DAILY_TRIES = 3                       # a morning run that keeps failing is tried this many times in a day, then left alone until the next weekday
+DAILY_RETRY_GAP_MIN = 20              # and not again sooner than this after the last try (the timer looks every minute)
+KEY_CHAT = "dailytodo:chat-day"       # the day the list was last posted in the channel instead of the canvas: once a day, never more
 WINDOW_HOURLY = "the last three hours"
 NOTE = "Kept up to date by the daily to-do agent: new tasks are added every two hours on weekdays. Tick a task when it is done: it is struck out and stays here for later days. Add your own ad hoc requests by typing them under your name (as a check item or plain text): the agent keeps them and lists them with the rest."
 
@@ -288,6 +291,14 @@ def next_run(store, now):
     today = now.date().isoformat()
     runs = [r for r in (store.state_get(dtd.KEY_RUNS) or []) if str(r.get("at") or "")[:10] == today]
     if not any(r.get("kind", "daily") == "daily" and not r.get("errors") for r in runs) and (now.hour, now.minute) >= dtd.SEND_FROM and now.hour < dtd.SEND_UNTIL_HOUR:
+        failed = [r for r in runs if r.get("kind", "daily") == "daily"]
+        if len(failed) >= DAILY_TRIES:
+            return None
+        try:
+            if failed and (now - dt.datetime.fromisoformat(max(r["at"] for r in failed))).total_seconds() < DAILY_RETRY_GAP_MIN * 60:
+                return None
+        except ValueError:
+            pass
         return "daily"
     if not (HOURLY_FROM <= (now.hour, now.minute) < HOURLY_UNTIL):
         return None
@@ -402,3 +413,12 @@ def _finish(store, record):
     runs = [record] + list(store.state_get(dtd.KEY_RUNS) or [])
     store.state_set(dtd.KEY_RUNS, runs[:60])
     return record
+
+
+def chat_fallback_due(store, now):
+    """The channel gets the list in place of the canvas at most once a day, however often the canvas run is retried."""
+    return store.state_get(KEY_CHAT) != now.date().isoformat()
+
+
+def chat_fallback_done(store, now):
+    store.state_set(KEY_CHAT, now.date().isoformat())
