@@ -110,9 +110,9 @@
 "use strict";
 var API = {{ data_url|tojson }};
 var CAT_COL = {"Opportunity":"#4ade80","Job Inquiry":"#22d3ee","Call Back":"#5b9dff","Reschedule":"#a78bfa","General":"#94a3b8","Spam":"#f87171","Wrong":"#fb923c","Unknown":"#facc15","Other":"#64748b"};
-/* basis: a lead counts as Google Ads or Local Services by its last touch channel. forms: form leads come from the CRM Form Data tab (its Type is the outcome),
+/* basis: a lead counts as Google Ads or Local Services by its first touch (initial marketing) channel, as the weekly deck does. forms: form leads come from the CRM Form Data tab (its Type is the outcome),
    or from the Liine forms tab when the Data Dump has no CRM tab. Neither is a choice on the page. from/to: the date range every table follows. */
-var D = null, S = {acct:"inspire", basis:"last", forms:"crm", from:"", to:""}, charts = {};
+var D = null, S = {acct:"inspire", basis:"initial", forms:"crm", from:"", to:""}, charts = {};
 var MAX_WEEKS = 26, MAX_MONTHS = 13, MONTHS_SHOWN = 3, WEEKS_SHOWN = 4, CALL_WEEKS = 6;
 
 function $(id){return document.getElementById(id);}
@@ -354,7 +354,7 @@ function notices(){
 function details(){
   var h="<details><summary>How these numbers are counted</summary><ul>"+
     "<li>Spend, impressions and clicks come from Google Ads. Local Services campaigns are counted on their own (LSA tables) and never added to the Google Ads tables: their traffic and cost come from the Data Dump's LSA Spends tab, and a campaign that tab lists is left out of the Google Ads numbers even when Google Ads shows it too.</li>"+
-    "<li>Calls, online bookings and opportunities come from the Inspire Leads Data Dump, by the date of the lead. A lead counts as Google Ads (or Local Services) by its last touch channel. The categories (Opportunity, Call Back and the rest) are the ones the sheet gives. Opportunity is the calls, forms and online bookings marked as an opportunity; online bookings are in parentheses. Total Conv. is every call, form and online booking; Online Booking is the forms plus the online bookings; CPA is spend divided by Total Conv.; CPO is spend divided by opportunities.</li>"+
+    "<li>Calls, online bookings and opportunities come from the Inspire Leads Data Dump, by the date of the lead. A lead counts as Google Ads (or Local Services) by the channel that first brought it in (its initial marketing channel), even when it later came back through Direct or Google Business Profile. The categories (Opportunity, Call Back and the rest) are the ones the sheet gives. Opportunity is the calls, forms and online bookings marked as an opportunity; online bookings are in parentheses. Total Conv. is every call, form and online booking; Online Booking is the forms plus the online bookings; CPA is spend divided by Total Conv.; CPO is spend divided by opportunities.</li>"+
     "<li>Form leads come from the CRM Form Data tab: its Type is the outcome (Opportunity, General or Unknown) and Lead Type says Surgical or Non-Surgical.</li>"+
     "<li>Local Services leads come from the LSA tab: every row is a lead (its Count column). The leads whose Lead Status is Opportunity are the opportunities; they stay counted as leads too. CPL is Local Services spend divided by the leads, CPO by the opportunities.</li>"+
     "<li>Weeks run Monday to Sunday and only complete weeks show. Pick any dates at the top: the first moves back to its Monday and the last forward to its Sunday. By default the last complete week shows, and the week tables always list at least the four weeks up to it. The month tables show the last three months up to the last day chosen, so the current month is counted to that day.</li>"+

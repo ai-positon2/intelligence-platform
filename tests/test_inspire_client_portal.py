@@ -130,7 +130,7 @@ def test_one_date_range_drives_every_section_and_the_old_choices_are_gone():
     for gone in ('id="basis"', 'id="forms"', 'id="partial"', "Leads counted by", "Form leads from", "Include this week so far", "Last touch channel</option>",
                  "s_calls", "s_wow", "s_lwow"):
         assert gone not in html and gone not in js, gone
-    assert 'S.basis="last"' not in js and 'basis:"last"' in js and 'forms:"crm"' in js     # last touch and the CRM tab are fixed, not choices
+    assert 'S.basis="last"' not in js and 'basis:"initial"' in js and 'forms:"crm"' in js     # first touch (the deck's rule) and the CRM tab are fixed, not choices
 
 
 def test_the_deck_wording_and_columns_are_on_the_page():
@@ -471,6 +471,21 @@ def test_the_calendar_starts_its_weeks_on_monday_and_takes_only_complete_weeks()
     assert 'WD=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"]' in j and "getUTCDay()+6)%7" in j                              # the grid starts on Monday
     assert "functionokDay(d){returnd>=monday(D.start)&&d<=lastSunday();}" in j                                               # no day outside the complete weeks can be picked
     assert 'if(w==="from")setRange(s,S.to);elsesetRange(S.from,s);' in j and "Weeksthe" not in j
+
+
+def test_a_lead_counts_as_google_ads_by_its_first_touch_even_when_it_came_back_another_way():
+    """The weekly deck counts a call whose Initial_Marketing_Channel is Google Ads, whatever the last touch was (Direct, Google Business Profile...)."""
+    head = ["Date_1", "Sources", "Interaction_Type", "Initial_Marketing_Channel", "Last_Touch_Marketing_Channel", "Category", "Count"]
+    rows = [head,
+            ["12/8/2026", "Inspire Aesthetics", "call", "Google Ads", "Direct", "Opportunity", 1],
+            ["12/8/2026", "Inspire Aesthetics", "call", "Google Ads", "Google Business Profile", "General", 1],
+            ["12/8/2026", "Inspire Aesthetics", "call", "Direct", "Google Ads", "General", 1]]
+    out = liine.aggregate([("Liine Google Calls", rows)])
+    first_touch_google = sum(r[8] for r in out["rows"] if r[1] == "g")
+    last_touch_google = sum(r[8] for r in out["rows"] if r[2] == "g")
+    assert first_touch_google == 2 and last_touch_google == 1                       # both are in the rows; the page reads the first-touch one
+    _, js = _script()
+    assert 'basis:"initial"' in js and 'var ini=S.basis==="initial"' in js.replace(" ", " ")
 
 
 def test_the_page_shows_whole_monday_weeks_four_by_default_and_three_months():
