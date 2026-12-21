@@ -196,7 +196,7 @@ def test_no_name_phone_or_email_leaves_the_module():
 def test_practices_and_channels_are_matched_by_name():
     names = {"Plastic Surgery Center of Hampton Roads": "hamptonroads", "Marietta Plastic Surgery Georgia": "marietta", "Garramone Ralph": "garramone",
              "Inspire Aesthetics": "inspire", "Southern Coastal": "southerncoastal", "Millard Plastic Surgery": "millard",
-             "Daniel I. Shapiro, M.D., P.C.": "kamrava", "Shapiro Plastic Surgery": "kamrava", "Kamrava": "kamrava", "EPSTEIN": "epstein",
+             "Daniel I. Shapiro, M.D., P.C.": None, "Shapiro Plastic Surgery": None, "Kamrava": "kamrava", "Kamrava Plastic Surgery": "kamrava", "EPSTEIN": "epstein",
              "Dr. Jeffrey Epstein": "epstein", "Something Else": None}
     for n, k in names.items():
         assert liine.account_of(n) == k, n
@@ -318,7 +318,7 @@ def _dump():
             "LSA": [LSA_HEAD, lsa_lead("12/8/2026", "Hampton Roads"), lsa_lead("12/8/2026", "Hampton Roads", status="Opportunity", count=2),
                     lsa_lead("12/9/2026", "Marietta Plastic Surgery")],
             "LSA Spends": [SPEND_HEAD, lsa_spend("2026-12-08", "Hampton Roads", "LocalServicesCampaign:SystemGenerated:aaa", 100, 10, "12.5"),
-                           lsa_spend("2026-12-08", "Shapiro Plastic Surgery", "LocalServicesCampaign:SystemGenerated:bbb", 40, 4, "7")]}
+                           lsa_spend("2026-12-08", "Kamrava Plastic Surgery", "LocalServicesCampaign:SystemGenerated:bbb", 40, 4, "7")]}
 
 
 def test_read_takes_every_tab_of_the_data_dump_and_asks_only_for_the_columns_it_counts(monkeypatch):
@@ -504,10 +504,12 @@ def test_the_page_shows_whole_monday_weeks_four_by_default_and_three_months():
 def test_the_lsa_spends_tab_gives_traffic_by_practice_and_day_and_names_its_campaigns():
     rows = [SPEND_HEAD, lsa_spend("2026-12-08", "Hampton Roads", "LocalServicesCampaign:SystemGenerated:aaa", 100, 10, "12.5"),
             lsa_spend("2026-12-08", "Hampton Roads", "LocalServicesCampaign:SystemGenerated:ccc", 1, 1, "$1,000.00"),
-            lsa_spend("2026-12-08", "", "LocalServicesCampaign:SystemGenerated:ddd", 5, 1, "2", account="Daniel I. Shapiro, M.D., P.C.")]
+            lsa_spend("2026-12-08", "", "LocalServicesCampaign:SystemGenerated:ddd", 5, 1, "2", account="Kamrava Plastic Surgery"),
+            lsa_spend("2026-12-08", "", "LocalServicesCampaign:SystemGenerated:eee", 7, 1, "3", account="Daniel I. Shapiro, M.D., P.C.")]   # Shapiro is another practice: never Kamrava
     out = liine.aggregate([("LSA Spends", rows)])
     assert out["lsa_spend"] == [["hamptonroads", "2026-12-08", 101, 11, 1012.5], ["kamrava", "2026-12-08", 5, 1, 2.0]]
-    assert out["lsa_campaigns"] == ["LocalServicesCampaign:SystemGenerated:aaa", "LocalServicesCampaign:SystemGenerated:ccc", "LocalServicesCampaign:SystemGenerated:ddd"]
+    assert out["lsa_campaigns"] == ["LocalServicesCampaign:SystemGenerated:aaa", "LocalServicesCampaign:SystemGenerated:ccc", "LocalServicesCampaign:SystemGenerated:ddd",
+                                    "LocalServicesCampaign:SystemGenerated:eee"]      # every campaign the tab names stays out of the Google Ads numbers, whoever it belongs to
     assert liine.tab_kind("LSA") == "lsa" and liine.tab_kind("LSA Spends") == "lsaspend" and liine.tab_kind("CRM Form Data") == "crm" and liine.tab_kind("Liine Google Calls") == "liine"
 
 
@@ -562,15 +564,18 @@ def test_the_eight_google_accounts_are_named_by_google_ads_and_nothing_else_is_r
     from tracker import paid_gads
     names = [("1887900641", "Plastic Surgery Center of Hampton Roads"), ("4092701899", "Marietta Plastic Surgery Georgia"), ("6374556990", "Garramone Ralph"),
              ("7395576762", "Inspire Aesthetics"), ("2048733325", "Southern Coastal"), ("1105892184", "Millard Plastic Surgery"),
-             ("1300586568", "Daniel I. Shapiro, M.D., P.C."), ("1472407899", "EPSTEIN"), ("9999999999", "Marietta Imposter")]
+             ("1300586568", "Daniel I. Shapiro, M.D., P.C."), ("1472407899", "EPSTEIN"), ("8820013762", "Kamrava Plastic Surgery"),
+             ("9999999999", "Marietta Imposter")]
     monkeypatch.setattr(paid_gads, "list_accounts", lambda store, **k: [{"id": i, "name": n} for i, n in names])
     got = dash.resolve_accounts(appmod.CLIENTS["inspireaesthetics"]["performance_dashboard"], store=object())
     assert sorted(got) == sorted(a["key"] for a in liine.ACCOUNTS)
-    assert "9999999999" not in got.values()                                   # an account outside the eight is never read
+    assert "9999999999" not in got.values()                                   # an account outside the list is never read
+    assert got["kamrava"] == "8820013762" and "1300586568" not in got.values()   # Kamrava is its own account; Daniel I. Shapiro's is not read as Kamrava
 
 
-def test_the_inspire_google_ids_match_the_ad_dashboard_list():
-    assert len(appmod.CLIENTS["inspireaesthetics"]["performance_dashboard"]["google_ids"]) == 8
+def test_the_inspire_google_ids_are_the_ad_dashboard_list_and_kamravas_account():
+    ids = appmod.CLIENTS["inspireaesthetics"]["performance_dashboard"]["google_ids"]
+    assert len(ids) == 9 and "8820013762" in ids                              # Kamrava's account (882-001-3762) is not in the ad dashboard's list
 
 
 # ── ad previews ─────────────────────────────────────────────────────────────
