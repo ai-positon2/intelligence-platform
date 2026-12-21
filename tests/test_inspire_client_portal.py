@@ -6,6 +6,7 @@ no other client shows the portal, how a Liine row becomes a count (practice, Goo
 deck's category rows), that no name, phone or email survives, and that a source that is not connected says so instead of showing numbers.
 All data in this file is invented.
 """
+import datetime as dt
 import json
 import os
 import re
@@ -345,71 +346,70 @@ def test_the_service_account_is_tried_first_then_the_sheets_owner_through_the_de
     assert ok.subjects == [None]                                  # shared directly: no delegation needed
 
 
-class _Resp:
-    def __init__(self, body, status=200):
-        self.body, self.status_code = body, status
+class _FeedStore:
+    def __init__(self):
+        self.d = {}
 
-    def json(self):
-        if not isinstance(self.body, (dict, list)):
-            raise ValueError("not json")
-        return self.body
+    def state_get(self, k, default=None):
+        return self.d.get(k, default)
+
+    def state_set(self, k, v):
+        self.d[k] = v
 
 
-def _script_tabs():
-    """What the Apps Script sends: the tabs of _dump(), plus columns it should never send (a mistake there must not get through)."""
-    d = _dump()
-    tabs = []
-    for title, rows in d.items():
-        tabs.append({"title": title, "rows": [list(r) for r in rows]})
+def _push_tabs():
+    """What the Apps Script sends: the tabs of _dump(), with columns it should never send (a mistake there must not get through)."""
+    tabs = [{"title": title, "rows": [list(r) for r in rows]} for title, rows in _dump().items()]
     tabs.append({"title": "Notes", "rows": [["Caller_Name"], ["Pat Example"]]})                # not a Liine, CRM or LSA tab
     return tabs
 
 
-def test_the_apps_script_route_is_used_when_its_address_and_key_are_set_and_reads_the_same_counts(monkeypatch):
-    monkeypatch.setenv("INSPIRE_SHEET_SCRIPT_URL", "https://script.google.com/macros/s/abc/exec")
-    monkeypatch.setenv("INSPIRE_SHEET_SCRIPT_KEY", "k3y")
-    seen = {}
-
-    def get(url, params=None, timeout=None):
-        seen.update(url=url, params=params)
-        return _Resp({"tabs": _script_tabs()})
-    out = liine.read(service=lambda subject=None: (_ for _ in ()).throw(AssertionError("Google credentials are not used")), fetch=get)
-    assert seen["params"] == {"key": "k3y"} and out["tabs"] == ["Liine Google Calls", "Liine Google Forms", "CRM Form Data", "LSA", "LSA Spends"]
-    assert out["lsa"] == [["hamptonroads", "2026-12-08", 3], ["marietta", "2026-12-09", 1]] and out["lsa_campaigns"]
-    blob = json.dumps(out)
-    for secret in ("Pat Example", "555-0100", "pat@example.com", "7575550100"):
-        assert secret not in blob                                       # the extra columns the script sent were dropped on arrival
+def test_a_push_from_the_apps_script_keeps_only_counts_and_is_what_the_page_reads_afterwards():
+    st = _FeedStore()
+    got = liine.ingest(_push_tabs(), store=st, now=dt.datetime(2026, 12, 21, 1, 30, tzinfo=dt.timezone.utc))
+    assert got["tabs"] == ["Liine Google Calls", "Liine Google Forms", "CRM Form Data", "LSA", "LSA Spends"] and got["read_at"] == "2026-12-21 01:30 UTC"
+    kept = st.d[liine.FEED_STATE]
+    blob = json.dumps(kept)
+    for secret in ("Pat Example", "555-0100", "pat@example.com", "7575550100", "Portsmouth"):
+        assert secret not in blob                                       # the extra columns were dropped on arrival, and only counts are stored
+    assert kept["lsa"] == [["hamptonroads", "2026-12-08", 3], ["marietta", "2026-12-09", 1]]
+    out = liine.read(service=lambda subject=None: (_ for _ in ()).throw(AssertionError("Google is not asked when a push is held")), stored=kept)
+    assert out["read_at"] == "2026-12-21 01:30 UTC" and out["lsa_campaigns"] and sum(r[8] for r in out["rows"]) == 3
 
 
-def test_the_apps_script_answers_are_explained_when_they_are_not_data(monkeypatch):
-    monkeypatch.setenv("INSPIRE_SHEET_SCRIPT_URL", "https://script.google.com/macros/s/abc/exec")
-    monkeypatch.setenv("INSPIRE_SHEET_SCRIPT_KEY", "k3y")
-    for answer, words in ((_Resp("<html>Sign in</html>", 200), "web app"), (_Resp({"error": "forbidden"}), "KEY"), (_Resp(["x"]), "unexpected")):
-        with pytest.raises(liine.LiineSheetError) as e:
-            liine.read(fetch=lambda url, params=None, timeout=None, a=answer: a)
-        assert words in str(e.value) and "k3y" not in str(e.value)
-
-    def down(url, params=None, timeout=None):
-        raise ConnectionError("k3y in the url")
-    with pytest.raises(liine.LiineSheetError) as e:
-        liine.read(fetch=down)
-    assert "could not be reached" in str(e.value) and "k3y" not in str(e.value)
+def test_a_push_without_the_liine_tabs_is_refused_and_nothing_is_stored():
+    st = _FeedStore()
+    with pytest.raises(liine.LiineSheetError):
+        liine.ingest([{"title": "LSA", "rows": [LSA_HEAD, lsa_lead("12/8/2026", "Hampton Roads")]}], store=st)
+    with pytest.raises(liine.LiineSheetError):
+        liine.ingest("not a list", store=st)
+    assert st.d == {}
 
 
-def test_without_both_script_settings_the_google_credentials_are_used(monkeypatch):
-    monkeypatch.setenv("INSPIRE_SHEET_SCRIPT_URL", "https://script.google.com/macros/s/abc/exec")
-    monkeypatch.delenv("INSPIRE_SHEET_SCRIPT_KEY", raising=False)
-    f = _Factory(_Sheets(_dump()))
-    assert liine.read(service=f)["rows"] and f.subjects == [None]
+def test_the_push_route_needs_the_key_and_stores_the_counts(monkeypatch):
+    st = _FeedStore()
+    monkeypatch.setattr("tracker.paid_monitor_store.state_get", st.state_get)
+    monkeypatch.setattr("tracker.paid_monitor_store.state_set", st.state_set)
+    url, c = "/p2/paid-marketing/api/inspire-feed", appmod.app.test_client()
+    monkeypatch.delenv("INSPIRE_FEED_KEY", raising=False)
+    assert c.post(url, json={"tabs": _push_tabs()}, headers={"X-Inspire-Key": ""}).status_code == 403          # no key set on the server: everything is refused
+    monkeypatch.setenv("INSPIRE_FEED_KEY", "k3y")
+    assert c.post(url, json={"tabs": _push_tabs()}).status_code == 403
+    assert c.post(url, json={"tabs": _push_tabs()}, headers={"X-Inspire-Key": "wrong"}).status_code == 403
+    assert st.d == {}
+    ok = c.post(url, json={"tabs": _push_tabs()}, headers={"X-Inspire-Key": "k3y"})
+    assert ok.status_code == 200 and ok.get_json()["ok"] is True and liine.FEED_STATE in st.d
+    assert c.post(url, json={"tabs": []}, headers={"X-Inspire-Key": "k3y"}).status_code == 400
 
 
 def test_the_script_file_sends_only_the_columns_the_platform_counts():
-    src = open("docs/inspire_data_dump_script.gs", encoding="utf-8").read()
+    src = open("docs/inspire_feed_push.gs", encoding="utf-8").read()
     for kind, cols in liine.WANTED.items():
         listed = re.search(r"\b" + kind + r": \[(.*?)\]", src, re.S).group(1)
         assert sorted(re.findall(r"'([a-z0-9]+)'", listed)) == sorted(cols), kind
     for pii in ("name", "phone", "email", "transcript", "customer"):
         assert not re.search(r"'[a-z0-9]*%s[a-z0-9]*'" % pii, src.replace("'accountname'", "").replace("'campaignname'", ""), re.I), pii
+    assert "X-Inspire-Key" in src and "/p2/paid-marketing/api/inspire-feed" in src
 
 
 def test_a_refused_delegation_says_what_the_workspace_admin_adds_and_never_the_old_feed_instructions(monkeypatch):

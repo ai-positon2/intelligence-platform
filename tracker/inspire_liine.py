@@ -18,9 +18,9 @@ leaves the sheet.
 Connection (set on the server, never in code):
   GOOGLE_SA_JSON            the platform's service account (already used by the other Sheets reads)
   INSPIRE_DATA_DUMP_ID      optional: another sheet id; by default the Data Dump (DATA_DUMP_ID)
-  INSPIRE_SHEET_SCRIPT_URL  } optional, both together: the web-app address and the key of the Apps Script bound to the Data Dump (docs/inspire_data_dump_script.gs).
-  INSPIRE_SHEET_SCRIPT_KEY  } The script runs as the sheet's owner and returns only the WANTED columns, so no Workspace-admin step is needed. When both are set
-                            this is how the sheet is read and the Google credentials below are not used.
+  INSPIRE_FEED_KEY          optional: the key of the daily push from the Apps Script bound to the Data Dump (docs/inspire_feed_push.gs). The script runs
+                            as the sheet's owner inside Google, sends only the WANTED columns to POST /p2/paid-marketing/api/inspire-feed, and the platform
+                            keeps the counts. Needs no sharing of the sheet and no Workspace-admin step. When a push has been received it is what is read.
   INSPIRE_SHEET_OWNER       optional: whose access the read uses when the service account itself was never shared the sheet (default
                             DEFAULT_OWNER, the sheet's owner). The Data Dump cannot be shared with the service account (Position2's sharing
                             policy), so the service account reads it AS its owner through the Workspace's domain-wide delegation, the way
@@ -484,7 +484,7 @@ def _open(sid, service):
     raise LiineSheetError(
         "The platform cannot open the Inspire Leads Data Dump (%s). It reads the sheet as its owner, %s, through the Workspace delegation of its service "
         "account, and Google refused it. A Google Workspace admin adds the scope %s for client ID %s under Admin console > Security > API controls > "
-        "Domain-wide delegation, and the numbers appear by themselves (or the Apps Script in docs/inspire_data_dump_script.gs is deployed and its address and key are set on the server)."
+        "Domain-wide delegation, and the numbers appear by themselves (or the Apps Script in docs/inspire_feed_push.gs is installed in the sheet and INSPIRE_FEED_KEY is set on the server, which needs no admin)."
         % (_why(last), owner, SHEETS_SCOPE, client_id or "(the service account's client ID)"))
 
 
@@ -526,59 +526,65 @@ def _keep(rows, kind):
     return [[(r[i] if isinstance(r, list) and i < len(r) else "") for i in idx] for r in rows if isinstance(r, list)] if idx else []
 
 
-def _script_conf():
-    url, key = (os.environ.get("INSPIRE_SHEET_SCRIPT_URL") or "").strip(), (os.environ.get("INSPIRE_SHEET_SCRIPT_KEY") or "").strip()
-    return (url, key) if url and key else None
+FEED_STATE = "inspire:feed"
 
 
-def _from_script(url, key, get=None):
-    """The tabs from the Apps Script web app: [(title, rows)], each cut to the WANTED columns."""
-    import requests
+def _stored_feed():
     try:
-        r = (get or requests.get)(url, params={"key": key}, timeout=90)
+        from . import paid_monitor_store as store
+        return store.state_get(FEED_STATE)
     except Exception as e:  # noqa: BLE001
-        raise LiineSheetError("The Inspire sheet script could not be reached (%s)." % type(e).__name__)
-    try:
-        d = r.json()
-    except ValueError:
-        raise LiineSheetError("The Inspire sheet script did not answer with data (HTTP %s). It must be deployed as a web app that runs as the sheet's owner "
-                              "and that anyone can open (the key is what protects it)." % getattr(r, "status_code", "?"))
-    if not isinstance(d, dict) or d.get("error") or not isinstance(d.get("tabs"), list):
-        raise LiineSheetError("The Inspire sheet script refused the request (%s). Its KEY property and INSPIRE_SHEET_SCRIPT_KEY on the server must be the same."
-                              % (str(d.get("error"))[:80] if isinstance(d, dict) else "unexpected answer"))
-    out = []
-    for t in d["tabs"]:
-        title = str((t or {}).get("title") or "")
+        log.warning("inspire: stored feed unavailable (%s)", e)
+        return None
+
+
+def ingest(raw_tabs, store=None, now=None):
+    """The Apps Script's push: [{"title", "rows"}] cut to the WANTED columns, counted, and only the counts kept. Returns a short summary.
+    Raises LiineSheetError when the push holds no Liine tab."""
+    tabs = []
+    for t in raw_tabs if isinstance(raw_tabs, list) else []:
+        title = str((t or {}).get("title") or "") if isinstance(t, dict) else ""
         if title and _wanted_tab(title):
-            out.append((title, _keep((t or {}).get("rows") or [], tab_kind(title))))
-    return out
+            tabs.append((title, _keep(t.get("rows") or [], tab_kind(title))))
+    out = _counted(tabs)
+    if store is None:
+        from . import paid_monitor_store as store
+    at = (now or dt.datetime.now(dt.timezone.utc)).strftime("%Y-%m-%d %H:%M UTC")
+    store.state_set(FEED_STATE, dict(out, read_at=at))
+    with _lock:
+        _cache.update(at=0.0, value=None)
+    return {"tabs": out["tabs"], "rows": len(out["rows"]), "read_at": at}
 
 
-def read(service=None, fetch=None):
-    """The counts from the Data Dump's tabs. Raises LiineSheetError with words the page can show."""
-    conf = _script_conf()
-    if conf:
-        tabs = _from_script(conf[0], conf[1], fetch)
-        if not any(tab_kind(t) == "liine" for t, v in tabs):
-            raise LiineSheetError("The Inspire Leads Data Dump has no 'Liine Google Calls' or 'Liine Google Forms' tab.")
-    else:
-        sid = (os.environ.get("INSPIRE_DATA_DUMP_ID") or "").strip() or DATA_DUMP_ID
-        svc, titles = _open(sid, service)
-        wanted = [t for t in titles if _wanted_tab(t)]
-        if not any(tab_kind(t) == "liine" for t in wanted):
-            raise LiineSheetError("The Inspire Leads Data Dump has no 'Liine Google Calls' or 'Liine Google Forms' tab.")
-        tabs = []
-        try:
-            for t in wanted:
-                tabs.append((t, _slim(svc, sid, t, tab_kind(t))))
-        except Exception as e:  # noqa: BLE001
-            raise LiineSheetError("The Inspire Leads Data Dump could not be read (%s)." % _why(e))
+def _counted(tabs):
+    if not any(tab_kind(t) == "liine" for t, v in tabs):
+        raise LiineSheetError("The Inspire Leads Data Dump has no 'Liine Google Calls' or 'Liine Google Forms' tab.")
     if not any(len(v) > 1 for t, v in tabs if tab_kind(t) == "liine"):
         raise LiineSheetError("The Liine tabs of the Inspire Leads Data Dump are empty.")
     out = aggregate(tabs)
     out["tabs"] = [t for t, v in tabs if v]
     out["crm"] = any(tab_kind(t) == "crm" and len(v) > 1 for t, v in tabs)
     return out
+
+
+def read(service=None, stored=None):
+    """The counts from the Data Dump: the Apps Script's last push when there is one, else the sheet through Google. Raises LiineSheetError with
+    words the page can show."""
+    pushed = stored if stored is not None else _stored_feed()
+    if pushed and pushed.get("rows") is not None:
+        return dict(pushed)
+    sid = (os.environ.get("INSPIRE_DATA_DUMP_ID") or "").strip() or DATA_DUMP_ID
+    svc, titles = _open(sid, service)
+    wanted = [t for t in titles if _wanted_tab(t)]
+    if not any(tab_kind(t) == "liine" for t in wanted):
+        raise LiineSheetError("The Inspire Leads Data Dump has no 'Liine Google Calls' or 'Liine Google Forms' tab.")
+    tabs = []
+    try:
+        for t in wanted:
+            tabs.append((t, _slim(svc, sid, t, tab_kind(t))))
+    except Exception as e:  # noqa: BLE001
+        raise LiineSheetError("The Inspire Leads Data Dump could not be read (%s)." % _why(e))
+    return _counted(tabs)
 
 
 def report(force=False, service=None, now=None):
@@ -588,7 +594,8 @@ def report(force=False, service=None, now=None):
         if not force and _cache["value"] is not None and t - _cache["at"] < TTL_S:
             return _cache["value"]
     try:
-        v = dict(read(service), connected=True, problem=None, read_at=dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M UTC"))
+        v = dict(read(service), connected=True, problem=None)
+        v.setdefault("read_at", dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M UTC"))
     except LiineSheetError as e:
         v = {"connected": False, "problem": str(e)}
     except Exception as e:  # noqa: BLE001
