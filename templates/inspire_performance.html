@@ -27,7 +27,21 @@
     button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--b);outline-offset:2px}
     select{font:inherit;font-size:12.5px;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:6px 8px;color-scheme:dark}
     select option{color:#000;background:#fff}
-    input[type=date]{font:inherit;font-size:12.5px;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:5px 8px;color-scheme:dark}
+    .dpb{font:inherit;font-size:12.5px;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:6px 10px;cursor:pointer;min-width:148px;text-align:left}
+    .dpb:hover,.dpb.on{border-color:var(--g)}
+    .cal{position:absolute;z-index:60;width:272px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px;box-shadow:0 12px 32px rgba(0,0,0,.5)}
+    .cal .hd{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;font-weight:600;font-size:13px}
+    .cal .hd button{background:none;border:1px solid var(--line);color:var(--text);border-radius:8px;width:28px;height:26px;cursor:pointer}
+    .cal .hd button:disabled{opacity:.3;cursor:default}
+    .cal .g7{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;text-align:center}
+    .cal .wd{font-size:11px;color:var(--muted);padding:3px 0}
+    .cal .d{font:inherit;font-size:12.5px;color:var(--text);background:none;border:0;border-radius:6px;height:30px;cursor:pointer;padding:0}
+    .cal .d:hover:not(:disabled){background:#23233d}
+    .cal .d:disabled{color:#4a4a63;cursor:default}
+    .cal .d.out{color:var(--muted)}
+    .cal .d.in{background:#1d2a2a}
+    .cal .d.edge{background:var(--g);color:#04130a;font-weight:700}
+    .cal .note{font-size:11px;color:var(--muted);margin-top:6px;text-align:center}
     .range{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
     .range .seg button{padding:6px 10px}
     label.sub{display:inline-flex;gap:6px;align-items:center}
@@ -76,8 +90,8 @@
     </div>
     <div class="ctl">
       <div class="range" role="group" aria-label="Date range">
-        <label class="sub">From <input type="date" id="from"></label>
-        <label class="sub">To <input type="date" id="to"></label>
+        <label class="sub">From <button type="button" class="dpb" id="from" aria-haspopup="dialog"></button></label>
+        <label class="sub">To <button type="button" class="dpb" id="to" aria-haspopup="dialog"></button></label>
         <span class="seg" id="presets" aria-label="Quick ranges"></span>
       </div>
       <button class="btn" id="refresh">Refresh</button>
@@ -85,6 +99,7 @@
   </div>
   <div class="seg" id="accts" role="group" aria-label="Practice" style="margin-bottom:14px"></div>
 
+  <div class="cal" id="cal" role="dialog" aria-label="Choose a date" hidden></div>
   <div id="notices"></div>
   <div id="app"><div class="load">Loading the numbers...</div></div>
 </div>
@@ -98,7 +113,7 @@ var CAT_COL = {"Opportunity":"#4ade80","Job Inquiry":"#22d3ee","Call Back":"#5b9
 /* basis: a lead counts as Google Ads or Local Services by its last touch channel. forms: form leads come from the CRM Form Data tab (its Type is the outcome),
    or from the Liine forms tab when the Data Dump has no CRM tab. Neither is a choice on the page. from/to: the date range every table follows. */
 var D = null, S = {acct:"inspire", basis:"last", forms:"crm", from:"", to:""}, charts = {};
-var MAX_WEEKS = 26, MAX_MONTHS = 13, MONTHS_SHOWN = 3, WEEKS_DEFAULT = 4;
+var MAX_WEEKS = 26, MAX_MONTHS = 13, MONTHS_SHOWN = 3, WEEKS_SHOWN = 4;
 
 function $(id){return document.getElementById(id);}
 function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
@@ -117,8 +132,9 @@ function num(v){return Math.round(v||0).toLocaleString();}
 function div(a,b){return b>0?a/b:null;}
 function dash(v,f){return v==null?"–":f(v);}
 
-/* ---- the periods: whole Monday-to-Sunday weeks (the chosen dates snap to Monday and Sunday) and the calendar months; the months are the last three ending
-   with the month of the last chosen day (more when the dates span more), and the month of that last day is counted up to it ---- */
+/* ---- the periods: whole Monday-to-Sunday weeks (the chosen dates snap to Monday and Sunday). The dates open on the last complete week, the one the cards show.
+   The week tables list at least the last four weeks and the month tables at least the last three months ending with the chosen dates (more when the dates span more);
+   the month of the last chosen day is counted up to that day ---- */
 function lastWeeks(n){            /* the n complete Monday weeks before the current one, as [from, to] */
   var m=monday(D.end),to=addDays(m,-1);
   return [addDays(m,-7*n),to];
@@ -134,7 +150,10 @@ function snap(from,to){            /* whole weeks only: the first date moves bac
   return [a,b];
 }
 function weeksList(){
-  var o=[],w=monday(S.from),end=monday(S.to);
+  var end=monday(S.to),first=monday(S.from),min=addDays(end,-7*(WEEKS_SHOWN-1));
+  if(min<first)first=min;
+  if(first<monday(D.start))first=monday(D.start);
+  var o=[],w=first;
   while(w<=end){o.push(w);w=addDays(w,7);}
   return o.slice(-MAX_WEEKS);
 }
@@ -146,8 +165,7 @@ function monthsList(){
   while(m<=b){o.push(m);var d=new Date(Date.UTC(p[0],p[1]-1+o.length,1));m=d.getUTCFullYear()+"-"+pad(d.getUTCMonth()+1);}
   return o.slice(-MAX_MONTHS);
 }
-function clip(a,b){return [a<S.from?S.from:a,b>S.to?S.to:b];}
-function wrange(w){return clip(w,addDays(w,6));}
+function wrange(w){return [w,addDays(w,6)];}
 function mrange(m){var e=monthEnd(m);return [m+"-01",e>S.to?S.to:e];}
 function whole(list,fn){return [fn(list[0])[0],fn(list[list.length-1])[1]];}
 
@@ -339,7 +357,7 @@ function details(){
     "<li>Calls, online bookings and opportunities come from the Inspire Leads Data Dump, by the date of the lead. A lead counts as Google Ads (or Local Services) by its last touch channel. The categories (Opportunity, Call Back and the rest) are the ones the sheet gives. Opportunity is the calls, forms and online bookings marked as an opportunity; online bookings are in parentheses. Total Conv. is every call, form and online booking; Online Booking is the forms plus the online bookings; CPA is spend divided by Total Conv.; CPO is spend divided by opportunities.</li>"+
     "<li>Form leads come from the CRM Form Data tab: its Type is the outcome (Opportunity, General or Unknown) and Lead Type says Surgical or Non-Surgical.</li>"+
     "<li>Local Services leads come from the LSA tab: every row is a lead (its Count column). The leads whose Lead Status is Opportunity are the opportunities; they stay counted as leads too. CPL is Local Services spend divided by the leads, CPO by the opportunities.</li>"+
-    "<li>Weeks run Monday to Sunday and only complete weeks show. Pick any dates at the top: the first moves back to its Monday and the last forward to its Sunday. By default the last four weeks show. The month tables show the last three months up to the last day chosen, so the current month is counted to that day.</li>"+
+    "<li>Weeks run Monday to Sunday and only complete weeks show. Pick any dates at the top: the first moves back to its Monday and the last forward to its Sunday. By default the last complete week shows, and the week tables always list at least the four weeks up to it. The month tables show the last three months up to the last day chosen, so the current month is counted to that day.</li>"+
     "<li>Only counts are shown. No patient name, phone number or email is read into this page.</li>";
   var li=D.liine;
   if(li&&li.connected){
@@ -378,13 +396,13 @@ function accts(){
 }
 
 /* ---- the date range ---- */
-var PRESETS=[["Last 4 weeks",4],["Last 8 weeks",8],["Last 12 weeks",12],["Last 6 months",26]];
+var PRESETS=[["Last week",1],["Last 4 weeks",4],["Last 8 weeks",8],["Last 12 weeks",12],["Last 6 months",26]];
 function setRange(from,to){
   if(from>to){var t=from;from=to;to=t;}
   var r=snap(from,to);from=r[0];to=r[1];
   if(((U(to)-U(from))/864e5+1)/7>MAX_WEEKS)from=addDays(monday(to),-7*(MAX_WEEKS-1));        /* at most MAX_WEEKS weeks */
   S.from=from;S.to=to;
-  $("from").value=from;$("to").value=to;
+  $("from").textContent=dlong(from);$("to").textContent=dlong(to);
   if(D)drawAll();
 }
 function presets(){
@@ -405,17 +423,50 @@ function load(fresh){
     D=d;
     /* without the CRM tab the Liine forms tab is the only source of form leads */
     if(D.liine&&D.liine.connected&&!D.liine.crm){S.forms="liine";}
-    $("from").min=$("to").min=monday(D.start);$("from").max=$("to").max=lastSunday();
-    if(!S.from){var r=lastWeeks(WEEKS_DEFAULT),sn=snap(r[0],r[1]);S.from=sn[0];S.to=sn[1];}
-    $("from").value=S.from;$("to").value=S.to;
+    if(!S.from){var r=lastWeeks(1),sn=snap(r[0],r[1]);S.from=sn[0];S.to=sn[1];}
+    $("from").textContent=dlong(S.from);$("to").textContent=dlong(S.to);
     presets();skeleton();accts();drawAll();
   }).catch(function(e){
     $("app").innerHTML="<div class='notice'>"+esc(e.message||"The numbers could not be loaded.")+"</div>";
   });
 }
 $("refresh").onclick=function(){load(true);};
-$("from").onchange=function(){if(this.value)setRange(this.value,S.to||this.value);};
-$("to").onchange=function(){if(this.value)setRange(S.from||this.value,this.value);};
+/* ---- the calendar: a month grid that starts on Monday, like the weeks in the tables. The first date picked moves to its Monday, the last to its Sunday ---- */
+var WD=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"],MONTHS=["January","February","March","April","May","June","July","August","September","October","November","December"];
+var cal={which:null,month:""};
+function dlong(s){var p=s.split("-"),d=new Date(U(s));return WD[(d.getUTCDay()+6)%7]+", "+MON[+p[1]-1]+" "+(+p[2])+", "+p[0];}
+function okDay(d){return d>=monday(D.start)&&d<=lastSunday();}
+function monthShift(m,n){var p=m.split("-").map(Number),d=new Date(Date.UTC(p[0],p[1]-1+n,1));return d.getUTCFullYear()+"-"+pad(d.getUTCMonth()+1);}
+function closeCal(){$("cal").hidden=true;cal.which=null;$("from").classList.remove("on");$("to").classList.remove("on");}
+function drawCal(){
+  var el=$("cal"),m=cal.month,p=m.split("-").map(Number),first=m+"-01",lead=(new Date(U(first)).getUTCDay()+6)%7,days=new Date(Date.UTC(p[0],p[1],0)).getUTCDate();
+  var h="<div class='hd'><button type='button' data-n='-1' aria-label='Previous month'"+(monthShift(m,-1)<monday(D.start).slice(0,7)?" disabled":"")+">&lsaquo;</button><span>"+MONTHS[p[1]-1]+" "+p[0]+"</span>"+
+    "<button type='button' data-n='1' aria-label='Next month'"+(monthShift(m,1)>lastSunday().slice(0,7)?" disabled":"")+">&rsaquo;</button></div><div class='g7'>"+
+    WD.map(function(w){return "<div class='wd'>"+w+"</div>";}).join("");
+  for(var i=0;i<lead;i++)h+="<span></span>";
+  for(var d=1;d<=days;d++){
+    var s=m+"-"+pad(d),cls="d"+(s===S.from||s===S.to?" edge":(s>S.from&&s<S.to?" in":""));
+    h+="<button type='button' class='"+cls+"' data-d='"+s+"'"+(okDay(s)?"":" disabled")+">"+d+"</button>";
+  }
+  el.innerHTML=h+"</div><div class='note'>Weeks run Monday to Sunday. "+(cal.which==="from"?"The first date moves to its Monday.":"The last date moves to its Sunday.")+"</div>";
+  Array.prototype.forEach.call(el.querySelectorAll("button[data-n]"),function(b){b.onclick=function(){cal.month=monthShift(cal.month,+b.getAttribute("data-n"));drawCal();};});
+  Array.prototype.forEach.call(el.querySelectorAll("button[data-d]"),function(b){
+    b.onclick=function(){var s=b.getAttribute("data-d"),w=cal.which;closeCal();if(w==="from")setRange(s,S.to);else setRange(S.from,s);};
+  });
+}
+function openCal(which){
+  if(!D)return;
+  if(cal.which===which){closeCal();return;}
+  closeCal();
+  cal.which=which;cal.month=(which==="from"?S.from:S.to).slice(0,7);
+  var b=$(which),r=b.getBoundingClientRect(),el=$("cal");
+  b.classList.add("on");drawCal();el.hidden=false;
+  el.style.left=Math.max(8,Math.min(r.left+window.scrollX,window.innerWidth-290))+"px";el.style.top=(r.bottom+window.scrollY+6)+"px";
+}
+$("from").onclick=function(e){e.stopPropagation();openCal("from");};
+$("to").onclick=function(e){e.stopPropagation();openCal("to");};
+document.addEventListener("click",function(e){if(!$("cal").hidden&&!$("cal").contains(e.target))closeCal();});
+document.addEventListener("keydown",function(e){if(e.key==="Escape")closeCal();});
 load(false);
 })();
 </script>
