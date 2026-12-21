@@ -68,7 +68,7 @@ ACCOUNTS = [
     {"key": "hamptonroads", "name": "Hampton Roads", "match": ["hampton"]},
     {"key": "garramone", "name": "Garramone", "match": ["garramone"]},
     {"key": "epstein", "name": "Epstein", "match": ["epstein"]},
-    {"key": "kamrava", "name": "Kamrava", "match": ["kamrava", "shapiro"]},
+    {"key": "kamrava", "name": "Kamrava", "match": ["kamrava"]},     # not Shapiro: Daniel I. Shapiro is another practice, with its own Google Ads account and leads
     {"key": "millard", "name": "Millard", "match": ["millard"]},
 ]
 _SPECIFIC_FIRST = [a for a in ACCOUNTS if a["key"] != "inspire"] + [a for a in ACCOUNTS if a["key"] == "inspire"]

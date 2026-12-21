@@ -3721,7 +3721,7 @@ CLIENTS = {
         # by practice (these customer ids, the ad preview dashboard's clients.json "inspire") and the Liine leads sheet
         # (INSPIRE_DATA_DUMP_ID, default the Inspire Leads Data Dump, read as its owner through the Workspace delegation).
         "performance_dashboard": {"kind": "inspire", "google_ids": ["1887900641", "4092701899", "6374556990", "7395576762",
-                                                                   "2048733325", "1105892184", "1300586568", "1472407899"]},
+                                                                   "2048733325", "1105892184", "1300586568", "1472407899", "8820013762"]},
         "agent_overrides": {"performance": {
             "pill2": "Google Ads, Local Services and Liine",
             "lead": ("Calls, forms and online bookings from Liine next to Google Ads and Local Services spend, week by week and month by "
