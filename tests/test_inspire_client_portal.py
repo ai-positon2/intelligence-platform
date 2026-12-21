@@ -406,7 +406,7 @@ def test_without_both_script_settings_the_google_credentials_are_used(monkeypatc
 def test_the_script_file_sends_only_the_columns_the_platform_counts():
     src = open("docs/inspire_data_dump_script.gs", encoding="utf-8").read()
     for kind, cols in liine.WANTED.items():
-        listed = re.search(kind + r": \[(.*?)\]", src, re.S).group(1)
+        listed = re.search(r"\b" + kind + r": \[(.*?)\]", src, re.S).group(1)
         assert sorted(re.findall(r"'([a-z0-9]+)'", listed)) == sorted(cols), kind
     for pii in ("name", "phone", "email", "transcript", "customer"):
         assert not re.search(r"'[a-z0-9]*%s[a-z0-9]*'" % pii, src.replace("'accountname'", "").replace("'campaignname'", ""), re.I), pii
