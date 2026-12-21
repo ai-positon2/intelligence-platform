@@ -18,6 +18,9 @@ leaves the sheet.
 Connection (set on the server, never in code):
   GOOGLE_SA_JSON            the platform's service account (already used by the other Sheets reads)
   INSPIRE_DATA_DUMP_ID      optional: another sheet id; by default the Data Dump (DATA_DUMP_ID)
+  INSPIRE_SHEET_SCRIPT_URL  } optional, both together: the web-app address and the key of the Apps Script bound to the Data Dump (docs/inspire_data_dump_script.gs).
+  INSPIRE_SHEET_SCRIPT_KEY  } The script runs as the sheet's owner and returns only the WANTED columns, so no Workspace-admin step is needed. When both are set
+                            this is how the sheet is read and the Google credentials below are not used.
   INSPIRE_SHEET_OWNER       optional: whose access the read uses when the service account itself was never shared the sheet (default
                             DEFAULT_OWNER, the sheet's owner). The Data Dump cannot be shared with the service account (Position2's sharing
                             policy), so the service account reads it AS its owner through the Workspace's domain-wide delegation, the way
@@ -481,7 +484,7 @@ def _open(sid, service):
     raise LiineSheetError(
         "The platform cannot open the Inspire Leads Data Dump (%s). It reads the sheet as its owner, %s, through the Workspace delegation of its service "
         "account, and Google refused it. A Google Workspace admin adds the scope %s for client ID %s under Admin console > Security > API controls > "
-        "Domain-wide delegation, and the numbers appear by themselves."
+        "Domain-wide delegation, and the numbers appear by themselves (or the Apps Script in docs/inspire_data_dump_script.gs is deployed and its address and key are set on the server)."
         % (_why(last), owner, SHEETS_SCOPE, client_id or "(the service account's client ID)"))
 
 
@@ -505,19 +508,71 @@ def _slim(svc, sid, title, kind):
     return [[(c[r] if r < len(c) else "") for c in cells] for r in range(n)]
 
 
-def read(service=None):
-    """The counts from the Data Dump's tabs. Raises LiineSheetError with words the page can show."""
-    sid = (os.environ.get("INSPIRE_DATA_DUMP_ID") or "").strip() or DATA_DUMP_ID
-    svc, titles = _open(sid, service)
-    wanted = [t for t in titles if tab_kind(t) != "liine" or re.match(r"^liine\b", t.strip(), re.I)]
-    if not any(tab_kind(t) == "liine" for t in wanted):
-        raise LiineSheetError("The Inspire Leads Data Dump has no 'Liine Google Calls' or 'Liine Google Forms' tab.")
-    tabs = []
+def _wanted_tab(title):
+    return tab_kind(title) != "liine" or bool(re.match(r"^liine\b", str(title).strip(), re.I))
+
+
+def _keep(rows, kind):
+    """A tab's rows cut to the WANTED columns (header row first). Whatever else a sender includes is dropped here, so a name, phone or email
+    column can never get past this point."""
+    if not rows or not isinstance(rows[0], list):
+        return []
+    idx, seen = [], set()
+    for i, h in enumerate(rows[0]):
+        n = norm(h)
+        if n in WANTED[kind] and n not in seen:
+            seen.add(n)
+            idx.append(i)
+    return [[(r[i] if isinstance(r, list) and i < len(r) else "") for i in idx] for r in rows if isinstance(r, list)] if idx else []
+
+
+def _script_conf():
+    url, key = (os.environ.get("INSPIRE_SHEET_SCRIPT_URL") or "").strip(), (os.environ.get("INSPIRE_SHEET_SCRIPT_KEY") or "").strip()
+    return (url, key) if url and key else None
+
+
+def _from_script(url, key, get=None):
+    """The tabs from the Apps Script web app: [(title, rows)], each cut to the WANTED columns."""
+    import requests
     try:
-        for t in wanted:
-            tabs.append((t, _slim(svc, sid, t, tab_kind(t))))
+        r = (get or requests.get)(url, params={"key": key}, timeout=90)
     except Exception as e:  # noqa: BLE001
-        raise LiineSheetError("The Inspire Leads Data Dump could not be read (%s)." % _why(e))
+        raise LiineSheetError("The Inspire sheet script could not be reached (%s)." % type(e).__name__)
+    try:
+        d = r.json()
+    except ValueError:
+        raise LiineSheetError("The Inspire sheet script did not answer with data (HTTP %s). It must be deployed as a web app that runs as the sheet's owner "
+                              "and that anyone can open (the key is what protects it)." % getattr(r, "status_code", "?"))
+    if not isinstance(d, dict) or d.get("error") or not isinstance(d.get("tabs"), list):
+        raise LiineSheetError("The Inspire sheet script refused the request (%s). Its KEY property and INSPIRE_SHEET_SCRIPT_KEY on the server must be the same."
+                              % (str(d.get("error"))[:80] if isinstance(d, dict) else "unexpected answer"))
+    out = []
+    for t in d["tabs"]:
+        title = str((t or {}).get("title") or "")
+        if title and _wanted_tab(title):
+            out.append((title, _keep((t or {}).get("rows") or [], tab_kind(title))))
+    return out
+
+
+def read(service=None, fetch=None):
+    """The counts from the Data Dump's tabs. Raises LiineSheetError with words the page can show."""
+    conf = _script_conf()
+    if conf:
+        tabs = _from_script(conf[0], conf[1], fetch)
+        if not any(tab_kind(t) == "liine" for t, v in tabs):
+            raise LiineSheetError("The Inspire Leads Data Dump has no 'Liine Google Calls' or 'Liine Google Forms' tab.")
+    else:
+        sid = (os.environ.get("INSPIRE_DATA_DUMP_ID") or "").strip() or DATA_DUMP_ID
+        svc, titles = _open(sid, service)
+        wanted = [t for t in titles if _wanted_tab(t)]
+        if not any(tab_kind(t) == "liine" for t in wanted):
+            raise LiineSheetError("The Inspire Leads Data Dump has no 'Liine Google Calls' or 'Liine Google Forms' tab.")
+        tabs = []
+        try:
+            for t in wanted:
+                tabs.append((t, _slim(svc, sid, t, tab_kind(t))))
+        except Exception as e:  # noqa: BLE001
+            raise LiineSheetError("The Inspire Leads Data Dump could not be read (%s)." % _why(e))
     if not any(len(v) > 1 for t, v in tabs if tab_kind(t) == "liine"):
         raise LiineSheetError("The Liine tabs of the Inspire Leads Data Dump are empty.")
     out = aggregate(tabs)

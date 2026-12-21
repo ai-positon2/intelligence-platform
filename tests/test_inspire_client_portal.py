@@ -345,6 +345,73 @@ def test_the_service_account_is_tried_first_then_the_sheets_owner_through_the_de
     assert ok.subjects == [None]                                  # shared directly: no delegation needed
 
 
+class _Resp:
+    def __init__(self, body, status=200):
+        self.body, self.status_code = body, status
+
+    def json(self):
+        if not isinstance(self.body, (dict, list)):
+            raise ValueError("not json")
+        return self.body
+
+
+def _script_tabs():
+    """What the Apps Script sends: the tabs of _dump(), plus columns it should never send (a mistake there must not get through)."""
+    d = _dump()
+    tabs = []
+    for title, rows in d.items():
+        tabs.append({"title": title, "rows": [list(r) for r in rows]})
+    tabs.append({"title": "Notes", "rows": [["Caller_Name"], ["Pat Example"]]})                # not a Liine, CRM or LSA tab
+    return tabs
+
+
+def test_the_apps_script_route_is_used_when_its_address_and_key_are_set_and_reads_the_same_counts(monkeypatch):
+    monkeypatch.setenv("INSPIRE_SHEET_SCRIPT_URL", "https://script.google.com/macros/s/abc/exec")
+    monkeypatch.setenv("INSPIRE_SHEET_SCRIPT_KEY", "k3y")
+    seen = {}
+
+    def get(url, params=None, timeout=None):
+        seen.update(url=url, params=params)
+        return _Resp({"tabs": _script_tabs()})
+    out = liine.read(service=lambda subject=None: (_ for _ in ()).throw(AssertionError("Google credentials are not used")), fetch=get)
+    assert seen["params"] == {"key": "k3y"} and out["tabs"] == ["Liine Google Calls", "Liine Google Forms", "CRM Form Data", "LSA", "LSA Spends"]
+    assert out["lsa"] == [["hamptonroads", "2026-12-08", 3], ["marietta", "2026-12-09", 1]] and out["lsa_campaigns"]
+    blob = json.dumps(out)
+    for secret in ("Pat Example", "555-0100", "pat@example.com", "7575550100"):
+        assert secret not in blob                                       # the extra columns the script sent were dropped on arrival
+
+
+def test_the_apps_script_answers_are_explained_when_they_are_not_data(monkeypatch):
+    monkeypatch.setenv("INSPIRE_SHEET_SCRIPT_URL", "https://script.google.com/macros/s/abc/exec")
+    monkeypatch.setenv("INSPIRE_SHEET_SCRIPT_KEY", "k3y")
+    for answer, words in ((_Resp("<html>Sign in</html>", 200), "web app"), (_Resp({"error": "forbidden"}), "KEY"), (_Resp(["x"]), "unexpected")):
+        with pytest.raises(liine.LiineSheetError) as e:
+            liine.read(fetch=lambda url, params=None, timeout=None, a=answer: a)
+        assert words in str(e.value) and "k3y" not in str(e.value)
+
+    def down(url, params=None, timeout=None):
+        raise ConnectionError("k3y in the url")
+    with pytest.raises(liine.LiineSheetError) as e:
+        liine.read(fetch=down)
+    assert "could not be reached" in str(e.value) and "k3y" not in str(e.value)
+
+
+def test_without_both_script_settings_the_google_credentials_are_used(monkeypatch):
+    monkeypatch.setenv("INSPIRE_SHEET_SCRIPT_URL", "https://script.google.com/macros/s/abc/exec")
+    monkeypatch.delenv("INSPIRE_SHEET_SCRIPT_KEY", raising=False)
+    f = _Factory(_Sheets(_dump()))
+    assert liine.read(service=f)["rows"] and f.subjects == [None]
+
+
+def test_the_script_file_sends_only_the_columns_the_platform_counts():
+    src = open("docs/inspire_data_dump_script.gs", encoding="utf-8").read()
+    for kind, cols in liine.WANTED.items():
+        listed = re.search(kind + r": \[(.*?)\]", src, re.S).group(1)
+        assert sorted(re.findall(r"'([a-z0-9]+)'", listed)) == sorted(cols), kind
+    for pii in ("name", "phone", "email", "transcript", "customer"):
+        assert not re.search(r"'[a-z0-9]*%s[a-z0-9]*'" % pii, src.replace("'accountname'", "").replace("'campaignname'", ""), re.I), pii
+
+
 def test_a_refused_delegation_says_what_the_workspace_admin_adds_and_never_the_old_feed_instructions(monkeypatch):
     monkeypatch.delenv("INSPIRE_SHEET_OWNER", raising=False)
     monkeypatch.setenv("GOOGLE_SA_JSON", json.dumps({"client_email": "bot@example.iam.gserviceaccount.com", "client_id": "1234567890"}))
