@@ -6932,6 +6932,24 @@ def _todo_run(trigger, force=False):
         store.release("dailytodo:lock")
 
 
+@app.route("/p2/paid-marketing/api/inspire-feed", methods=["POST"])
+def inspire_feed_push():
+    """The Inspire Leads Data Dump's Apps Script pushes its counted columns here every morning (docs/inspire_feed_push.gs). No session: the key
+    in X-Inspire-Key, and with INSPIRE_FEED_KEY unset every call is refused. Only counts are kept (tracker/inspire_liine.py ingest)."""
+    import hmac
+    secret = os.environ.get("INSPIRE_FEED_KEY", "")
+    given = request.headers.get("X-Inspire-Key", "")
+    if not secret or not hmac.compare_digest(given.encode("utf-8"), secret.encode("utf-8")):
+        return jsonify(error="Forbidden."), 403
+    from tracker import inspire_liine
+    body = request.get_json(silent=True) or {}
+    try:
+        got = inspire_liine.ingest(body.get("tabs"))
+    except inspire_liine.LiineSheetError as e:
+        return jsonify(error=str(e)), 400
+    return jsonify(ok=True, **got)
+
+
 @app.route("/p2/paid-marketing/api/dailytodo/scheduled", methods=["POST"])
 def paid_dailytodo_scheduled():
     """The weekday run. No session: the monitors' shared secret in X-Monitor-Secret, and with MONITOR_ALERT_SECRET unset every call is refused."""
