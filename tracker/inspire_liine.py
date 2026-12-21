@@ -20,12 +20,10 @@ Connection (set on the server, never in code):
   INSPIRE_DATA_DUMP_ID      optional: another sheet id; by default the Data Dump (DATA_DUMP_ID)
   INSPIRE_FEED_KEY          optional: the key of the daily push from the Apps Script bound to the Data Dump (docs/inspire_feed_push.gs). The script runs
                             as the sheet's owner inside Google, sends only the WANTED columns to POST /p2/paid-marketing/api/inspire-feed, and the platform
-                            keeps the counts. Needs no sharing of the sheet and no Workspace-admin step. When a push has been received it is what is read.
-  INSPIRE_SHEET_OWNER       optional: whose access the read uses when the service account itself was never shared the sheet (default
-                            DEFAULT_OWNER, the sheet's owner). The Data Dump cannot be shared with the service account (Position2's sharing
-                            policy), so the service account reads it AS its owner through the Workspace's domain-wide delegation, the way
-                            it already sends mail as a Position2 address. That needs the read-only Sheets scope on the delegation (see
-                            the message the page shows when it is missing).
+                            keeps the counts. Needs no sharing of the sheet and no Workspace-admin step. The push is the fallback: it is read only when Google refuses the live read.
+  The read goes first as the service account itself (the sheet is shared with it as a viewer), then, if Google refuses, as the sheet's owner
+  through the Workspace's domain-wide delegation (INSPIRE_SHEET_OWNER, default DEFAULT_OWNER; it needs the read-only Sheets scope on the
+  delegation, see the message the page shows when it is missing).
 """
 from __future__ import annotations
 
@@ -572,11 +570,18 @@ def _counted(tabs):
 
 
 def read(service=None, stored=None):
-    """The counts from the Data Dump: the Apps Script's last push when there is one, else the sheet through Google. Raises LiineSheetError with
-    words the page can show."""
-    pushed = stored if stored is not None else _stored_feed()
-    if pushed and pushed.get("rows") is not None:
-        return dict(pushed)
+    """The counts from the Data Dump: the sheet read live through Google when the platform's service account (or the owner's delegation) is let in, else
+    the Apps Script's last push. Raises LiineSheetError with words the page can show when neither is available."""
+    try:
+        return _read_sheet(service)
+    except LiineSheetError:
+        pushed = stored if stored is not None else _stored_feed()
+        if pushed and pushed.get("rows") is not None:
+            return dict(pushed)
+        raise
+
+
+def _read_sheet(service=None):
     sid = (os.environ.get("INSPIRE_DATA_DUMP_ID") or "").strip() or DATA_DUMP_ID
     svc, titles = _open(sid, service)
     wanted = [t for t in titles if _wanted_tab(t)]

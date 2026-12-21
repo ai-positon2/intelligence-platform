@@ -375,8 +375,16 @@ def test_a_push_from_the_apps_script_keeps_only_counts_and_is_what_the_page_read
     for secret in ("Pat Example", "555-0100", "pat@example.com", "7575550100", "Portsmouth"):
         assert secret not in blob                                       # the extra columns were dropped on arrival, and only counts are stored
     assert kept["lsa"] == [["hamptonroads", "2026-12-08", 3, 2], ["marietta", "2026-12-09", 1, 0]]
-    out = liine.read(service=lambda subject=None: (_ for _ in ()).throw(AssertionError("Google is not asked when a push is held")), stored=kept)
+    out = liine.read(service=_Factory(_Sheets({}), deny=(None, OWNER)), stored=kept)               # Google refuses both credentials: the push is what the page reads
     assert out["read_at"] == "2026-12-21 01:30 UTC" and out["lsa_campaigns"] and sum(r[8] for r in out["rows"]) == 3
+
+
+def test_the_sheet_is_read_live_when_the_service_account_is_let_in_even_if_a_push_is_held(monkeypatch):
+    monkeypatch.delenv("INSPIRE_DATA_DUMP_ID", raising=False)
+    old_push = {"rows": [], "read_at": "2026-12-01 07:00 UTC", "lsa": [], "lsa_read": True}
+    fac = _Factory(_Sheets(_dump()))
+    out = liine.read(service=fac, stored=old_push)
+    assert fac.subjects == [None] and sum(r[8] for r in out["rows"]) == 3 and "read_at" not in out          # asked as the service account itself, and the held push was not used
 
 
 def test_a_push_without_the_liine_tabs_is_refused_and_nothing_is_stored():
