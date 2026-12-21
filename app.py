@@ -3719,7 +3719,7 @@ CLIENTS = {
         "ad_preview_password_env": "INSPIRE_ADS_DASH_PASSWORD",
         # Performance dashboard (templates/inspire_performance.html, tracker/inspire_dashboard.py): the group's eight practices, Google Ads
         # by practice (these customer ids, the ad preview dashboard's clients.json "inspire") and the Liine leads sheet
-        # (INSPIRE_LEADS_SHEET_ID, default the Inspire Leads Data Dump).
+        # (INSPIRE_DATA_DUMP_ID, default the Inspire Leads Data Dump, read as its owner through the Workspace delegation).
         "performance_dashboard": {"kind": "inspire", "google_ids": ["1887900641", "4092701899", "6374556990", "7395576762",
                                                                    "2048733325", "1105892184", "1300586568", "1472407899"]},
         "agent_overrides": {"performance": {

@@ -1,21 +1,28 @@
-"""Inspire Aesthetics: the Liine leads sheet ("Inspire Leads Data Dump"), read only, counts only.
+"""Inspire Aesthetics: the "Inspire Leads Data Dump" sheet, read only, counts only.
 
-The sheet is filled by Liine every day. Its tabs "Liine Google Calls" and "Liine Google Forms" hold one row per call, form or online
-booking, with the practice (Sources), the marketing channel, the interaction type (call, form, online_booking), the lead category and
-the date. This module reads those tabs with the platform's service account and keeps NOTHING but counts:
+The sheet is filled every day. Its tabs "Liine Google Calls" and "Liine Google Forms" hold one row per call, form or online booking, with
+the practice (Sources), the marketing channel, the interaction type (call, form, online_booking), the lead category and the date; "CRM Form
+Data" holds the form leads and their outcome; "LSA" holds the Local Services leads (Count is the number of leads in a row, Account Name the
+practice, Date_1 the day). This module reads those tabs and keeps NOTHING but counts:
 
   rows: [[account key, kind by initial touch, kind by last touch, day, category index, interaction index, surgical by initial division,
           surgical by last-touch division, count], ...]     kind: "g" Google Ads, "l" Local Services, "" neither
+  lsa:  [[account key, day, leads], ...]                      every row of the LSA tab is a lead (its Lead Status is not read)
+  lsa_spend: [[account key, day, impressions, clicks, cost], ...]   the "LSA Spends" tab: Local Services traffic and cost, by day
+  lsa_campaigns: [campaign name, ...]                         the campaigns that tab lists; the same campaign read from Google Ads is
+                                                              left out of the Google Ads (search) numbers, so nothing is counted twice
 
-A caller's name, phone or email is never copied: only the columns named below are looked at, and only their counts leave this module.
+A caller's name, phone or email is never read: only the columns named in WANTED are requested from Google at all, so no other column
+leaves the sheet.
 
 Connection (set on the server, never in code):
   GOOGLE_SA_JSON            the platform's service account (already used by the other Sheets reads)
-  INSPIRE_LEADS_SHEET_ID    optional: the feed sheet's id. Without it the sheet named "Inspire Leads Feed" that the service account can see is used.
-
-The Inspire Leads Data Dump itself cannot be shared with the service account (Position2's sharing policy). So a small sheet named
-"Inspire Leads Feed" lives in a Drive folder the service account already reads, and pulls only the columns this module needs from the
-Data Dump with IMPORTRANGE (no name, email, phone or transcript column), see FEED_FORMULA. It updates itself when the Data Dump does.
+  INSPIRE_DATA_DUMP_ID      optional: another sheet id; by default the Data Dump (DATA_DUMP_ID)
+  INSPIRE_SHEET_OWNER       optional: whose access the read uses when the service account itself was never shared the sheet (default
+                            DEFAULT_OWNER, the sheet's owner). The Data Dump cannot be shared with the service account (Position2's sharing
+                            policy), so the service account reads it AS its owner through the Workspace's domain-wide delegation, the way
+                            it already sends mail as a Position2 address. That needs the read-only Sheets scope on the delegation (see
+                            the message the page shows when it is missing).
 """
 from __future__ import annotations
 
@@ -30,12 +37,8 @@ import time
 log = logging.getLogger(__name__)
 
 DATA_DUMP_ID = "1mYWR_j3qrRDXBG8QSrJEdEBy_3Sx5p9eGZDPpOQHWmI"
-FEED_TITLE = "Inspire Leads Feed"
-# Paste this into cell A1 of an empty sheet named FEED_TITLE, then click "Allow access" once. Columns kept (Data Dump letters): Call_Type C,
-# Interaction_Type D, Date H, Initial and Last_Touch_Marketing_Channel Q and R, initial and last_touch_division AJ and AK, Reason_Not_Booked AM,
-# Date_1 AR, Type AU, Category AV, Count AW, Sources AX. Left out: Name, Email, Phone_Number, Call_Transcript and every other column.
-FEED_FORMULA = ('={CHOOSECOLS(IMPORTRANGE("%(id)s","\'Liine Google Calls\'!A1:AY"),3,4,8,17,18,36,37,39,44,47,48,49,50);'
-                'CHOOSECOLS(IMPORTRANGE("%(id)s","\'Liine Google Forms\'!A2:AY"),3,4,8,17,18,36,37,39,44,47,48,49,50)}' % {"id": DATA_DUMP_ID})
+DEFAULT_OWNER = "divith.k@position2.com"
+SHEETS_SCOPE = "https://www.googleapis.com/auth/spreadsheets.readonly"
 TTL_S = 1800
 
 # The rows of the deck's "Google Ads WoW Calls Data Performance" table, in its order. "Other" is only shown when something lands there.
@@ -46,9 +49,16 @@ INTERACTIONS = ["call", "online_booking", "form", "crm_form"]
 
 # The practices, by what their name in the sheet (Sources) or in Google Ads says. Order matters: the specific names come first and
 # "Inspire Aesthetics" (the group's own account) last, so "Inspire ... Marietta" would still be Marietta.
-# The CRM Form Data tab of the feed (cell A1 of a tab named "CRM Form Data"): Source H, Opportunity M, Lead Status N, Lead Type O, Type R,
-# Date S, Count V, Sources W. Left out: contact, business and company names, phones, emails, tags.
-CRM_FORMULA = "=" + ",".join('IMPORTRANGE("%s","\'CRM Form Data\'!%s")' % (DATA_DUMP_ID, r) for r in ("H:H", "M:O", "R:S", "V:W")).join(("{", "}"))
+# The columns read from each kind of tab, by their normalised header (norm()). Nothing else is requested, so no name, phone, email,
+# transcript, contact or business name is ever read.
+WANTED = {
+    "liine": ("sources", "source", "date1", "date", "calldate", "createddate", "initialmarketingchannel", "initialtouchmarketingchannel",
+              "lasttouchmarketingchannel", "lastmarketingchannel", "marketingchannel", "channel", "interactiontype", "interaction",
+              "category", "type", "calltype", "count", "initialdivision", "lasttouchdivision"),
+    "crm": ("sources", "source", "date", "type", "leadtype", "count"),
+    "lsa": ("date1", "leadreceived", "count", "accountname"),
+    "lsaspend": ("date", "account", "accountname", "campaignname", "impressions", "clicks", "cost"),
+}
 
 ACCOUNTS = [
     {"key": "inspire", "name": "Inspire Aesthetics", "match": ["inspire"]},
@@ -210,23 +220,128 @@ def _crm_rows(values, head, agg, skipped, cats):
     return seen, first, last
 
 
+def tab_kind(title):
+    """"crm" for the CRM Form Data tab, "lsa" for the Local Services leads tab, "lsaspend" for the "LSA Spends" tab (traffic and cost),
+    "liine" for the Liine call and form tabs."""
+    t = str(title or "").strip().lower()
+    if re.match(r"^crm\b", t):
+        return "crm"
+    if (re.match(r"^lsa\b", t) or "local services" in t) and re.search(r"spend|traffic|cost", t):
+        return "lsaspend"
+    if re.match(r"^lsa\b", t) or "local services" in t:
+        return "lsa"
+    return "liine"
+
+
+def _lsa_rows(values, lsa, skipped):
+    """The LSA tab: every row is a lead (Count says how many); Lead Status, Job type, Location and the customer are not read. Returns
+    (rows read, first day, last day)."""
+    head = {}
+    for i, h in enumerate(values[0]):
+        head.setdefault(norm(h), i)
+    c_date = [head[k] for k in ("date1", "leadreceived") if k in head]
+    c_acct, c_cnt = _find(head, "accountname", "account"), _find(head, "count")
+    if not c_date or c_acct is None:
+        raise LiineSheetError("The LSA tab does not have the columns the dashboard reads (Account Name and a date).")
+    seen, first, last = 0, None, None
+    for row in values[1:]:
+        if not row or not any(str(c).strip() for c in row):
+            continue
+        seen += 1
+        day = next((d for d in (parse_day(row[i] if i < len(row) else "") for i in c_date) if d), None)
+        if not day:
+            skipped["no_date"] += 1
+            continue
+        acct = account_of(row[c_acct] if c_acct < len(row) else "")
+        if not acct:
+            k = str(row[c_acct] if c_acct < len(row) else "").strip()[:40] or "(blank)"
+            skipped["other_source"][k] = skipped["other_source"].get(k, 0) + 1
+            continue
+        n = _num(row[c_cnt] if c_cnt is not None and c_cnt < len(row) else "", 1)
+        if n <= 0:
+            continue
+        lsa[(acct, day)] = lsa.get((acct, day), 0) + n
+        first = day if first is None or day < first else first
+        last = day if last is None or day > last else last
+    return seen, first, last
+
+
+def _money(v):
+    try:
+        return float(str(v).replace("$", "").replace(",", "").strip() or 0)
+    except ValueError:
+        return 0.0
+
+
+def _lsa_spend_rows(values, spend, camps, skipped):
+    """The "LSA Spends" tab: one row per campaign and day (impressions, clicks, cost). Adds to spend[(practice, day)] = [impr, clicks, cost] and
+    collects the campaign names. The practice is the Account Name column, or the Google Ads account's own name when that is blank."""
+    head = {}
+    for i, h in enumerate(values[0]):
+        head.setdefault(norm(h), i)
+    c_date, c_camp = _find(head, "date"), _find(head, "campaignname", "campaign")
+    c_name, c_acct = _find(head, "accountname"), _find(head, "account")
+    c_imp, c_clk, c_cost = _find(head, "impressions"), _find(head, "clicks"), _find(head, "cost")
+    if c_date is None or (c_name is None and c_acct is None) or c_cost is None:
+        raise LiineSheetError("The LSA Spends tab does not have the columns the dashboard reads (Date, Account Name and Cost).")
+
+    def cell(row, i):
+        return row[i] if i is not None and i < len(row) else ""
+
+    seen = 0
+    for row in values[1:]:
+        if not row or not any(str(c).strip() for c in row):
+            continue
+        seen += 1
+        name = str(cell(row, c_camp)).strip()
+        if name:
+            camps.add(name)
+        day = parse_day(cell(row, c_date))
+        if not day:
+            skipped["no_date"] += 1
+            continue
+        acct = account_of(cell(row, c_name)) or account_of(cell(row, c_acct))
+        if not acct:
+            k = (str(cell(row, c_name)).strip() or str(cell(row, c_acct)).strip() or "(blank)")[:40]
+            skipped["other_source"][k] = skipped["other_source"].get(k, 0) + 1
+            continue
+        a = spend.setdefault((acct, day), [0, 0, 0.0])
+        a[0] += _num(cell(row, c_imp), 0)
+        a[1] += _num(cell(row, c_clk), 0)
+        a[2] += _money(cell(row, c_cost))
+    return seen
+
+
 def aggregate(tabs):
-    """tabs: [(tab title, values (a list of rows)), ...]. Returns {"rows", "accounts_seen", "skipped", "days", "first", "last", "other"}.
+    """tabs: [(tab title, values (a list of rows)), ...]. Returns {"rows", "lsa", "lsa_read", "read_rows", "first", "last", "skipped"}.
 
     Counts only. A row with no usable date, or whose Sources is no Inspire practice, or whose channel is neither Google Ads nor Local
     Services, is left out and counted in `skipped` so the page can say how many."""
     cats = {c: i for i, c in enumerate(CATEGORIES)}
-    agg = {}
+    agg, lsa, spend, camps = {}, {}, {}, set()
     skipped = {"no_date": 0, "other_source": {}, "other_channel": {}}
     seen_rows = 0
     first = last = None
+    lsa_read = spend_read = False
     for title, values in tabs:
         if not values:
+            continue
+        kind = tab_kind(title)
+        if kind == "lsaspend":
+            spend_read = True
+            seen_rows += _lsa_spend_rows(values, spend, camps, skipped)
+            continue
+        if kind == "lsa":
+            lsa_read = True
+            n, f, l = _lsa_rows(values, lsa, skipped)
+            seen_rows += n
+            first = f if f and (first is None or f < first) else first
+            last = l if l and (last is None or l > last) else last
             continue
         head = {}
         for i, h in enumerate(values[0]):
             head.setdefault(norm(h), i)
-        if "leadtype" in head and "leadstatus" in head:                       # the CRM tab has its own shape
+        if kind == "crm":                                                       # the CRM tab has its own shape
             n, f, l = _crm_rows(values, head, agg, skipped, cats)
             seen_rows += n
             first = f if f and (first is None or f < first) else first
@@ -283,50 +398,37 @@ def aggregate(tabs):
             last = day if last is None or day > last else last
     rows = [list(k) + [v] for k, v in sorted(agg.items())]
     top = lambda d: sorted(d.items(), key=lambda kv: -kv[1])[:8]   # noqa: E731
-    return {"rows": rows, "read_rows": seen_rows, "first": first, "last": last,
+    return {"rows": rows, "lsa": [[a, d, n] for (a, d), n in sorted(lsa.items())], "lsa_read": lsa_read,
+            "lsa_spend": [[a, d, v[0], v[1], round(v[2], 2)] for (a, d), v in sorted(spend.items())], "lsa_spend_read": spend_read,
+            "lsa_campaigns": sorted(camps),
+            "read_rows": seen_rows, "first": first, "last": last,
             "skipped": {"no_date": skipped["no_date"], "other_source": top(skipped["other_source"]), "other_channel": top(skipped["other_channel"])}}
 
 
-def _sa_email():
+def _sa_info():
     try:
-        return json.loads(os.environ.get("GOOGLE_SA_JSON", "")).get("client_email", "")
+        return json.loads(os.environ.get("GOOGLE_SA_JSON", ""))
     except Exception:  # noqa: BLE001
-        return ""
+        return {}
 
 
-def _services():
-    """(sheets, drive) for the service account, read only. Module level so a test can replace it."""
+def _sa_email():
+    return _sa_info().get("client_email", "")
+
+
+def _services(subject=None):
+    """The Sheets service, read only: as the service account itself, or (subject) as that Workspace user through domain-wide delegation.
+    Module level so a test can replace it."""
     from google.oauth2 import service_account
     from googleapiclient.discovery import build
 
     raw = os.environ.get("GOOGLE_SA_JSON", "")
     if not raw:
-        raise LiineSheetError("GOOGLE_SA_JSON is not set on this server, so the Liine sheet cannot be read.")
-    creds = service_account.Credentials.from_service_account_info(json.loads(raw), scopes=[
-        "https://www.googleapis.com/auth/spreadsheets.readonly", "https://www.googleapis.com/auth/drive.readonly"])
-    return (build("sheets", "v4", credentials=creds, cache_discovery=False, static_discovery=True),
-            build("drive", "v3", credentials=creds, cache_discovery=False, static_discovery=True))
-
-
-def _feed_id(drive):
-    """The id of the feed sheet: INSPIRE_LEADS_SHEET_ID, else the newest sheet named FEED_TITLE that the service account can see."""
-    fixed = (os.environ.get("INSPIRE_LEADS_SHEET_ID") or "").strip()
-    if fixed:
-        return fixed
-    try:
-        got = drive.files().list(q="name = '%s' and mimeType = 'application/vnd.google-apps.spreadsheet' and trashed = false" % FEED_TITLE,
-                                 orderBy="modifiedTime desc", pageSize=5, fields="files(id,name)").execute()
-    except Exception as e:  # noqa: BLE001
-        raise LiineSheetError("The platform could not look for the '%s' sheet (%s)." % (FEED_TITLE, _why(e)))
-    files = got.get("files", [])
-    if not files:
-        from tracker.paid_liine import FOLDER_ID
-        raise LiineSheetError("The platform cannot see a sheet named '%s'. Put it (a copy of the Data Dump's needed columns) in this Drive folder, "
-                              "which is already shared with the platform (%s): https://drive.google.com/drive/folders/%s . A sheet that stays in "
-                              "someone's own Drive is not visible to it, and the Data Dump itself cannot be shared with the platform. Once it is in "
-                              "the folder it appears here by itself."
-                              % (FEED_TITLE, _sa_email() or "its service account", FOLDER_ID))
-    return files[0]["id"]
+        raise LiineSheetError("GOOGLE_SA_JSON is not set on this server, so the Inspire Leads Data Dump cannot be read.")
+    creds = service_account.Credentials.from_service_account_info(json.loads(raw), scopes=[SHEETS_SCOPE])
+    if subject:
+        creds = creds.with_subject(subject)
+    return build("sheets", "v4", credentials=creds, cache_discovery=False, static_discovery=True)
 
 
 def _why(e):
@@ -338,37 +440,89 @@ def _why(e):
     return ("%s " % status if status else "") + re.sub(r"\s+", " ", re.sub(r"https?://\S+", "", msg)).strip()[:240]
 
 
+def _denied(e):
+    """True when Google refused the credential (not the sheet's contents): a 403 or 404 on the sheet, or a refused delegation."""
+    if getattr(getattr(e, "resp", None), "status", None) in (401, 403, 404):
+        return True
+    return type(e).__name__ == "RefreshError" or "unauthorized_client" in str(e) or "invalid_grant" in str(e)
+
+
+def col_letter(i):
+    """0 -> A, 25 -> Z, 26 -> AA."""
+    s = ""
+    i += 1
+    while i:
+        i, r = divmod(i - 1, 26)
+        s = chr(65 + r) + s
+    return s
+
+
+def _q(title):
+    return "'%s'" % str(title).replace("'", "''")
+
+
+def _open(sid, service):
+    """(sheets service, tab titles) from the first credential that is let in: the service account itself, then the sheet's owner through
+    the Workspace delegation. Raises LiineSheetError in words the page can show."""
+    owner = (os.environ.get("INSPIRE_SHEET_OWNER") or DEFAULT_OWNER).strip()
+    last = None
+    for subject in (None, owner):
+        try:
+            svc = (service or _services)(subject)
+            meta = svc.spreadsheets().get(spreadsheetId=sid, fields="sheets.properties.title").execute()
+            return svc, [s["properties"]["title"] for s in meta.get("sheets", [])]
+        except LiineSheetError:
+            raise
+        except Exception as e:  # noqa: BLE001
+            last = e
+            if not _denied(e):
+                raise LiineSheetError("The Inspire Leads Data Dump could not be read right now (%s)." % _why(e))
+    client_id = _sa_info().get("client_id", "")
+    raise LiineSheetError(
+        "The platform cannot open the Inspire Leads Data Dump (%s). It reads the sheet as its owner, %s, through the Workspace delegation of its service "
+        "account, and Google refused it. A Google Workspace admin adds the scope %s for client ID %s under Admin console > Security > API controls > "
+        "Domain-wide delegation, and the numbers appear by themselves."
+        % (_why(last), owner, SHEETS_SCOPE, client_id or "(the service account's client ID)"))
+
+
+def _slim(svc, sid, title, kind):
+    """One tab as [header] + rows, holding only the WANTED columns: the header row is read first, then each wanted column on its own."""
+    got = svc.spreadsheets().values().get(spreadsheetId=sid, range="%s!1:1" % _q(title), valueRenderOption="FORMATTED_VALUE").execute()
+    header = (got.get("values") or [[]])[0]
+    picked, seen = [], set()
+    for i, h in enumerate(header):
+        n = norm(h)
+        if n in WANTED[kind] and n not in seen:
+            seen.add(n)
+            picked.append((i, h))
+    if not picked:
+        return []
+    cols = svc.spreadsheets().values().batchGet(
+        spreadsheetId=sid, ranges=["%s!%s:%s" % (_q(title), col_letter(i), col_letter(i)) for i, _ in picked],
+        majorDimension="COLUMNS", valueRenderOption="UNFORMATTED_VALUE", dateTimeRenderOption="SERIAL_NUMBER").execute().get("valueRanges", [])
+    cells = [((vr.get("values") or [[]])[0]) for vr in cols]
+    n = max([len(c) for c in cells] + [1])
+    return [[(c[r] if r < len(c) else "") for c in cells] for r in range(n)]
+
+
 def read(service=None):
-    """The counts from the feed sheet's Liine rows. Raises LiineSheetError with words the page can show."""
-    svc, drive = (service or _services)()
-    sid = _feed_id(drive)
+    """The counts from the Data Dump's tabs. Raises LiineSheetError with words the page can show."""
+    sid = (os.environ.get("INSPIRE_DATA_DUMP_ID") or "").strip() or DATA_DUMP_ID
+    svc, titles = _open(sid, service)
+    wanted = [t for t in titles if tab_kind(t) != "liine" or re.match(r"^liine\b", t.strip(), re.I)]
+    if not any(tab_kind(t) == "liine" for t in wanted):
+        raise LiineSheetError("The Inspire Leads Data Dump has no 'Liine Google Calls' or 'Liine Google Forms' tab.")
+    tabs = []
     try:
-        meta = svc.spreadsheets().get(spreadsheetId=sid, fields="sheets.properties.title").execute()
+        for t in wanted:
+            tabs.append((t, _slim(svc, sid, t, tab_kind(t))))
     except Exception as e:  # noqa: BLE001
-        if getattr(getattr(e, "resp", None), "status", None) in (403, 404):
-            raise LiineSheetError("The platform cannot open the '%s' sheet. It must be in a folder shared with %s." % (FEED_TITLE, _sa_email() or "its service account"))
-        raise LiineSheetError("The '%s' sheet could not be read right now (%s)." % (FEED_TITLE, _why(e)))
-    titles = [s["properties"]["title"] for s in meta.get("sheets", [])]
-    crm = [t for t in titles if re.match(r"^crm\b", t.strip(), re.I)]
-    rest = [t for t in titles if t not in crm]
-    wanted = [t for t in rest if re.match(r"^liine\b", t.strip(), re.I)] or rest[:1]
-    wanted += crm[:1]
-    if not wanted:
-        raise LiineSheetError("The '%s' sheet has no tabs." % FEED_TITLE)
-    try:
-        got = svc.spreadsheets().values().batchGet(spreadsheetId=sid, ranges=["'%s'!A:BZ" % t.replace("'", "''") for t in wanted],
-                                                  majorDimension="ROWS", valueRenderOption="UNFORMATTED_VALUE", dateTimeRenderOption="SERIAL_NUMBER").execute()
-    except Exception as e:  # noqa: BLE001
-        raise LiineSheetError("The '%s' sheet could not be read (%s)." % (FEED_TITLE, _why(e)))
-    tabs = [(t, vr.get("values", [])) for t, vr in zip(wanted, got.get("valueRanges", []))]
-    if not any(len(v) > 1 for t, v in tabs if t not in crm[:1]):
-        raise LiineSheetError("The '%s' sheet is empty. If cell A1 shows #REF!, click it and choose 'Allow access' so it can read the Data Dump." % FEED_TITLE)
-    for t, v in tabs:
-        if t in crm[:1] and (len(v) < 2 or "leadtype" not in {norm(h) for h in v[0]}):
-            raise LiineSheetError("The CRM Form Data tab of '%s' is empty. If its cell A1 shows #REF!, click it and choose 'Allow access'." % FEED_TITLE)
+        raise LiineSheetError("The Inspire Leads Data Dump could not be read (%s)." % _why(e))
+    if not any(len(v) > 1 for t, v in tabs if tab_kind(t) == "liine"):
+        raise LiineSheetError("The Liine tabs of the Inspire Leads Data Dump are empty.")
     out = aggregate(tabs)
-    out["tabs"] = wanted
-    out["crm"] = bool(crm)
+    out["tabs"] = [t for t, v in tabs if v]
+    out["crm"] = any(tab_kind(t) == "crm" and len(v) > 1 for t, v in tabs)
     return out
 
 
