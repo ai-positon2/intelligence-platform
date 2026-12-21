@@ -120,21 +120,27 @@ def test_the_page_script_is_valid_javascript(tmp_path):
     assert r.returncode == 0, r.stderr
 
 
-def test_every_section_has_its_own_choice_and_redraws_only_itself():
-    _, js = _script()
-    for sel, fn in (("s_calls", "renderCalls"), ("s_wow", "renderGoogle"), ("s_mom", "renderGoogle"), ("s_lwow", "renderLsa"), ("s_lmom", "renderLsa")):
-        assert re.search(r'selOpts\("%s","[a-z]+",null,%s\)' % (sel, fn), js), sel
-    assert "weeksList(S.calls)" in js and "weeksList(S.wow)" in js and "weeksList(S.lwow)" in js
-    assert "monthsList(S.mom)" in js and "monthsList(S.lmom)" in js
+def test_one_date_range_drives_every_section_and_the_old_choices_are_gone():
+    html, js = _script()
+    assert 'id="from"' in html and 'id="to"' in html and 'id="presets"' in html
+    for fn in ("renderCalls", "renderGoogle", "renderLsa", "renderKpis"):
+        assert fn in js
+    assert js.count("weeksList()") >= 4 and js.count("monthsList()") >= 2                 # every table takes its weeks and months from the range
+    for gone in ('id="basis"', 'id="forms"', 'id="partial"', "Leads counted by", "Form leads from", "Include this week so far", "Last touch channel</option>",
+                 "s_calls", "s_wow", "s_lwow"):
+        assert gone not in html and gone not in js, gone
+    assert 'S.basis="last"' not in js and 'basis:"last"' in js and 'forms:"crm"' in js     # last touch and the CRM tab are fixed, not choices
 
 
 def test_the_deck_wording_and_columns_are_on_the_page():
     html, js = _script()
     for t in ("Google Ads WoW Calls Data Performance", "Google Performance Update", "LSA Performance Update", "Totals For Google Ads",
-              "Totals For LSA Ads", "Surgical accounted for", "Online booking totals are in parentheses", "Include this week so far"):
+              "Totals For LSA Ads", "Surgical accounted for", "online bookings are in parentheses"):
         assert t in html or t in js, t
     for col in ("Ad Spend", "Impressions", "Clicks", "CTR", "CPC", "Calls", "Online Booking", "Total Conv.", "CPA", "Opportunity", "CPO", "Leads", "CPL"):
         assert col in js, col
+    assert 'L_HEAD=["Ad Spend","Impressions","Leads","CPL"]' in js                       # LSA leads are leads only: no Opportunity or CPO column
+    assert "ob=l?l.ob+l.forms" in js.replace(" ", "")                                      # Online Booking is the forms plus the online bookings
     for row in ("Job Inquiry", "Call Back", "Reschedule", "General", "Spam", "Wrong", "Unknown"):
         assert row in liine.CATEGORIES
 
@@ -222,25 +228,45 @@ class _Req:
         return self.fn()
 
 
+def _col(a1):
+    n = 0
+    for ch in a1:
+        n = n * 26 + ord(ch) - 64
+    return n - 1
+
+
 class _Sheets:
-    def __init__(self, titles, data=None, fail=None):
-        self.titles, self.data, self.fail = titles, data or {}, fail
+    """A fake Sheets service: data[title] is the whole tab (header first). Records every range asked for."""
+    def __init__(self, data, fail=None):
+        self.data, self.fail, self.asked = data, fail, []
 
     def spreadsheets(self):
         return self
 
     def get(self, **kw):
+        if "range" in kw:                                                             # values().get(range="'tab'!1:1"): the header row
+            return _Req(lambda: {"values": [self.data[self._title(kw["range"])][0]]})
+
         def go():
             if self.fail:
                 raise self.fail
-            return {"sheets": [{"properties": {"title": t}} for t in self.titles]}
+            return {"sheets": [{"properties": {"title": t}} for t in self.data]}
         return _Req(go)
 
     def values(self):
         return self
 
+    def _title(self, r):
+        return re.match(r"'(.*)'!", r).group(1)
+
     def batchGet(self, spreadsheetId, ranges, **kw):
-        return _Req(lambda: {"valueRanges": [{"values": self.data[re.match(r"'(.*)'!", r).group(1)]} for r in ranges]})
+        self.asked += list(ranges)
+
+        def one(r):
+            col = _col(re.search(r"!([A-Z]+):", r).group(1))
+            return {"values": [[row[col] if col < len(row) else "" for row in self.data[self._title(r)]]]}
+        return _Req(lambda: {"valueRanges": [one(r) for r in ranges]})
+
 
 
 class _Denied(Exception):
@@ -248,90 +274,134 @@ class _Denied(Exception):
     content = b'{"error":{"message":"The caller does not have permission"}}'
 
 
-class _Drive:
-    def __init__(self, files):
-        self.files_, self.asked = files, []
-
-    def files(self):
-        return self
-
-    def list(self, **kw):
-        self.asked.append(kw.get("q"))
-        return _Req(lambda: {"files": self.files_})
+class _Broken(Exception):
+    resp = type("R", (), {"status": 500})()
+    content = b'{"error":{"message":"Backend Error"}}'
 
 
-FEED = [{"id": "feed1", "name": "Inspire Leads Feed"}]
+class _Factory:
+    """service=: called with the credential's subject (None for the service account itself); `fails` lists the subjects Google refuses."""
+    def __init__(self, sheets, deny=(), error=None):
+        self.sheets, self.deny, self.error, self.subjects = sheets, set(deny), error, []
+
+    def __call__(self, subject=None):
+        self.subjects.append(subject)
+        if subject in self.deny:
+            return _Sheets({}, fail=_Denied())
+        if self.error:
+            return _Sheets({}, fail=self.error)
+        return self.sheets
 
 
-def test_read_takes_the_feed_sheets_liine_rows_and_finds_it_by_name(monkeypatch):
-    monkeypatch.delenv("INSPIRE_LEADS_SHEET_ID", raising=False)
-    sh = _Sheets(["Liine Google Calls", "Liine Google Forms", "Sheet3"],
-                 {"Liine Google Calls": [HEAD, row("2026-12-08", "Epstein", "Google Ads", "call", "Opportunity")],
-                  "Liine Google Forms": [HEAD, row("2026-12-09", "Epstein", "Google Ads", "form", "General")]})
-    drive = _Drive(FEED)
-    out = liine.read(service=lambda: (sh, drive))
-    assert out["tabs"] == ["Liine Google Calls", "Liine Google Forms"] and sum(r[6] for r in out["rows"]) == 2
-    assert "Inspire Leads Feed" in drive.asked[0]
+OWNER = liine.DEFAULT_OWNER
+LSA_HEAD = ["Customer", "Job type", "Search intent", "Location", "Lead type", "Charge status", "Lead received", "Last activity", "Phone Number", "Lead Status",
+            "Date_1", "WeekDay", "Month", "Vlookup", "Count", "Account Name"]
+SPEND_HEAD = ["Date", "Account", "Campaign name", "Year", "Campaign status", "Quarter", "Month", "Impressions", "Clicks", "Cost", "CTR", "CPC", "Conversions",
+              "Weekday", "Month", "Date", "Account Name", "Type", "Category"]
 
 
-def test_the_feed_may_be_one_tab_with_any_name_and_blank_rows_are_ignored(monkeypatch):
-    monkeypatch.delenv("INSPIRE_LEADS_SHEET_ID", raising=False)
-    sh = _Sheets(["Sheet1"], {"Sheet1": [HEAD, row("2026-12-08", "Epstein", "Google Ads", "call", "Opportunity"), ["", "", ""], []]})
-    out = liine.read(service=lambda: (sh, _Drive(FEED)))
-    assert out["tabs"] == ["Sheet1"] and out["skipped"]["no_date"] == 0 and sum(r[6] for r in out["rows"]) == 1
+def lsa_lead(day, practice, status="-", count=1):
+    return ["(757) 555-0100", "", "Categorical", "Portsmouth", "Phone call", "Charged", "Jul 27 2026", "Jul 28 2026", "7575550100", status,
+            day, day, "Jul-26", "#N/A", count, practice]
 
 
-def test_a_set_sheet_id_is_used_without_looking_in_drive(monkeypatch):
-    monkeypatch.setenv("INSPIRE_LEADS_SHEET_ID", "abc")
-    drive = _Drive([])
-    sh = _Sheets(["Sheet1"], {"Sheet1": [HEAD, row("2026-12-08", "Epstein", "Google Ads", "call", "Opportunity")]})
-    assert liine.read(service=lambda: (sh, drive))["rows"] and drive.asked == []
+def lsa_spend(day, practice, camp, impr, clicks, cost, account="Some Google Ads Account"):
+    return [day, account, camp, "2026", "enabled", "2026 Q4", "12", impr, clicks, cost, "1", "1", "1", "Dec-7", "Dec-26", day, practice, "LSA"]
 
 
-def test_no_feed_sheet_says_what_to_create_and_where(monkeypatch):
-    monkeypatch.delenv("INSPIRE_LEADS_SHEET_ID", raising=False)
-    monkeypatch.setenv("GOOGLE_SA_JSON", json.dumps({"client_email": "bot@example.iam.gserviceaccount.com"}))
+def _dump():
+    return {"Liine Google Calls": [HEAD, row("2026-12-08", "Epstein", "Google Ads", "call", "Opportunity")],
+            "Liine Google Forms": [HEAD, row("2026-12-09", "Epstein", "Google Ads", "online_booking", "General")],
+            "CRM Form Data": [CRM_HEAD, crm("Google Ads: Botox", "Surgical", "Opportunity")],
+            "LSA": [LSA_HEAD, lsa_lead("12/8/2026", "Hampton Roads"), lsa_lead("12/8/2026", "Hampton Roads", status="Opportunity", count=2),
+                    lsa_lead("12/9/2026", "Marietta Plastic Surgery")],
+            "LSA Spends": [SPEND_HEAD, lsa_spend("2026-12-08", "Hampton Roads", "LocalServicesCampaign:SystemGenerated:aaa", 100, 10, "12.5"),
+                           lsa_spend("2026-12-08", "Shapiro Plastic Surgery", "LocalServicesCampaign:SystemGenerated:bbb", 40, 4, "7")]}
+
+
+def test_read_takes_every_tab_of_the_data_dump_and_asks_only_for_the_columns_it_counts(monkeypatch):
+    monkeypatch.delenv("INSPIRE_DATA_DUMP_ID", raising=False)
+    sh = _Sheets(_dump())
+    out = liine.read(service=_Factory(sh))
+    assert out["tabs"] == ["Liine Google Calls", "Liine Google Forms", "CRM Form Data", "LSA", "LSA Spends"] and out["crm"] is True
+    assert sum(r[8] for r in out["rows"]) == 3                                              # a call, an online booking, a CRM form
+    assert out["lsa"] == [["hamptonroads", "2026-12-08", 3], ["marietta", "2026-12-09", 1]]  # every row a lead, the Opportunity status too
+    assert out["lsa_spend"] == [["hamptonroads", "2026-12-08", 100, 10, 12.5], ["kamrava", "2026-12-08", 40, 4, 7.0]] and out["lsa_spend_read"] is True
+    assert out["lsa_campaigns"] == ["LocalServicesCampaign:SystemGenerated:aaa", "LocalServicesCampaign:SystemGenerated:bbb"]
+    asked = {(re.match(r"'(.*)'!", r).group(1), re.search(r"!([A-Z]+):", r).group(1)) for r in sh.asked}
+    pii = {("Liine Google Calls", "L"), ("Liine Google Calls", "M"), ("Liine Google Calls", "N")}       # Caller_Name, Phone, Email in HEAD
+    assert not (asked & pii) and ("LSA", "A") not in asked and ("LSA", "I") not in asked and ("LSA", "J") not in asked      # Customer, Phone Number, Lead Status
+    assert ("LSA", "O") in asked and ("LSA", "K") in asked and ("LSA", "P") in asked
+
+
+def test_the_service_account_is_tried_first_then_the_sheets_owner_through_the_delegation(monkeypatch):
+    monkeypatch.delenv("INSPIRE_DATA_DUMP_ID", raising=False)
+    monkeypatch.delenv("INSPIRE_SHEET_OWNER", raising=False)
+    f = _Factory(_Sheets(_dump()), deny=[None])
+    out = liine.read(service=f)
+    assert f.subjects == [None, OWNER] and out["rows"]
+    ok = _Factory(_Sheets(_dump()))
+    liine.read(service=ok)
+    assert ok.subjects == [None]                                  # shared directly: no delegation needed
+
+
+def test_a_refused_delegation_says_what_the_workspace_admin_adds_and_never_the_old_feed_instructions(monkeypatch):
+    monkeypatch.delenv("INSPIRE_SHEET_OWNER", raising=False)
+    monkeypatch.setenv("GOOGLE_SA_JSON", json.dumps({"client_email": "bot@example.iam.gserviceaccount.com", "client_id": "1234567890"}))
     with pytest.raises(liine.LiineSheetError) as e:
-        liine.read(service=lambda: (_Sheets([]), _Drive([])))
-    assert "Inspire Leads Feed" in str(e.value) and "bot@example.iam.gserviceaccount.com" in str(e.value)
-    assert "drive.google.com/drive/folders/1XGlTlyxeunMH1ARJOnzQ7e6wU32y2yQv" in str(e.value) and "cannot be shared" in str(e.value)
+        liine.read(service=_Factory(_Sheets(_dump()), deny=[None, OWNER]))
+    msg = str(e.value)
+    assert OWNER in msg and liine.SHEETS_SCOPE in msg and "1234567890" in msg and "Domain-wide delegation" in msg
+    assert "Inspire Leads Feed" not in msg and "folder" not in msg.lower() and "Allow access" not in msg
 
 
-def test_a_feed_that_cannot_read_the_data_dump_says_to_allow_access(monkeypatch):
-    monkeypatch.delenv("INSPIRE_LEADS_SHEET_ID", raising=False)
+def test_any_other_google_error_is_not_mistaken_for_a_refusal(monkeypatch):
+    f = _Factory(_Sheets(_dump()), error=_Broken())
     with pytest.raises(liine.LiineSheetError) as e:
-        liine.read(service=lambda: (_Sheets(["Sheet1"], {"Sheet1": [["#REF!"]]}), _Drive(FEED)))
-    assert "Allow access" in str(e.value)
+        liine.read(service=f)
+    assert "could not be read right now" in str(e.value) and f.subjects == [None]            # one try: nothing to gain from another credential
 
 
-def test_an_unshared_feed_names_the_service_account(monkeypatch):
-    monkeypatch.delenv("INSPIRE_LEADS_SHEET_ID", raising=False)
-    monkeypatch.setenv("GOOGLE_SA_JSON", json.dumps({"client_email": "bot@example.iam.gserviceaccount.com"}))
-    with pytest.raises(liine.LiineSheetError) as e:
-        liine.read(service=lambda: (_Sheets([], fail=_Denied()), _Drive(FEED)))
-    assert "bot@example.iam.gserviceaccount.com" in str(e.value)
+def test_a_dump_without_the_liine_tabs_is_a_clear_error():
+    with pytest.raises(liine.LiineSheetError):
+        liine.read(service=_Factory(_Sheets({"LSA": [LSA_HEAD, lsa_lead("12/8/2026", "Hampton Roads")]})))
 
 
-def test_the_feed_formula_keeps_only_the_needed_columns_and_never_a_name_phone_or_email():
-    f = liine.FEED_FORMULA
-    assert f.count("IMPORTRANGE") == 2 and "'Liine Google Calls'!A1:AY" in f and "'Liine Google Forms'!A2:AY" in f
-    cols = [int(x) for x in re.search(r"\),([0-9,]+)\);", f).group(1).split(",")]
-    assert cols == [3, 4, 8, 17, 18, 36, 37, 39, 44, 47, 48, 49, 50]
-    for pii in (10, 11, 12, 41):                      # Name J, Email K, Phone_Number L, Call_Transcript AO
-        assert pii not in cols
+def test_no_lsa_tabs_means_no_lsa_numbers_not_zeros():
+    d = _dump()
+    del d["LSA"], d["LSA Spends"]
+    out = liine.read(service=_Factory(_Sheets(d)))
+    assert out["lsa_read"] is False and out["lsa_spend_read"] is False and out["lsa"] == [] and out["lsa_campaigns"] == []
+
+
+def test_the_lsa_tab_counts_every_row_as_a_lead_and_reads_no_customer():
+    out = liine.aggregate([("LSA", [LSA_HEAD, lsa_lead("7/27/2026", "Hampton Roads", status="Opportunity", count=4), lsa_lead("not a date", "Hampton Roads"),
+                                    lsa_lead("7/27/2026", "Nobody Known")])])
+    assert out["lsa"] == [["hamptonroads", "2026-07-27", 4]] and out["skipped"]["no_date"] == 1 and out["skipped"]["other_source"] == [("Nobody Known", 1)]
+    assert "7575550100" not in json.dumps(out) and "555-0100" not in json.dumps(out)
+
+
+def test_the_lsa_spends_tab_gives_traffic_by_practice_and_day_and_names_its_campaigns():
+    rows = [SPEND_HEAD, lsa_spend("2026-12-08", "Hampton Roads", "LocalServicesCampaign:SystemGenerated:aaa", 100, 10, "12.5"),
+            lsa_spend("2026-12-08", "Hampton Roads", "LocalServicesCampaign:SystemGenerated:ccc", 1, 1, "$1,000.00"),
+            lsa_spend("2026-12-08", "", "LocalServicesCampaign:SystemGenerated:ddd", 5, 1, "2", account="Daniel I. Shapiro, M.D., P.C.")]
+    out = liine.aggregate([("LSA Spends", rows)])
+    assert out["lsa_spend"] == [["hamptonroads", "2026-12-08", 101, 11, 1012.5], ["kamrava", "2026-12-08", 5, 1, 2.0]]
+    assert out["lsa_campaigns"] == ["LocalServicesCampaign:SystemGenerated:aaa", "LocalServicesCampaign:SystemGenerated:ccc", "LocalServicesCampaign:SystemGenerated:ddd"]
+    assert liine.tab_kind("LSA") == "lsa" and liine.tab_kind("LSA Spends") == "lsaspend" and liine.tab_kind("CRM Form Data") == "crm" and liine.tab_kind("Liine Google Calls") == "liine"
 
 
 def test_report_never_raises_and_keeps_the_last_good_read(monkeypatch):
-    monkeypatch.delenv("INSPIRE_LEADS_SHEET_ID", raising=False)
+    monkeypatch.delenv("INSPIRE_DATA_DUMP_ID", raising=False)
+    monkeypatch.setenv("GOOGLE_SA_JSON", json.dumps({"client_email": "bot@example.iam.gserviceaccount.com"}))
     real = REAL_REPORT
     liine._cache.update(at=0.0, value=None)
-    sh_ok = _Sheets(["Liine Google Calls"], {"Liine Google Calls": [HEAD, row("2026-12-08", "Epstein", "Google Ads", "call", "Opportunity")]})
-    good = real(force=True, service=lambda: (sh_ok, _Drive(FEED)), now=1000.0)
+    good = real(force=True, service=_Factory(_Sheets(_dump())), now=1000.0)
     assert good["connected"] is True and good["rows"]
-    bad = real(force=True, service=lambda: (_Sheets([], fail=_Denied()), _Drive(FEED)), now=2000.0)
+    bad = real(force=True, service=_Factory(_Sheets(_dump()), deny=[None, OWNER]), now=2000.0)
     assert bad["connected"] is True                      # the earlier good read stands while the sheet is unreachable
     liine._cache.update(at=0.0, value=None)
-    assert real(force=True, service=lambda: (_Sheets([], fail=_Denied()), _Drive(FEED)), now=3000.0)["connected"] is False
+    assert real(force=True, service=_Factory(_Sheets(_dump()), deny=[None, OWNER]), now=3000.0)["connected"] is False
     liine._cache.update(at=0.0, value=None)
 
 
@@ -342,6 +412,30 @@ def test_google_rows_are_one_per_day_and_kind_with_local_services_apart():
                             {"id": "3", "name": "LocalServicesCampaign:SystemGenerated:1", "type": "LOCAL_SERVICES"}],
               "rows": [[0, 0, 100, 10, 20.5, 1, 0], [1, 0, 50, 5, 10.25, 0, 0], [2, 0, 30, 3, 9, 0, 0], [0, 1, 0, 0, 0, 0, 0]]}
     assert dash.collapse(parsed, "marietta") == [["marietta", "g", "2026-12-01", 150, 15, 30.75], ["marietta", "l", "2026-12-01", 30, 3, 9.0]]
+
+
+def test_a_campaign_the_lsa_spends_tab_lists_is_left_out_of_the_google_ads_numbers_and_never_counted_twice():
+    parsed = {"days": ["2026-12-01"],
+              "campaigns": [{"id": "1", "name": "Search", "type": "SEARCH"},
+                            {"id": "2", "name": "LocalServicesCampaign:SystemGenerated:AAA", "type": "SEARCH"},       # listed in the tab, and not typed Local Services by Google
+                            {"id": "3", "name": "LocalServicesCampaign:SystemGenerated:zzz", "type": "LOCAL_SERVICES"}],  # Local Services, not listed
+              "rows": [[0, 0, 100, 10, 20.5, 1, 0], [1, 0, 50, 5, 10.0, 0, 0], [2, 0, 30, 3, 9, 0, 0]]}
+    assert dash.collapse(parsed, "marietta", ["LocalServicesCampaign:SystemGenerated:aaa"]) == [["marietta", "g", "2026-12-01", 100, 10, 20.5]]
+    assert dash.collapse(parsed, "marietta", ["localservicescampaign:systemgenerated:AAA "]) == [["marietta", "g", "2026-12-01", 100, 10, 20.5]]   # names match without regard to case or spacing
+    assert dash.collapse(parsed, "marietta", []) == [["marietta", "g", "2026-12-01", 150, 15, 30.5]]       # the tab is there: Google's own Local Services rows are no longer used
+    assert dash.collapse(parsed, "marietta") == [["marietta", "g", "2026-12-01", 150, 15, 30.5], ["marietta", "l", "2026-12-01", 30, 3, 9.0]]   # no tab: as before
+
+
+def test_the_payload_hands_the_tabs_campaign_names_to_the_google_read_only_when_the_tab_was_read(monkeypatch):
+    seen = []
+    monkeypatch.setattr(dash, "google", lambda cfg, start, end, force=False, store=None, lsa_campaigns=None: seen.append(lsa_campaigns) or {"connected": False, "problem": "x"})
+    monkeypatch.setattr(liine, "report", lambda *a, **k: {"connected": True, "lsa_spend_read": True, "lsa_campaigns": ["c1"], "rows": [], "lsa": [], "lsa_spend": []})
+    dash.payload({})
+    monkeypatch.setattr(liine, "report", lambda *a, **k: {"connected": True, "lsa_spend_read": False, "lsa_campaigns": [], "rows": []})
+    dash.payload({})
+    monkeypatch.setattr(liine, "report", lambda *a, **k: {"connected": False, "problem": "x"})
+    dash.payload({})
+    assert seen == [["c1"], None, None]
 
 
 def test_the_eight_google_accounts_are_named_by_google_ads_and_nothing_else_is_read(monkeypatch):
@@ -401,29 +495,12 @@ def test_crm_form_leads_count_by_their_type_lead_type_and_google_ads_source():
     assert out["skipped"]["other_channel"] == [("Facebook Ads", 1)] and out["skipped"]["other_source"] == [("Somebody Else", 1)] and out["skipped"]["no_date"] == 1
 
 
-def test_the_crm_tab_is_read_with_the_liine_rows_and_is_noted(monkeypatch):
-    monkeypatch.delenv("INSPIRE_LEADS_SHEET_ID", raising=False)
-    sh = _Sheets(["Sheet1", "CRM Form Data"], {"Sheet1": [HEAD2, feed("6/11/2026", "Hampton Roads", "Google Ads", "Google Ads", "call", "Opportunity")],
-                                               "CRM Form Data": [CRM_HEAD, crm("Google Ads: Botox", "Surgical", "Opportunity")]})
-    out = liine.read(service=lambda: (sh, _Drive(FEED)))
-    assert out["tabs"] == ["Sheet1", "CRM Form Data"] and out["crm"] is True and sum(r[8] for r in out["rows"]) == 2
-    only = liine.read(service=lambda: (_Sheets(["Sheet1"], {"Sheet1": [HEAD2, feed("6/11/2026", "Hampton Roads", "Google Ads", "Google Ads", "call", "Opportunity")]}), _Drive(FEED)))
-    assert only["crm"] is False
-
-
-def test_a_crm_tab_that_cannot_read_the_data_dump_says_to_allow_access(monkeypatch):
-    monkeypatch.delenv("INSPIRE_LEADS_SHEET_ID", raising=False)
-    sh = _Sheets(["Sheet1", "CRM Form Data"], {"Sheet1": [HEAD2, feed("6/11/2026", "Hampton Roads", "Google Ads", "Google Ads", "call", "Opportunity")], "CRM Form Data": [["#REF!"]]})
-    with pytest.raises(liine.LiineSheetError) as e:
-        liine.read(service=lambda: (sh, _Drive(FEED)))
-    assert "CRM Form Data" in str(e.value) and "Allow access" in str(e.value)
-
-
-def test_the_crm_formula_keeps_no_name_phone_or_email():
-    f = liine.CRM_FORMULA
-    assert f.count("IMPORTRANGE") == 4 and all(c in f for c in ("!H:H", "!M:O", "!R:S", "!V:W"))
-    for pii in ("!A:", "!B:", "!C:", "!D:", "!E:", "!F:", "!G:", "!L:", "!P:", "!Q:"):   # Contact Id, names, business, phone, email, tags, extra emails, extra phones
-        assert pii not in f
+def test_the_crm_tab_is_noted_and_the_liine_forms_tab_stands_in_without_it():
+    out = liine.read(service=_Factory(_Sheets(_dump())))
+    assert out["crm"] is True
+    d = _dump()
+    del d["CRM Form Data"]
+    assert liine.read(service=_Factory(_Sheets(d)))["crm"] is False
 
 
 def test_form_leads_come_from_one_source_on_the_page():

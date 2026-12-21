@@ -6,7 +6,7 @@ One payload, summed in the browser by week and by month (the deck's slides 3, 4 
   accounts: [{key, name}]            the practices, in the deck's order
   google:   {connected, problem, notes: {key: why}, rows: [[account key, kind, day, impressions, clicks, cost], ...]}
             kind "g" = every campaign except Local Services, "l" = Local Services (LSA) campaigns
-  liine:    tracker/inspire_liine.report(): rows [[account key, kind, day, category, interaction, surgical, count], ...]
+  liine:    tracker/inspire_liine.report(): rows (calls, forms, online bookings) and lsa (the Local Services leads), counts only
 
 A source that is not connected or fails comes back as {"connected": False, "problem": "..."}; no number is ever made up.
 """
@@ -20,7 +20,7 @@ from . import inspire_liine as liine
 
 log = logging.getLogger(__name__)
 
-WINDOW_DAYS = 200
+WINDOW_DAYS = 365                  # how far back the page's date range can reach
 GOOGLE_NOT_CONNECTED = "Google Ads is not connected for Inspire Aesthetics."
 
 
@@ -29,12 +29,24 @@ def window(today=None, days=WINDOW_DAYS):
     return (end - dt.timedelta(days=days - 1)).isoformat(), end.isoformat()
 
 
-def collapse(parsed, key):
-    """Campaign-by-day rows to one row per day and kind: [key, kind, day, impressions, clicks, cost]."""
+def _same(name):
+    return re.sub(r"\s+", " ", str(name or "")).strip().lower()
+
+
+def collapse(parsed, key, lsa_campaigns=None):
+    """Campaign-by-day rows to one row per day and kind: [key, kind, day, impressions, clicks, cost].
+
+    lsa_campaigns: the campaign names the Data Dump's "LSA Spends" tab lists (None when that tab is not there). The same campaign read
+    from Google Ads is left out altogether, and so is every Local Services campaign: the tab is where Local Services traffic and cost come
+    from, so Google Ads must neither count them in the search numbers nor count them a second time as Local Services."""
     camps, days = parsed["campaigns"], parsed["days"]
+    own = {_same(n) for n in (lsa_campaigns or [])}
     agg = {}
     for r in parsed["rows"]:
-        kind = "l" if str(camps[r[0]].get("type") or "").upper() == "LOCAL_SERVICES" else "g"
+        is_lsa = str(camps[r[0]].get("type") or "").upper() == "LOCAL_SERVICES"
+        if lsa_campaigns is not None and (is_lsa or _same(camps[r[0]].get("name")) in own):
+            continue
+        kind = "l" if is_lsa else "g"
         a = agg.setdefault((kind, days[r[1]]), [0, 0, 0.0])
         a[0] += int(r[2] or 0)
         a[1] += int(r[3] or 0)
@@ -55,7 +67,7 @@ def resolve_accounts(cfg, store=None):
     return named
 
 
-def google(cfg, start, end, force=False, store=None):
+def google(cfg, start, end, force=False, store=None, lsa_campaigns=None):
     from . import paid_gads as g, paid_store
     store = store or paid_store
     problem = g.config_problem()
@@ -74,7 +86,7 @@ def google(cfg, start, end, force=False, store=None):
             notes[a["key"]] = "No Google Ads account named %s was found." % a["name"]
             return []
         try:
-            return collapse(g.campaign_days(store, cid, start, end, force=force), a["key"])
+            return collapse(g.campaign_days(store, cid, start, end, force=force), a["key"], lsa_campaigns)
         except Exception as e:
             log.warning("inspire: google read failed for %s (%s)", a["key"], e)
             notes[a["key"]] = str(e) if isinstance(e, g.AdsError) else "Google Ads could not be read for this practice right now."
@@ -89,8 +101,10 @@ def google(cfg, start, end, force=False, store=None):
 
 def payload(cfg, force=False, today=None):
     start, end = window(today)
+    sheet = liine.report(force=force)                       # first: it names the Local Services campaigns Google Ads must not count again
+    names = sheet.get("lsa_campaigns") if sheet.get("connected") and sheet.get("lsa_spend_read") else None
     return {"start": start, "end": end,
             "accounts": [{"key": a["key"], "name": a["name"]} for a in liine.ACCOUNTS],
             "categories": liine.CATEGORIES,
-            "google": google(cfg, start, end, force),
-            "liine": liine.report(force=force)}
+            "google": google(cfg, start, end, force, lsa_campaigns=names),
+            "liine": sheet}
