@@ -47,7 +47,7 @@
     @media(max-width:900px){.c6{grid-column:span 12}}
     .chart{position:relative;height:280px}
     table{width:100%;border-collapse:collapse;font-size:12.5px}
-    th,td{padding:7px 8px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+    th,td{padding:7px 8px;text-align:center;border-bottom:1px solid var(--line);white-space:nowrap}
     th:first-child,td:first-child{text-align:left}
     th{color:var(--muted);font-weight:600;font-size:11.5px;text-transform:uppercase;letter-spacing:.05em}
     .scroll{overflow:auto;scrollbar-width:thin;scrollbar-color:#262c4d transparent}
@@ -98,7 +98,7 @@ var CAT_COL = {"Opportunity":"#4ade80","Job Inquiry":"#22d3ee","Call Back":"#5b9
 /* basis: a lead counts as Google Ads or Local Services by its last touch channel. forms: form leads come from the CRM Form Data tab (its Type is the outcome),
    or from the Liine forms tab when the Data Dump has no CRM tab. Neither is a choice on the page. from/to: the date range every table follows. */
 var D = null, S = {acct:"inspire", basis:"last", forms:"crm", from:"", to:""}, charts = {};
-var MAX_WEEKS = 26, MAX_MONTHS = 13;
+var MAX_WEEKS = 26, MAX_MONTHS = 13, MONTHS_SHOWN = 3, WEEKS_DEFAULT = 4;
 
 function $(id){return document.getElementById(id);}
 function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
@@ -117,25 +117,38 @@ function num(v){return Math.round(v||0).toLocaleString();}
 function div(a,b){return b>0?a/b:null;}
 function dash(v,f){return v==null?"–":f(v);}
 
-/* ---- the periods: the Monday weeks and the calendar months the chosen dates touch. A week or month the dates cut is clipped to them ---- */
+/* ---- the periods: whole Monday-to-Sunday weeks (the chosen dates snap to Monday and Sunday) and the calendar months; the months are the last three ending
+   with the month of the last chosen day (more when the dates span more), and the month of that last day is counted up to it ---- */
 function lastWeeks(n){            /* the n complete Monday weeks before the current one, as [from, to] */
   var m=monday(D.end),to=addDays(m,-1);
   return [addDays(m,-7*n),to];
 }
+function lastSunday(){return addDays(monday(D.end),-1);}          /* the end of the last complete week */
 function clampDate(d){return d<D.start?D.start:(d>D.end?D.end:d);}
+function snap(from,to){            /* whole weeks only: the first date moves back to its Monday, the last forward to its Sunday, never past the last complete week */
+  var a=monday(clampDate(from)),b=addDays(monday(clampDate(to)),6),lim=lastSunday();
+  if(b>lim)b=lim;
+  if(a>b)a=monday(b);
+  var first=monday(D.start);
+  if(a<first)a=first;
+  return [a,b];
+}
 function weeksList(){
   var o=[],w=monday(S.from),end=monday(S.to);
   while(w<=end){o.push(w);w=addDays(w,7);}
   return o.slice(-MAX_WEEKS);
 }
 function monthsList(){
-  var a=S.from.slice(0,7),b=S.to.slice(0,7),o=[],p=a.split("-").map(Number),m=a;
+  var b=S.to.slice(0,7),q=b.split("-").map(Number),m3=new Date(Date.UTC(q[0],q[1]-1-(MONTHS_SHOWN-1),1)),
+      a=S.from.slice(0,7),f3=m3.getUTCFullYear()+"-"+pad(m3.getUTCMonth()+1);
+  if(f3<a)a=f3;
+  var o=[],p=a.split("-").map(Number),m=a;
   while(m<=b){o.push(m);var d=new Date(Date.UTC(p[0],p[1]-1+o.length,1));m=d.getUTCFullYear()+"-"+pad(d.getUTCMonth()+1);}
   return o.slice(-MAX_MONTHS);
 }
 function clip(a,b){return [a<S.from?S.from:a,b>S.to?S.to:b];}
 function wrange(w){return clip(w,addDays(w,6));}
-function mrange(m){return clip(m+"-01",monthEnd(m));}
+function mrange(m){var e=monthEnd(m);return [m+"-01",e>S.to?S.to:e];}
 function whole(list,fn){return [fn(list[0])[0],fn(list[list.length-1])[1]];}
 
 /* ---- sums over a period, for the chosen practice ---- */
@@ -173,6 +186,12 @@ function LSA(r){                  /* Local Services leads from the Data Dump's L
   (D.liine.lsa||[]).forEach(function(x){if(x[1]>=r[0]&&x[1]<=r[1]&&pick(x[0]))n+=x[2];});
   return n;
 }
+function LSAO(r){                 /* the leads whose Lead Status is Opportunity (still counted as leads); null until the sheet sends that column */
+  if(!lOn()||!D.liine.lsa_read||!D.liine.lsa_opp_read)return null;
+  var n=0;
+  (D.liine.lsa||[]).forEach(function(x){if(x[1]>=r[0]&&x[1]<=r[1]&&pick(x[0]))n+=(x[3]||0);});
+  return n;
+}
 
 /* ---- rows of the deck's tables ---- */
 function gRow(r){
@@ -191,8 +210,9 @@ function LSAS(r){                 /* Local Services traffic and cost from the Da
   return o;
 }
 function lRow(r){
-  var g=LSAS(r),n=LSA(r);
-  return {spend:g?g.cost:null,impr:g?g.impr:null,leads:n,cpl:g&&n!=null?div(g.cost,n):null,clicks:g?g.clicks:null};
+  var g=LSAS(r),n=LSA(r),o=LSAO(r);
+  return {spend:g?g.cost:null,impr:g?g.impr:null,leads:n,cpl:g&&n!=null?div(g.cost,n):null,clicks:g?g.clicks:null,
+    opp:o,cpo:g&&o!=null?div(g.cost,o):null};
 }
 function gCells(x){
   return [dash(x.spend,function(v){return money(v);}),dash(x.impr,num),dash(x.clicks,num),dash(x.ctr,function(v){return (v*100).toFixed(2)+"%";}),
@@ -200,10 +220,11 @@ function gCells(x){
     dash(x.opp,num),dash(x.cpo,function(v){return money(v);})];
 }
 function lCells(x){
-  return [dash(x.spend,function(v){return money(v);}),dash(x.impr,num),dash(x.leads,num),dash(x.cpl,function(v){return money(v);})];
+  return [dash(x.spend,function(v){return money(v);}),dash(x.impr,num),dash(x.leads,num),dash(x.cpl,function(v){return money(v);}),
+    dash(x.opp,num),dash(x.cpo,function(v){return money(v);})];
 }
 var G_HEAD=["Ad Spend","Impressions","Clicks","CTR","CPC","Calls","Online Booking","Total Conv.","CPA","Opportunity","CPO"];
-var L_HEAD=["Ad Spend","Impressions","Leads","CPL"];
+var L_HEAD=["Ad Spend","Impressions","Leads","CPL","Opportunity","CPO"];
 function perfTable(first,head,rows,totalLabel,totalCells){
   var h="<div class='scroll'><table><thead><tr><th>"+first+"</th>"+head.map(function(t){return "<th>"+t+"</th>";}).join("")+"</tr></thead><tbody>";
   rows.forEach(function(r){h+="<tr><td>"+esc(r[0])+"</td>"+r[1].map(function(c){return "<td>"+c+"</td>";}).join("")+"</tr>";});
@@ -266,7 +287,7 @@ function renderCalls(){
   h+="<tr class='grand'><td>All leads (calls, forms and online bookings)</td>"+per.map(function(p){return "<td>"+p.n+" ("+p.ob+")</td>";}).join("")+"<td>"+all.n+"</td></tr></tbody></table></div>";
   var last=per[per.length-1];
   var s="<div class='surg'><b>"+dshort(ws[ws.length-1])+"</b>, Surgical accounted for "+last.surg+" out of "+last.opp+" opportunities.</div>";
-  el.innerHTML=s+h+"<div class='note'>Opportunity is the calls, forms and online bookings Liine or the CRM marked as an opportunity; online bookings are in parentheses. Weeks run Monday to Sunday, and a week the chosen dates cut is counted only within them.</div>";
+  el.innerHTML=s+h+"<div class='note'>Opportunity is the calls, forms and online bookings Liine or the CRM marked as an opportunity; online bookings are in parentheses. Weeks run Monday to Sunday.</div>";
   callsChart(ws,cats,vals);
 }
 function renderGoogle(){
@@ -317,8 +338,8 @@ function details(){
     "<li>Spend, impressions and clicks come from Google Ads. Local Services campaigns are counted on their own (LSA tables) and never added to the Google Ads tables: their traffic and cost come from the Data Dump's LSA Spends tab, and a campaign that tab lists is left out of the Google Ads numbers even when Google Ads shows it too.</li>"+
     "<li>Calls, online bookings and opportunities come from the Inspire Leads Data Dump, by the date of the lead. A lead counts as Google Ads (or Local Services) by its last touch channel. The categories (Opportunity, Call Back and the rest) are the ones the sheet gives. Opportunity is the calls, forms and online bookings marked as an opportunity; online bookings are in parentheses. Total Conv. is every call, form and online booking; Online Booking is the forms plus the online bookings; CPA is spend divided by Total Conv.; CPO is spend divided by opportunities.</li>"+
     "<li>Form leads come from the CRM Form Data tab: its Type is the outcome (Opportunity, General or Unknown) and Lead Type says Surgical or Non-Surgical.</li>"+
-    "<li>Local Services leads come from the LSA tab: every row is a lead (its Count column), including the ones the sheet marks as opportunities, which are counted as leads only. CPL is Local Services spend divided by those leads.</li>"+
-    "<li>Weeks run Monday to Sunday. Pick any dates at the top to see other weeks; a week or month the dates cut is counted only within them. By default the last six complete weeks show.</li>"+
+    "<li>Local Services leads come from the LSA tab: every row is a lead (its Count column). The leads whose Lead Status is Opportunity are the opportunities; they stay counted as leads too. CPL is Local Services spend divided by the leads, CPO by the opportunities.</li>"+
+    "<li>Weeks run Monday to Sunday and only complete weeks show. Pick any dates at the top: the first moves back to its Monday and the last forward to its Sunday. By default the last four weeks show. The month tables show the last three months up to the last day chosen, so the current month is counted to that day.</li>"+
     "<li>Only counts are shown. No patient name, phone number or email is read into this page.</li>";
   var li=D.liine;
   if(li&&li.connected){
@@ -357,10 +378,11 @@ function accts(){
 }
 
 /* ---- the date range ---- */
-var PRESETS=[["Last 4 weeks",4],["Last 8 weeks",8],["Last 12 weeks",12],["Last 6 months",26],["This month",0]];
+var PRESETS=[["Last 4 weeks",4],["Last 8 weeks",8],["Last 12 weeks",12],["Last 6 months",26]];
 function setRange(from,to){
-  from=clampDate(from);to=clampDate(to);
   if(from>to){var t=from;from=to;to=t;}
+  var r=snap(from,to);from=r[0];to=r[1];
+  if(((U(to)-U(from))/864e5+1)/7>MAX_WEEKS)from=addDays(monday(to),-7*(MAX_WEEKS-1));        /* at most MAX_WEEKS weeks */
   S.from=from;S.to=to;
   $("from").value=from;$("to").value=to;
   if(D)drawAll();
@@ -370,8 +392,7 @@ function presets(){
   Array.prototype.forEach.call($("presets").querySelectorAll("button"),function(b){
     b.onclick=function(){
       var p=PRESETS[+b.getAttribute("data-p")];
-      if(p[1]){var r=lastWeeks(p[1]);setRange(r[0],r[1]);}
-      else setRange(D.end.slice(0,8)+"01",D.end);
+      var r=lastWeeks(p[1]);setRange(r[0],r[1]);
     };
   });
 }
@@ -384,8 +405,8 @@ function load(fresh){
     D=d;
     /* without the CRM tab the Liine forms tab is the only source of form leads */
     if(D.liine&&D.liine.connected&&!D.liine.crm){S.forms="liine";}
-    $("from").min=$("to").min=D.start;$("from").max=$("to").max=D.end;
-    if(!S.from){var r=lastWeeks(6);S.from=clampDate(r[0]);S.to=clampDate(r[1]);}
+    $("from").min=$("to").min=monday(D.start);$("from").max=$("to").max=lastSunday();
+    if(!S.from){var r=lastWeeks(WEEKS_DEFAULT),sn=snap(r[0],r[1]);S.from=sn[0];S.to=sn[1];}
     $("from").value=S.from;$("to").value=S.to;
     presets();skeleton();accts();drawAll();
   }).catch(function(e){
