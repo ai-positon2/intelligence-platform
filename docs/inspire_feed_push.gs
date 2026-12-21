@@ -6,7 +6,8 @@
  * (WANTED in tracker/inspire_liine.py) is applied again on the platform, so a column added here by mistake is dropped there.
  *
  * Install (once, as the sheet's owner):
- *   1. Open the Data Dump > Extensions > Apps Script. If the project already has code (a daily refresh, for example) leave it alone: add a NEW
+ *   1. Open the Data Dump > Extensions > Apps Script (a project opened from the sheet is bound to it; a standalone project also works, it opens the
+ *      sheet by its id). If the project already has code (a daily refresh, for example) leave it alone: add a NEW
  *      file (+ next to Files > Script), name it InspireFeed, paste this in and save. Every name here starts with "inspire" or INSPIRE, so it cannot
  *      clash with the existing code.
  *   2. Project Settings (gear) > Script properties > Add script property:  KEY = a long random string (30+ characters).
@@ -16,6 +17,7 @@
  *      The run log shows the platform's answer.
  * After a change to this file nothing needs deploying: the trigger runs the saved code.
  */
+var INSPIRE_SHEET_ID = '1mYWR_j3qrRDXBG8QSrJEdEBy_3Sx5p9eGZDPpOQHWmI';   // used when this project is not bound to the sheet
 var INSPIRE_FEED_URL = 'https://intelligence.position2.com/p2/paid-marketing/api/inspire-feed';
 
 var INSPIRE_WANTED = {
@@ -40,7 +42,7 @@ function inspireKind_(title) {
 
 /** The tabs, each cut to the columns the platform counts. */
 function inspireTabs_() {
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var ss = SpreadsheetApp.getActiveSpreadsheet() || SpreadsheetApp.openById(INSPIRE_SHEET_ID);
   var tz = ss.getSpreadsheetTimeZone();
   var tabs = [];
   ss.getSheets().forEach(function (sh) {
