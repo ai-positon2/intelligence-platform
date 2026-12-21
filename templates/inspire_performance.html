@@ -113,7 +113,7 @@ var CAT_COL = {"Opportunity":"#4ade80","Job Inquiry":"#22d3ee","Call Back":"#5b9
 /* basis: a lead counts as Google Ads or Local Services by its last touch channel. forms: form leads come from the CRM Form Data tab (its Type is the outcome),
    or from the Liine forms tab when the Data Dump has no CRM tab. Neither is a choice on the page. from/to: the date range every table follows. */
 var D = null, S = {acct:"inspire", basis:"last", forms:"crm", from:"", to:""}, charts = {};
-var MAX_WEEKS = 26, MAX_MONTHS = 13, MONTHS_SHOWN = 3, WEEKS_SHOWN = 4;
+var MAX_WEEKS = 26, MAX_MONTHS = 13, MONTHS_SHOWN = 3, WEEKS_SHOWN = 4, CALL_WEEKS = 6;
 
 function $(id){return document.getElementById(id);}
 function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
@@ -149,8 +149,8 @@ function snap(from,to){            /* whole weeks only: the first date moves bac
   if(a<first)a=first;
   return [a,b];
 }
-function weeksList(){
-  var end=monday(S.to),first=monday(S.from),min=addDays(end,-7*(WEEKS_SHOWN-1));
+function weeksList(least){        /* least: the fewest weeks to list (the Google and LSA tables four, the calls table six like the deck) */
+  var end=monday(S.to),first=monday(S.from),min=addDays(end,-7*((least||WEEKS_SHOWN)-1));
   if(min<first)first=min;
   if(first<monday(D.start))first=monday(D.start);
   var o=[],w=first;
@@ -293,7 +293,7 @@ function renderKpis(){
 function renderCalls(){
   var el=$("calls");
   if(!lOn()){el.innerHTML="<div class='empty'>"+esc((D.liine&&D.liine.problem)||"The leads sheet is not connected.")+"</div>";drop("ch_calls");return;}
-  var ws=weeksList(),per=ws.map(function(w){return L("g",wrange(w));}),all=L("g",whole(ws,wrange));
+  var ws=weeksList(CALL_WEEKS),per=ws.map(function(w){return L("g",wrange(w));}),all=L("g",whole(ws,wrange));
   var cats=D.categories.filter(function(c){return c!=="Other"||all.cat.Other>0;});
   var h="<div class='scroll'><table><thead><tr><th>Type</th>"+ws.map(function(w){return "<th>"+wlabel(w)+"</th>";}).join("")+"<th>Total</th></tr></thead><tbody>";
   var vals={};
