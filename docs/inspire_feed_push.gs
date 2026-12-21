@@ -25,7 +25,7 @@ var INSPIRE_WANTED = {
           'lasttouchmarketingchannel', 'lastmarketingchannel', 'marketingchannel', 'channel', 'interactiontype', 'interaction',
           'category', 'type', 'calltype', 'count', 'initialdivision', 'lasttouchdivision'],
   crm: ['sources', 'source', 'date', 'type', 'leadtype', 'count'],
-  lsa: ['date1', 'leadreceived', 'count', 'accountname'],
+  lsa: ['date1', 'leadreceived', 'count', 'accountname', 'leadstatus'],
   lsaspend: ['date', 'account', 'accountname', 'campaignname', 'impressions', 'clicks', 'cost']
 };
 

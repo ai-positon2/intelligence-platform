@@ -7,7 +7,7 @@ practice, Date_1 the day). This module reads those tabs and keeps NOTHING but co
 
   rows: [[account key, kind by initial touch, kind by last touch, day, category index, interaction index, surgical by initial division,
           surgical by last-touch division, count], ...]     kind: "g" Google Ads, "l" Local Services, "" neither
-  lsa:  [[account key, day, leads], ...]                      every row of the LSA tab is a lead (its Lead Status is not read)
+  lsa:  [[account key, day, leads, opportunities], ...]       every row of the LSA tab is a lead; those whose Lead Status is Opportunity are also opportunities
   lsa_spend: [[account key, day, impressions, clicks, cost], ...]   the "LSA Spends" tab: Local Services traffic and cost, by day
   lsa_campaigns: [campaign name, ...]                         the campaigns that tab lists; the same campaign read from Google Ads is
                                                               left out of the Google Ads (search) numbers, so nothing is counted twice
@@ -59,7 +59,7 @@ WANTED = {
               "lasttouchmarketingchannel", "lastmarketingchannel", "marketingchannel", "channel", "interactiontype", "interaction",
               "category", "type", "calltype", "count", "initialdivision", "lasttouchdivision"),
     "crm": ("sources", "source", "date", "type", "leadtype", "count"),
-    "lsa": ("date1", "leadreceived", "count", "accountname"),
+    "lsa": ("date1", "leadreceived", "count", "accountname", "leadstatus"),
     "lsaspend": ("date", "account", "accountname", "campaignname", "impressions", "clicks", "cost"),
 }
 
@@ -237,16 +237,17 @@ def tab_kind(title):
 
 
 def _lsa_rows(values, lsa, skipped):
-    """The LSA tab: every row is a lead (Count says how many); Lead Status, Job type, Location and the customer are not read. Returns
-    (rows read, first day, last day)."""
+    """The LSA tab: every row is a lead (Count says how many); a row whose Lead Status says Opportunity is also counted as an opportunity (it stays a
+    lead: opportunities are a subset of the leads). Job type, Location and the customer are not read. Returns (rows read, first day, last day)."""
     head = {}
     for i, h in enumerate(values[0]):
         head.setdefault(norm(h), i)
     c_date = [head[k] for k in ("date1", "leadreceived") if k in head]
-    c_acct, c_cnt = _find(head, "accountname", "account"), _find(head, "count")
+    c_acct, c_cnt, c_stat = _find(head, "accountname", "account"), _find(head, "count"), _find(head, "leadstatus", "status")
     if not c_date or c_acct is None:
         raise LiineSheetError("The LSA tab does not have the columns the dashboard reads (Account Name and a date).")
     seen, first, last = 0, None, None
+    skipped["lsa_status"] = skipped.get("lsa_status", False) or c_stat is not None          # whether the sheet sent the Lead Status column at all
     for row in values[1:]:
         if not row or not any(str(c).strip() for c in row):
             continue
@@ -263,7 +264,10 @@ def _lsa_rows(values, lsa, skipped):
         n = _num(row[c_cnt] if c_cnt is not None and c_cnt < len(row) else "", 1)
         if n <= 0:
             continue
-        lsa[(acct, day)] = lsa.get((acct, day), 0) + n
+        opp = n if c_stat is not None and c_stat < len(row) and norm(row[c_stat]) == "opportunity" else 0
+        cur = lsa.setdefault((acct, day), [0, 0])
+        cur[0] += n
+        cur[1] += opp
         first = day if first is None or day < first else first
         last = day if last is None or day > last else last
     return seen, first, last
@@ -401,7 +405,7 @@ def aggregate(tabs):
             last = day if last is None or day > last else last
     rows = [list(k) + [v] for k, v in sorted(agg.items())]
     top = lambda d: sorted(d.items(), key=lambda kv: -kv[1])[:8]   # noqa: E731
-    return {"rows": rows, "lsa": [[a, d, n] for (a, d), n in sorted(lsa.items())], "lsa_read": lsa_read,
+    return {"rows": rows, "lsa": [[a, d, n[0], n[1]] for (a, d), n in sorted(lsa.items())], "lsa_read": lsa_read, "lsa_opp_read": bool(skipped.get("lsa_status")),
             "lsa_spend": [[a, d, v[0], v[1], round(v[2], 2)] for (a, d), v in sorted(spend.items())], "lsa_spend_read": spend_read,
             "lsa_campaigns": sorted(camps),
             "read_rows": seen_rows, "first": first, "last": last,

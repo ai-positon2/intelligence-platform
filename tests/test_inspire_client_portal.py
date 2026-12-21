@@ -140,7 +140,8 @@ def test_the_deck_wording_and_columns_are_on_the_page():
         assert t in html or t in js, t
     for col in ("Ad Spend", "Impressions", "Clicks", "CTR", "CPC", "Calls", "Online Booking", "Total Conv.", "CPA", "Opportunity", "CPO", "Leads", "CPL"):
         assert col in js, col
-    assert 'L_HEAD=["Ad Spend","Impressions","Leads","CPL"]' in js                       # LSA leads are leads only: no Opportunity or CPO column
+    assert 'L_HEAD=["Ad Spend","Impressions","Leads","CPL","Opportunity","CPO"]' in js           # the deck's LSA columns: opportunities are the leads whose Lead Status says so
+    assert "text-align:center" in html and "th:first-child,td:first-child{text-align:left}" in html                        # the numbers are centred, the first column stays left
     assert "ob=l?l.ob+l.forms" in js.replace(" ", "")                                      # Online Booking is the forms plus the online bookings
     for row in ("Job Inquiry", "Call Back", "Reschedule", "General", "Spam", "Wrong", "Unknown"):
         assert row in liine.CATEGORIES
@@ -326,12 +327,13 @@ def test_read_takes_every_tab_of_the_data_dump_and_asks_only_for_the_columns_it_
     out = liine.read(service=_Factory(sh))
     assert out["tabs"] == ["Liine Google Calls", "Liine Google Forms", "CRM Form Data", "LSA", "LSA Spends"] and out["crm"] is True
     assert sum(r[8] for r in out["rows"]) == 3                                              # a call, an online booking, a CRM form
-    assert out["lsa"] == [["hamptonroads", "2026-12-08", 3], ["marietta", "2026-12-09", 1]]  # every row a lead, the Opportunity status too
+    assert out["lsa"] == [["hamptonroads", "2026-12-08", 3, 2], ["marietta", "2026-12-09", 1, 0]]  # every row a lead; the Opportunity status rows are opportunities as well
+    assert out["lsa_opp_read"] is True
     assert out["lsa_spend"] == [["hamptonroads", "2026-12-08", 100, 10, 12.5], ["kamrava", "2026-12-08", 40, 4, 7.0]] and out["lsa_spend_read"] is True
     assert out["lsa_campaigns"] == ["LocalServicesCampaign:SystemGenerated:aaa", "LocalServicesCampaign:SystemGenerated:bbb"]
     asked = {(re.match(r"'(.*)'!", r).group(1), re.search(r"!([A-Z]+):", r).group(1)) for r in sh.asked}
     pii = {("Liine Google Calls", "L"), ("Liine Google Calls", "M"), ("Liine Google Calls", "N")}       # Caller_Name, Phone, Email in HEAD
-    assert not (asked & pii) and ("LSA", "A") not in asked and ("LSA", "I") not in asked and ("LSA", "J") not in asked      # Customer, Phone Number, Lead Status
+    assert not (asked & pii) and ("LSA", "A") not in asked and ("LSA", "I") not in asked and ("LSA", "J") in asked      # Customer and Phone Number are never asked for; Lead Status (J) is
     assert ("LSA", "O") in asked and ("LSA", "K") in asked and ("LSA", "P") in asked
 
 
@@ -372,7 +374,7 @@ def test_a_push_from_the_apps_script_keeps_only_counts_and_is_what_the_page_read
     blob = json.dumps(kept)
     for secret in ("Pat Example", "555-0100", "pat@example.com", "7575550100", "Portsmouth"):
         assert secret not in blob                                       # the extra columns were dropped on arrival, and only counts are stored
-    assert kept["lsa"] == [["hamptonroads", "2026-12-08", 3], ["marietta", "2026-12-09", 1]]
+    assert kept["lsa"] == [["hamptonroads", "2026-12-08", 3, 2], ["marietta", "2026-12-09", 1, 0]]
     out = liine.read(service=lambda subject=None: (_ for _ in ()).throw(AssertionError("Google is not asked when a push is held")), stored=kept)
     assert out["read_at"] == "2026-12-21 01:30 UTC" and out["lsa_campaigns"] and sum(r[8] for r in out["rows"]) == 3
 
@@ -444,8 +446,24 @@ def test_no_lsa_tabs_means_no_lsa_numbers_not_zeros():
 def test_the_lsa_tab_counts_every_row_as_a_lead_and_reads_no_customer():
     out = liine.aggregate([("LSA", [LSA_HEAD, lsa_lead("7/27/2026", "Hampton Roads", status="Opportunity", count=4), lsa_lead("not a date", "Hampton Roads"),
                                     lsa_lead("7/27/2026", "Nobody Known")])])
-    assert out["lsa"] == [["hamptonroads", "2026-07-27", 4]] and out["skipped"]["no_date"] == 1 and out["skipped"]["other_source"] == [("Nobody Known", 1)]
+    assert out["lsa"] == [["hamptonroads", "2026-07-27", 4, 4]] and out["skipped"]["no_date"] == 1 and out["skipped"]["other_source"] == [("Nobody Known", 1)]
     assert "7575550100" not in json.dumps(out) and "555-0100" not in json.dumps(out)
+
+
+def test_a_sheet_without_the_lead_status_column_says_so_instead_of_showing_zero_opportunities():
+    head = [h for h in LSA_HEAD if h != "Lead Status"]
+    out = liine.aggregate([("LSA", [head, ["", "", "", "", "", "", "", "", "", "12/8/2026", "", "", "", "", 2, "Hampton Roads"][:len(head)]])])
+    assert out["lsa_read"] is True and out["lsa_opp_read"] is False
+
+
+def test_the_page_shows_whole_monday_weeks_four_by_default_and_three_months():
+    html, js = _script()
+    j = js.replace(" ", "")
+    assert "WEEKS_DEFAULT=4" in j and "MONTHS_SHOWN=3" in j and "lastWeeks(WEEKS_DEFAULT)" in j                      # last four weeks by default
+    assert "functionsnap(from,to)" in j and "monday(clampDate(from))" in j and "addDays(monday(clampDate(to)),6)" in j        # the dates snap to a Monday and a Sunday
+    assert "functionlastSunday()" in j and "This month" not in js                                                           # only complete weeks; no partial-month shortcut
+    assert 'm+"-01",e>S.to?S.to:e' in j                                                                                     # the last month is counted up to the last chosen day
+    assert "LSAO(r)" in js and "lsa_opp_read" in js and "x[3]" in js
 
 
 def test_the_lsa_spends_tab_gives_traffic_by_practice_and_day_and_names_its_campaigns():
