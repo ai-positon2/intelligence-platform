@@ -384,6 +384,25 @@ def _start_writer():
         _ORIG["thread_start"](t) if "thread_start" in _ORIG else t.start()
 
 
+def spent_since(source, hours=24, connect=None):
+    """USD recorded for calls with this `source` in the last `hours`, or None when it cannot be told."""
+    try:
+        conn = (connect or _connect)()
+        if conn is None:
+            return None
+        try:
+            ensure_table(conn)
+            with conn.cursor() as cur:
+                cur.execute("SELECT COALESCE(SUM(usd), 0) FROM ai_spend_log WHERE source = %s "
+                            "AND created_at >= now() - (%s || ' hours')::interval", (source, str(int(hours))))
+                return Decimal(str(cur.fetchone()[0]))
+        finally:
+            conn.close()
+    except Exception as e:                                                      # noqa: BLE001 (never break a job)
+        log.warning("ai_spend: recent spend not read: %s", e)
+        return None
+
+
 def flush(timeout=5.0):
     """Write what is queued now (used by the event worker before it exits, and by tests)."""
     rows = []
