@@ -31,6 +31,8 @@ import threading
 import time
 from datetime import datetime, timedelta, timezone
 
+from . import scheduled_ai
+
 logger = logging.getLogger(__name__)
 
 TICK_S = 600
@@ -86,10 +88,13 @@ def tick(*, store=None, now=None, start=None):
             slot = due(c["settings"], now)
             if slot is None:
                 continue
+            if not scheduled_ai.allowed("Market Radar"):              # the slot is left unmarked: it starts once there is room
+                return {"skipped": "the daily limit for scheduled AI is spent"}
             store.set_monitor_state(c["client_id"], {"last_slot": slot.isoformat(),
                                                      "last_started_at": now.isoformat()})
             try:
-                run_id = start(c["client_id"], c["owner_email"])
+                with scheduled_ai.run("Market Radar"):
+                    run_id = start(c["client_id"], c["owner_email"])
             except Exception as e:
                 logger.exception("market_radar_monitor: could not start client %s", c["client_id"])
                 store.set_monitor_state(c["client_id"], {"last_error": "%s: %s" % (

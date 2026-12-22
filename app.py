@@ -6814,6 +6814,13 @@ def _ch_timer():
 # account managers tagged. The platform's own timer starts it; paid-copycheck-weekly.yml is the back-up. Set COPYCHECK_WEEKLY_CHANNEL to post somewhere else.
 
 def _ccw_run(trigger, base, force=False):
+    from tracker import scheduled_ai
+    with scheduled_ai.run("Ad Copy Checker"):                                       # on a timer: Haiku, inside the daily limit
+        _ccw_work(trigger, base, force)
+
+
+def _ccw_work(trigger, base, force):
+    from tracker import scheduled_ai
     from tracker import paid_copycheck as cc, paid_copycheck_ai as ai, paid_copycheck_settings as st, paid_copycheck_weekly as ccw, paid_gads_segments as g, paid_meta, paid_store
     from tracker import paid_brandspend_settings as bs
     store = _mon_store()
@@ -6838,7 +6845,7 @@ def _ccw_run(trigger, base, force=False):
             else:
                 raw = cc.google_raw({"id": a["id"], "name": a["name"], "currency": (listed.get(a["id"]) or {}).get("currency") or "USD"}, search_fn=g.search)
             return cc.with_status(raw, "active")
-        proofread = ai.proofread if os.environ.get("ANTHROPIC_API_KEY") else None
+        proofread = ai.proofread if os.environ.get("ANTHROPIC_API_KEY") and scheduled_ai.allowed("the weekly ad copy check") else None
         ccw.run(store, _mon_deliver(), accounts=accounts, read_fn=read, settings=settings, brand_terms=brand_terms, proofread_fn=proofread, referee_fn=ai.referee if proofread else None,
                 channel=os.environ.get("COPYCHECK_WEEKLY_CHANNEL", "").strip() or ccw.DEFAULT_CHANNEL, link=base.rstrip("/") + ccw.PAGE, force=force)
     except Exception as e:                                                          # noqa: BLE001
@@ -6890,6 +6897,13 @@ def _start_timers():
 # SLACK_SIGNING_SECRET. The channel is FEEDBACK_TODO_CHANNEL (C05SWCJHMDF unless set).
 
 def _todo_run(trigger, force=False):
+    from tracker import scheduled_ai
+    with scheduled_ai.run("Client Feedback Agent"):                                 # on a timer: Haiku, inside the daily limit
+        _todo_work(trigger, force)
+
+
+def _todo_work(trigger, force):
+    from tracker import scheduled_ai
     from tracker import paid_dailytodo as dtd, paid_dailytodo_canvas as dtc, paid_feedback, market_radar_deliver
     store = _mon_store()
     if not store.claim("dailytodo:lock", 20 * 60):
@@ -6903,6 +6917,8 @@ def _todo_run(trigger, force=False):
             if kind is None:
                 return
         elif not force and not dtd.due(store, now):                                  # another worker or GitHub already sent today's list
+            return
+        if not scheduled_ai.allowed("the daily to-do list"):
             return
         from tracker import paid_am
         rows, _source, _problem = _am_rows()

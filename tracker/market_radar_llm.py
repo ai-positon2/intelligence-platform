@@ -22,8 +22,10 @@ import os
 import time
 
 from . import market_radar_costs as costs
+from . import scheduled_ai
 
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
+SCHEDULED_MIN_TOKENS = 8000
 
 
 class ModelError(RuntimeError):
@@ -47,7 +49,7 @@ def _request(client, model, max_tokens, system, user, schema, use_fallbacks, eff
                   messages=[{"role": "user", "content": user}],
                   output_config={"effort": effort,
                                  "format": {"type": "json_schema", "schema": schema}})
-    if use_fallbacks:
+    if use_fallbacks and model != scheduled_ai.MODEL:            # Haiku has no server-side fallback
         # If the model declines, the API re-runs the request on a fallback
         # model inside the same call, routed by the refusal's category.
         return client.beta.messages.create(betas=[FALLBACK_BETA], fallbacks="default", **kwargs)
@@ -59,6 +61,9 @@ def call_json(system, user, schema, *, model, max_tokens, run_id=None, stage, cl
     """Returns (parsed, meta). Raises ModelError. `effort` is "low" for
     every reading step; the report writer asks for more."""
     client = client or default_client()
+    if scheduled_ai.active():
+        # On a timer: Haiku, with room to think and answer (a reply cut short is paid for and thrown away).
+        model, max_tokens = scheduled_ai.MODEL, max(max_tokens, SCHEDULED_MIN_TOKENS)
     meta = {"model_requested": model, "prompt_chars": len(system) + len(user)}
 
     def call():

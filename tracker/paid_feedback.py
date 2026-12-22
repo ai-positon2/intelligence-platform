@@ -38,6 +38,7 @@ from urllib.parse import urlencode
 import requests
 
 from . import paid_store as store
+from . import scheduled_ai
 
 log = logging.getLogger(__name__)
 
@@ -51,6 +52,8 @@ GOOGLE_SCOPES = ("https://www.googleapis.com/auth/gmail.readonly "
 
 MODEL = "claude-sonnet-5-5"
 MAX_TOOL_ROUNDS = 10
+SCHEDULED_TOOL_ROUNDS = 8
+SCHEDULED_READ_CHARS = 120_000      # tool results read in one scheduled run; keeps a request well under Haiku's 100k-token price step
 MAX_TOKENS = 4096
 HTTP_TIMEOUT = 30
 JOB_STALE_S = 8 * 60          # a job still "running" after this died with its worker
@@ -756,9 +759,19 @@ def run_loop(messages, *, client, tools=None, on_step=lambda s: None, restricted
     tools = tools or Tools(restricted=restricted)
     used = []
     system = instructions() + (restricted_instructions() if restricted else "")
-    for _round in range(MAX_TOOL_ROUNDS):
-        resp = client.messages.create(model=MODEL, max_tokens=MAX_TOKENS, system=system,
-                                      tools=TOOL_SPECS, messages=messages)
+    # On a timer (the daily to-do list) nobody is waiting: Haiku, fewer rounds, a cap on how much is read, and the transcript
+    # cached so each round does not pay full price for everything read before it.
+    timed = scheduled_ai.active()
+    model = scheduled_ai.model(MODEL)
+    extra = {"output_config": {"effort": "medium"}} if timed else {}
+    if timed:
+        system = [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}]
+    read, marked = 0, None
+    for _round in range(SCHEDULED_TOOL_ROUNDS if timed else MAX_TOOL_ROUNDS):
+        if timed and read >= SCHEDULED_READ_CHARS:
+            break
+        resp = client.messages.create(model=model, max_tokens=MAX_TOKENS, system=system,
+                                      tools=TOOL_SPECS, messages=messages, **extra)
         if resp.stop_reason != "tool_use":
             text = _text(resp)
             if resp.stop_reason == "max_tokens":          # the model ran out of room mid-sentence: say so rather than present half an answer as the whole
@@ -787,13 +800,19 @@ def run_loop(messages, *, client, tools=None, on_step=lambda s: None, restricted
             if not ok:
                 on_step({"kind": "warn", "tool": b.name, "label": step_label(b.name, b.input or {}) + " failed"})
         messages.append({"role": "user", "content": [r for r, _ok in results]})
+        if timed and results:
+            read += sum(len(r["content"]) for r, _ok in results)
+            if marked is not None:
+                marked.pop("cache_control", None)          # one moving breakpoint: the API allows four in all
+            marked = results[-1][0]
+            marked["cache_control"] = {"type": "ephemeral"}
     # Out of rounds: answer from what was gathered rather than throwing it away.
     on_step({"kind": "note", "label": "Tool budget used up, writing the answer from what was found"})
-    resp = client.messages.create(
-        model=MODEL, max_tokens=MAX_TOKENS, tools=TOOL_SPECS, tool_choice={"type": "none"},
-        messages=messages,
-        system=system + "\n\nYour tool budget is used up. Answer NOW from what you have already "
-                        "found, and say plainly which parts of the question you could not cover.")
+    # Said after the last results, not added to the system prompt: the thinking blocks sent back are tied to the prompt as it was.
+    messages[-1]["content"].append({"type": "text", "text": "Your tool budget is used up. Answer NOW from what you have already "
+                                    "found, and say plainly which parts of the question you could not cover."})
+    resp = client.messages.create(model=model, max_tokens=MAX_TOKENS, system=system, tools=TOOL_SPECS,
+                                  tool_choice={"type": "none"}, messages=messages, **extra)
     return (_text(resp) or "Reached the tool-call limit for this question. Try breaking it into "
                           "smaller parts."), used
 

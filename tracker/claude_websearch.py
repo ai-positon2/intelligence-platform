@@ -34,6 +34,8 @@ import logging
 import os
 import re
 
+from . import scheduled_ai
+
 logger = logging.getLogger(__name__)
 
 # Newest first. Keep in sync with tracker/sci_identify.py until that module
@@ -481,7 +483,7 @@ def _ask(system: str, user: str, *, max_uses: int = 8, max_tokens: int = 8000,
                 "error": _err(ERR_NOT_CONFIGURED,
                               "ANTHROPIC_API_KEY is not configured on this deployment.")}
 
-    model_id = model or "claude-sonnet-5-5"
+    model_id = scheduled_ai.model(model or "claude-sonnet-5-5")
 
     global _WEB_SEARCH_TOOL
     if max_uses > 0 and tool_versions:
