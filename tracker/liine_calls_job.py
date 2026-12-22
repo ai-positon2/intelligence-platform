@@ -40,6 +40,7 @@ from decimal import Decimal
 
 from . import liine_calls as lc
 from . import liine_calls_store as store
+from . import scheduled_ai
 
 log = logging.getLogger(__name__)
 
@@ -48,12 +49,12 @@ BEAT_S = 20
 CONCURRENCY = int(os.environ.get("LIINE_CALLS_CONCURRENCY", "6"))
 MAX_USD_PER_RUN = float(os.environ.get("LIINE_CALLS_MAX_USD_PER_RUN", "25"))
 ROWS_PER_READ = 1000
-MODELS = ["claude-sonnet-5-5"]
-MAX_TOKENS = 1200
+MODELS = ["claude-haiku-5-5"]                          # the agent runs on a timer, so it reads with Haiku (tracker/scheduled_ai.py)
+MAX_TOKENS = 3000                                      # room for Haiku to think before it answers
 GIVE_UP_AFTER = 25                                    # failures in a row before the job stops (the API is down or out of credit)
 EVAL_STALE_S = 20 * 60
 SERVICE_ACCOUNT = "signal-tracker@signal-tracker-496308.iam.gserviceaccount.com"
-DEFAULT_MODEL = "claude-sonnet-5-5"                    # a brand no admin has set reads its calls with this (an admin can pick Off)
+DEFAULT_MODEL = "claude-haiku-5-5"                     # a brand no admin has set reads its calls with this (an admin can pick Off)
 WRITES_PER_REQUEST = 200                              # cells per batchUpdate
 AUTO_SYNC_S = 6 * 3600
 
@@ -321,12 +322,13 @@ def summarise(brand, prompt, lookups, model, usage, client=None, lay=None, run=N
         store.beat(brand, run, "summarising", counts(), usage.snapshot())
         threading.Thread(target=watch, name="liine-calls-beat", daemon=True).start()
     client = client or (_client() if total else None)
+    limit = scheduled_ai.run_limit(MAX_USD_PER_RUN) if total else MAX_USD_PER_RUN
 
     def one(item):
         if state["stop"]:
             return
-        if usage.snapshot()["usd"] >= MAX_USD_PER_RUN:
-            state["stop"] = state["stop"] or ("This run reached its spending limit of $%.0f; the rest are read on the next run." % MAX_USD_PER_RUN)
+        if usage.snapshot()["usd"] >= limit:
+            state["stop"] = state["stop"] or ("This run reached its spending limit of $%.2f; the rest are read on a later run." % limit)
             return
         try:
             summary, typ, meta = read_call(item["src"]["cells"], item["transcript"], prompt, model, client)
@@ -607,7 +609,7 @@ def model_for(brand_key, ev=None):
     if "agentModel" not in ev:
         return DEFAULT_MODEL
     model = (ev.get("agentModel") or "").strip()
-    return (model if model in MODELS else DEFAULT_MODEL) if model else ""     # a model saved before the platform moved to Sonnet 5.5 reads with it now
+    return (model if model in MODELS else DEFAULT_MODEL) if model else ""     # a model saved before (Sonnet, Opus) reads with the current one
 
 
 def set_model(brand_key, model):
@@ -656,7 +658,8 @@ def scheduled(by="schedule", drive=None):
                 why = due(store.get_sync(b["key"], STALE_S), sheet_modified(drive, b["sheet"]))
                 out[b["key"]] = why
                 if why:
-                    sync(b["key"], by, drive=drive)
+                    with scheduled_ai.run("Liine Call Log"):
+                        sync(b["key"], by, drive=drive)
             except Exception as e:  # noqa: BLE001  (one brand failing never stops the others)
                 log.exception("liine calls: scheduled read of %s failed", b["key"])
                 out[b["key"]] = "failed: %s" % str(e)[:160]

@@ -1,4 +1,5 @@
-"""Every Claude call on the platform uses Claude Sonnet 5.5.
+"""Every Claude call a person is waiting for uses Claude Sonnet 5.5; everything that runs on a timer uses Claude
+Haiku 5.5 (tracker/scheduled_ai.py, and the hourly call log; see test_scheduled_haiku.py).
 
 A model id anywhere else in the code would be a call on another model; the only
 other ids allowed are in price tables and capability lists, which describe
@@ -10,6 +11,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 MODEL = "claude-sonnet-5-5"
+SCHEDULED = "claude-haiku-5-5"
+HAIKU_FILES = {"tracker/scheduled_ai.py", "tracker/liine_calls_job.py"}       # the only places the timer model is named
 ID = re.compile(r"claude-(?:opus|sonnet|haiku|fable|mythos)[-0-9a-z]*")
 DESCRIBE_ONLY = {                      # price tables and capability lists: they name models, they never pick one for a call
     "tracker/ai_spend.py", "tracker/market_radar_costs.py", "tracker/event_intel_costs.py",
@@ -29,7 +32,7 @@ def test_no_other_claude_model_is_named():
             continue
         for n, line in enumerate((ROOT / f).read_text(errors="ignore").splitlines(), 1):
             for m in ID.findall(line):
-                if m != MODEL and not (f == "tracker/master_chat.py" and line.startswith("FAST_MODELS")):
+                if m != (SCHEDULED if f in HAIKU_FILES else MODEL) and not (f == "tracker/master_chat.py" and line.startswith("FAST_MODELS")):
                     bad.append("%s:%d %s" % (f, n, m))
     assert not bad, "Claude calls must use %s:\n%s" % (MODEL, "\n".join(bad))
 
@@ -47,14 +50,14 @@ def test_no_environment_variable_picks_the_claude_model():
     assert not bad, "\n".join(bad)
 
 
-def test_the_named_model_settings_are_sonnet():
+def test_the_named_model_settings_are_sonnet_except_the_call_log():
     from tracker import (master_chat, vimi_agent, paid_feedback, paid_gsc, paid_compete_brief, paid_compete_search,
                          liine_calls_job, market_radar_pulse, market_radar_report, market_radar_rivals,
                          market_radar_signals, market_radar_profile, market_radar_digest)
     assert master_chat.MODEL == MODEL and vimi_agent.MODELS == (MODEL,)
     assert paid_feedback.MODEL == paid_feedback.SCREEN_MODEL == paid_gsc.MODEL == MODEL
     assert paid_compete_brief.MODEL == paid_compete_search._MODEL == MODEL
-    assert liine_calls_job.MODELS == [MODEL] and liine_calls_job.DEFAULT_MODEL == MODEL
+    assert liine_calls_job.MODELS == [SCHEDULED] and liine_calls_job.DEFAULT_MODEL == SCHEDULED
     for v in (market_radar_pulse.PLAN_MODEL, market_radar_pulse.THEME_MODEL, market_radar_report.WRITER_MODEL,
               market_radar_report.CHECK_MODEL, market_radar_rivals.PLAN_MODEL, market_radar_rivals.VERIFY_MODEL,
               market_radar_rivals.RANK_MODEL, market_radar_signals.MODEL, market_radar_profile.MODEL,
@@ -62,12 +65,12 @@ def test_the_named_model_settings_are_sonnet():
         assert v == MODEL
 
 
-def test_a_brand_saved_on_haiku_or_opus_reads_with_sonnet():
+def test_a_brand_saved_on_sonnet_or_opus_reads_with_haiku():
     from tracker import liine_calls_job as j
-    assert j.model_for("b", {"agentModel": "claude-haiku-5-5"}) == MODEL
-    assert j.model_for("b", {"agentModel": "claude-opus-5-5"}) == MODEL
+    assert j.model_for("b", {"agentModel": "claude-sonnet-5-5"}) == SCHEDULED
+    assert j.model_for("b", {"agentModel": "claude-opus-5-5"}) == SCHEDULED
     assert j.model_for("b", {"agentModel": ""}) == ""          # switched off stays off
-    assert j.model_for("b", {}) == MODEL
+    assert j.model_for("b", {}) == SCHEDULED
 
 
 class _Stream:

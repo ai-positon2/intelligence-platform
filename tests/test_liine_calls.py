@@ -481,7 +481,7 @@ def test_every_route_is_for_staff_and_the_model_and_the_check_for_admins(monkeyp
     for path in gets:
         assert client_as("someone@gmail.com").get(path).status_code in (301, 302, 403), path
     assert client_as(STAFF).get(gets[0]).status_code == 200
-    body = {"brand": "pschr", "model": "claude-sonnet-5-5", "models": ["claude-sonnet-5-5"], "n": 20}
+    body = {"brand": "pschr", "model": "claude-haiku-5-5", "models": ["claude-haiku-5-5"], "n": 20}
     for path in ("/p2/paid-marketing/api/liine/calls/agent", "/p2/paid-marketing/api/liine/calls/eval"):
         assert client_as(STAFF).post(path, json=body).status_code == 403, path
         assert client_as(ADMIN).post(path, json=body).status_code in (200, 202), path
@@ -593,7 +593,7 @@ def test_a_full_sync_against_postgres(monkeypatch):
     assert job.model_for(brand) == job.DEFAULT_MODEL                             # on by default: no admin has to pick a model
     job.set_model(brand, "")                                                      # an admin switched it off
     assert job.sync(brand, "t", True, sheets, client, writer=sheets) and Msgs.n == 0
-    job.set_model(brand, "claude-sonnet-5-5")
+    job.set_model(brand, "claude-haiku-5-5")
     assert job.sync(brand, "t", True, sheets, client, writer=sheets) and Msgs.n == 1
     # "a" (27 Nov) was typed by hand by the team: the agent writes nothing into its row
     assert store.get_sync(brand)["counts"]["sheet"]["typed"] == 1 and sheets.writes == []
