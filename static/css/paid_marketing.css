@@ -618,6 +618,10 @@ details.sq-ref>summary{cursor:pointer;font-size:12.5px;font-weight:600;color:var
 [data-theme="light"] .pd-cmd{background:rgba(255,255,255,.94)}
 .pd-bar-grid{flex:1;min-width:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr) minmax(0,.75fr);gap:12px}
 @media (max-width:980px){.pd-cmd{position:relative;top:0}.pd-bar-grid{grid-template-columns:1fr}}
+/* Pacing Desk: the bar holds the platform switch, its note (a full-width item), the three dropdowns and Clear. As a non-wrapping row the note sat on top of the Google/Meta/Both switch and squeezed the dropdowns to the right edge; wrapped, the switch and note take the first line and the dropdowns the next. */
+.pd-cmd-wrap{flex-wrap:wrap}
+.pd-cmd-wrap .pm-plat{flex:1 1 100%}
+.pd-cmd-wrap .pd-bar-grid{flex:1 1 560px}
 .pd-dd{max-width:none}
 .pd-dd-k{display:block;font-size:10px;font-weight:700;letter-spacing:var(--ls-caps);text-transform:uppercase;color:var(--pm-faint);margin:0 0 6px 4px}
 .pd-dd .sq-dd-btn{padding:8px 12px 8px 8px;gap:11px;border-radius:14px}
