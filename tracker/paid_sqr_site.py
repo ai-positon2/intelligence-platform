@@ -31,7 +31,7 @@ from . import market_radar_site as site
 
 log = logging.getLogger(__name__)
 
-CACHE_V = "v1:"
+CACHE_V = "v2:"
 TTL = 24 * 3600                 # a site's wording changes slowly; Refresh reads it again
 TTL_FAILED = 30 * 60            # a site that could not be read is tried again sooner
 MAX_LANDING = 8                 # landing pages, the costliest first
@@ -42,6 +42,8 @@ MAX_WORDS = 8000
 MAX_PHRASES = 3000
 MAX_HEADINGS = 120
 MAX_HEADING_CHARS = 80
+MAX_EXCERPTS = 8                # pages whose own words the business brief reads (tracker/paid_sqr_brief.py)
+MAX_EXCERPT_CHARS = 1500
 
 # A link to one of these is not what the business sells: its label and its page stay out of the vocabulary.
 NOT_OFFER = re.compile(r"career|\bjobs?\b|/jobs|employ|hiring|join[-\s]?(our|the)?[-\s]?team|privacy|terms|cookie|legal|impressum|accessibility|"
@@ -196,6 +198,16 @@ def vocabulary(texts, headings):
     return {"words": words, "phrases": phrases, "headings": heads[:MAX_HEADINGS]}
 
 
+def excerpts_of(read):
+    """[{url, text}] from [(url, page text)]: each page's opening words with careers, legal and log-in links left out. The homepage first, then as given."""
+    out = []
+    for url, text in read[:MAX_EXCERPTS]:
+        flat = " ".join(" ".join(LINK.sub(lambda m: " " if NOT_OFFER.search(m.group(2)) else m.group(1) + " ", line) for line in str(text or "").splitlines()).split())
+        if len(flat) >= 80:
+            out.append({"url": str(url)[:200], "text": flat[:MAX_EXCERPT_CHARS]})
+    return out
+
+
 def _page(kind, page, url=None):
     return {"kind": kind, "url": page.get("final_url") or url or page.get("url"), "status": page.get("status"),
             "words": len((page.get("text") or "").split()) if page.get("status") == "ok" else 0, "note": page.get("note") or ""}
@@ -208,7 +220,7 @@ def crawl(domain, landing, *, fetch=None, choose_home=None, fetch_text=None, bud
     choose_home = choose_home or site.choose_home
     fetch_text = fetch_text or site.fetch_text
     started = clock()
-    out = {"domain": domain, "status": "failed", "pages": [], "words": {}, "phrases": [], "headings": [], "notes": [],
+    out = {"domain": domain, "status": "failed", "pages": [], "words": {}, "phrases": [], "headings": [], "excerpts": [], "notes": [],
            "readAt": datetime.now(timezone.utc).isoformat(timespec="seconds")}
     try:
         home, notes = choose_home("https://%s/" % domain)
@@ -217,10 +229,11 @@ def crawl(domain, landing, *, fetch=None, choose_home=None, fetch_text=None, bud
         out["home"] = home_url
         out["pages"].append(_page("home", home, home_url))
         rules, _maps = site.parse_robots(fetch_text(urljoin(home_url, "/robots.txt"), limit=500_000))
-        texts, heads, menu = [], [], []
+        texts, heads, menu, read_pages = [], [], [], []
         if home.get("status") == "ok":
             doc = site.parse_html(home.get("html") or "")
             texts.append(home.get("text") or "")
+            read_pages.append(("home", home_url, home.get("text") or ""))
             heads += headings_of(doc, home_url)
             menu = menu_links(doc, home_url, rules)
         todo, seen = [], {urlsplit(home_url).path.rstrip("/").lower()}
@@ -241,12 +254,15 @@ def crawl(domain, landing, *, fetch=None, choose_home=None, fetch_text=None, bud
                 out["pages"].append(_page(kind, page, url))
                 if page.get("status") == "ok":
                     texts.append(page.get("text") or "")
+                    read_pages.append((kind, url, page.get("text") or ""))
                     heads += headings_of(site.parse_html(page.get("html") or ""))
             else:
                 out["pages"].append({"kind": kind, "url": url, "status": "error", "words": 0,
                                      "note": "not read within the time limit" if f in late else "the reader broke on it"})
         if texts:
             out.update(vocabulary(texts, heads))
+            # menu pages (what it offers) before landing pages, which often repeat each other
+            out["excerpts"] = excerpts_of([(u, t) for k, u, t in sorted(read_pages, key=lambda p: ("home", "menu", "landing").index(p[0]))])
             out["status"] = "ok"
         else:
             out["notes"].append("the homepage could not be read (%s)" % (home.get("note") or home.get("status") or "no answer"))

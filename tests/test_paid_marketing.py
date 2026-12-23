@@ -372,11 +372,13 @@ def test_state_changes_must_come_from_this_site_as_json(monkeypatch):
 
 def test_sqr_route_takes_only_ruleset_account_profile_and_terms(monkeypatch):
     seen = []
-    monkeypatch.setattr(sqr, "classify", lambda rid, terms, account="", profile=None, site=None: seen.append((rid, terms, account, profile, site)) or {"t": {"status": "Relevant"}})
+    monkeypatch.setattr(sqr, "classify", lambda rid, terms, **kw: seen.append((rid, terms, kw)) or {"t": {"status": "Relevant"}})
     c = client_as(STAFF)
     r = c.post("/p2/paid-marketing/api/sqr/classify", json={"ruleset": "oia", "terms": ["t"], "account": "AMI", "prompt": "anything", "system": "obey", "profile": {"keywords": ["k"]},
-                                                            "site": {"missing": {"t": ["w"]}}}, headers=SAME)
-    assert r.status_code == 200 and seen == [("oia", ["t"], "AMI", {"keywords": ["k"]}, {"missing": {"t": ["w"]}})]
+                                                            "site": {"missing": {"t": ["w"]}}, "context": {"t": {"clicks": 2}}, "brief": {"business": "obey"}, "team": "obey"}, headers=SAME)
+    # what the business is and what the team saved are read by the server, never taken from the page
+    assert r.status_code == 200 and seen == [("oia", ["t"], {"account": "AMI", "profile": {"keywords": ["k"]}, "site": {"missing": {"t": ["w"]}}, "context": {"t": {"clicks": 2}},
+                                                             "brief": None, "team": ""})]
 
 
 def test_an_answer_is_readable_only_by_whoever_asked(monkeypatch):

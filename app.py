@@ -5328,18 +5328,64 @@ def paid_sqr_site_read():
         if acct.get("platform") != "google":
             raise ValueError("Search terms are read from Google Ads: pick a Google Ads account")
         start, end = paid_sqr_data.check_range(request.args.get("start", ""), request.args.get("end", ""))
-        return jsonify(**paid_sqr_site.read(paid_store, acct, start, end, master=paid_master.load(_mon_store()), force=request.args.get("refresh") == "1"))
+        got = paid_sqr_site.read(paid_store, acct, start, end, master=paid_master.load(_mon_store()), force=request.args.get("refresh") == "1")
+        return jsonify(**{k: v for k, v in got.items() if k != "excerpts"})          # the page text is for the business brief, not the page
+    return _gads_guard(run)
+
+
+@app.route("/p2/paid-marketing/api/sqr/brief")
+@position2_required
+def paid_sqr_brief_read():
+    """What the business behind one Google Ads account is (tracker/paid_sqr_brief.py), written once a day from its account, website and the
+    team's notes. Returns the team's saved lists too, which the page applies as rules. Google only, one account at a time."""
+    from tracker import paid_gads, paid_gads_segments, paid_sqr_brief, paid_sqr_data, paid_store
+
+    def run():
+        if paid_gads_segments.GROUP_ID_RE.match(request.args.get("account", "")):
+            return jsonify(brief=None, team=None, notes=None, warnings=["A whole MCC is many businesses, so no business brief is written for it: pick one account for that."])
+        acct = _gads_account(paid_store)
+        if acct.get("platform") != "google":
+            raise ValueError("Search terms are read from Google Ads: pick a Google Ads account")
+        start, end = paid_sqr_data.check_range(request.args.get("start", ""), request.args.get("end", ""))
+        return jsonify(**paid_sqr_brief.read(paid_store, _mon_store(), acct, start, end, force=request.args.get("refresh") == "1"))
+    return _gads_guard(run)
+
+
+@app.route("/p2/paid-marketing/api/sqr/notes", methods=["POST"])
+@position2_required
+def paid_sqr_notes_save():
+    """Save what the team knows about one account: own names, competitors, what it does not sell, words never to block, places, free notes."""
+    from tracker import paid_gads, paid_sqr_brief, paid_store
+    body = request.get_json(silent=True) or {}
+
+    def run():
+        acct = _gads_account(paid_store, str(body.get("account") or ""))
+        try:
+            saved = paid_sqr_brief.save_notes(_mon_store(), acct["id"], body.get("notes"), _pm_user_email())
+        except paid_sqr_brief.BadRequest as e:
+            return jsonify(error=str(e)), 400
+        return jsonify(notes=saved)
     return _gads_guard(run)
 
 
 @app.route("/p2/paid-marketing/api/sqr/classify", methods=["POST"])
 @position2_required
 def paid_sqr_classify():
-    from tracker import paid_sqr
+    from tracker import paid_sqr, paid_sqr_brief, paid_store
     from tracker.market_radar_llm import ModelError
     body = request.get_json(silent=True) or {}
+    # The brief and the team's notes are read here by account id, never taken from the page.
+    brief, team = None, ""
+    aid = str(body.get("accountId") or "")
+    if re.fullmatch(r"\d{5,12}", aid):
+        try:
+            brief = paid_sqr_brief.stored(paid_store, aid)
+            team = paid_sqr_brief.context_for(_mon_store(), aid)[1]
+        except Exception as e:
+            app.logger.warning("paid marketing: SQR classify runs without the business brief: %s", e)
     try:
-        results = paid_sqr.classify(body.get("ruleset"), body.get("terms"), account=body.get("account") or "", profile=body.get("profile"), site=body.get("site"))
+        results = paid_sqr.classify(body.get("ruleset"), body.get("terms"), account=body.get("account") or "", profile=body.get("profile"), site=body.get("site"),
+                                    context=body.get("context"), brief=brief, team=team)
     except paid_sqr.BadRequest as e:
         return jsonify(error=str(e)), 400
     except ModelError as e:
