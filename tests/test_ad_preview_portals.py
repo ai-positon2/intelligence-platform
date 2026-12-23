@@ -51,3 +51,28 @@ def test_the_excel_download_passes_through_but_other_files_do_not():
     ok = appmod._AD_PREVIEW_PATHS.match
     assert ok("ads.xlsx") and ok("index.html") and ok("assets/logo.png")
     assert not ok("main.py") and not ok("../ads.xlsx") and not ok("other.xlsx") and not ok("api/comments/new")
+
+
+def _portal_bar(slug, agent, **over):
+    from flask import render_template
+    client = appmod.CLIENTS[slug]
+    ctx = dict(client=client, agent=appmod._client_agent_view(agent, client), embed_url="", serp_origin="https://x.test",
+               user={"name": "Tess Tester", "given_name": "Tess", "email": "t@example.com"}, is_dashboard=True,
+               dashboard_url="/d", runs_used=3, run_cap=10, limit_reached=False)
+    with appmod.app.test_request_context("/%s/agents/%s/use" % (slug, agent)):
+        html = render_template("client_embed.html", **dict(ctx, **over))
+    return html[html.index('<div class="p2bar">'):html.index("<script>")]
+
+
+@pytest.mark.parametrize("slug", sorted(PORTALS))
+def test_the_top_bar_matches_the_internal_one_without_internal_links(slug):
+    bar = _portal_bar(slug, "ad-previews")
+    for part in ("/static/logo-lockup.svg", appmod.CLIENTS[slug]["name"], "Ad Previews", "Tess", 'href="/%s"' % slug, 'href="/logout"'):
+        assert part in bar, part
+    assert "/p2" not in bar  # clients open this page
+
+
+def test_agents_with_a_run_limit_still_show_the_count():
+    bar = _portal_bar("tealium", "ad-previews", is_dashboard=False)
+    assert 'id="eRunsBadge">3 / 10 used' in bar
+    assert "Run limit reached" in _portal_bar("tealium", "ad-previews", is_dashboard=False, limit_reached=True)

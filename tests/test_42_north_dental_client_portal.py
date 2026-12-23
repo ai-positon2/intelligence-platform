@@ -180,7 +180,7 @@ def test_use_page_embeds_the_dashboard_not_a_serp_tool(snapshot):
     snapshot(_fake())
     body = _client("front.desk@42northdental.com").get(USE).data.decode()
     assert DASHBOARD in body
-    assert "Live" in body
+    assert '<div class="p2bar">' in body and "In setup" not in body
 
 
 # ── the dashboard route: same page, client chrome hidden ────────────────────
