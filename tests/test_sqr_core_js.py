@@ -783,3 +783,63 @@ def test_the_standard_flags_are_worked_out_on_a_terms_totals():
     assert out["f"] == [1, 1, 1, 1, 0, 0]
     assert out["t"] == ["High spend, no conversions", "High spend, no conversions", "Irrelevant but converted", "High performer", "", ""]
     assert out["s"] == {"irrelevantConverted": 1, "highSpend": 1, "highPerformer": 1}
+
+
+# ── The word the model names, and what the team saved ───────────────────────
+
+NAMED = """
+      const N = (block, extra) => Object.assign({status: "Not Relevant", subtype: "Jobs", by: "model", reason: "A job hunter", block, blockMatch: "Phrase", level: "Account"}, extra || {});
+"""
+
+
+def test_the_word_the_model_names_is_the_negative_not_the_whole_search():
+    out = js(NAMED + """
+      const mm = {"widget vacancy near me": N("vacancy"), "widget vacancy leeds": N("vacancy"), "acme pumps": {status: "Competitor", subtype: "Rival", by: "model", block: "acme", blockMatch: "Exact"}};
+      const rows = [R("widget vacancy near me", {clicks: 2, cost: 9}), R("widget vacancy leeds", {clicks: 1, cost: 4}), R("acme pumps", {clicks: 3, cost: 7})];
+      const r = await C.analyze(STUB, rows, {classify: model(mm)});
+      return r.allNegatives.map(n => [n.text, n.matchType, n.level, n.cost, n.why, n.wider, n.implied]);""")
+    assert out == [["vacancy", "Phrase", "Account", 13, "A job hunter", "", False], ["acme pumps", "Exact", "Account", 7, "", "acme", False]]
+
+
+def test_a_named_word_that_would_also_cost_a_good_search_is_held_and_the_searches_blocked_exactly():
+    out = js(NAMED + """
+      const mm = {"widget repair manual": N("repair", {subtype: "DIY"}), "core repair near me": {status: "Relevant", subtype: "Service", by: "model"}};
+      const rows = [R("widget repair manual", {clicks: 2, cost: 9}), R("core repair near me", {clicks: 5, cost: 20, conversions: 2})];
+      const r = await C.analyze(STUB, rows, {classify: model(mm)});
+      return {pri: r.priorityNegatives.map(n => [n.text, n.matchType, n.level]), rev: r.reviewNegatives.map(n => [n.text, n.matchType, n.risks])};""")
+    assert out["pri"] == [["widget repair manual", "Exact", "Campaign"]]
+    assert out["rev"] == [["repair", "Phrase", ["blocks relevant terms"]]]
+
+
+def test_a_named_word_holding_the_brand_or_on_the_never_block_list_is_not_suggested_alone():
+    out = js(NAMED + """
+      const mm = {"acme pumps careers": N("acme pumps"), "widget discount code": N("discount code")};
+      const rows = [R("acme pumps careers", {clicks: 2, cost: 9}), R("widget discount code", {clicks: 2, cost: 5})];
+      const r = await C.analyze(STUB, rows, {classify: model(mm), team: {brand: ["acme"], neverBlock: ["discount"]}});
+      return {all: r.allNegatives.map(n => [n.text, n.matchType]), pri: r.priorityNegatives.map(n => n.text), rev: r.reviewNegatives.map(n => [n.text, n.risks])};""")
+    assert ["acme pumps careers", "Exact"] in out["all"] and ["acme pumps", "Phrase"] not in out["all"]      # a phrase with the brand in it would block the brand
+    assert "discount code" not in out["pri"] and "widget discount code" not in out["pri"]
+    assert any(r[0] == "discount code" and "your team said never block it" in r[1] for r in out["rev"])
+
+
+def test_the_teams_lists_beat_a_rules_guess_but_not_its_disqualifiers():
+    out = js("""
+      const rs = Object.assign({}, STUB, {classifyDeterministic: t => /jobs/.test(t) ? {status: "Not Relevant", subtype: "Jobs", negMatchType: "Phrase", negText: "jobs", negLevel: "Account"}
+        : /core/.test(t) ? {status: "Relevant", subtype: "Core intent", weak: true} : null});
+      const rows = [R("core smith brothers", {clicks: 1, cost: 2}), R("core boats", {clicks: 1, cost: 2}), R("acme co", {clicks: 1, cost: 2}), R("acme jobs", {clicks: 1, cost: 2}),
+                    R("core smith brothers vs acme co", {clicks: 1, cost: 2})];
+      const r = await C.analyze(rs, rows, {team: {competitors: ["Smith Brothers"], notSold: ["boats"], brand: ["acme co"]}});
+      return {v: r.rows.map(x => [x._det.status, x._det.subtype]), neg: r.allNegatives.map(n => [n.text, n.matchType]).sort()};""")
+    assert out["v"] == [["Competitor", "Competitor on your team's list"], ["Not Relevant", "Not sold (your team's list)"], ["Relevant", "Brand (your team's list)"],
+                        ["Not Relevant", "Jobs"], ["Relevant", "Brand (your team's list)"]]
+    assert out["neg"] == [["boats", "Phrase"], ["core smith brothers", "Exact"], ["jobs", "Phrase"]]
+
+
+def test_a_search_that_is_a_competitor_campaigns_keyword_is_a_competitor_and_never_negated():
+    out = js("""
+      const kws = [{text: "rivalco", match: "PHRASE", campaign: "Competitor - Search"}, {text: "shared word", campaign: "Competitor - Search"}, {text: "shared word", campaign: "Generic"}];
+      const rows = [R("rivalco", {clicks: 4, cost: 20}), R("shared word", {clicks: 4, cost: 20})];
+      const rs = Object.assign({}, STUB, {classifyDeterministic: () => null});
+      const r = await C.analyze(rs, rows, {keywords: kws});
+      return {v: r.rows.map(x => x._det.status), neg: r.allNegatives.map(n => n.text)};""")
+    assert out["v"] == ["Competitor", "Relevant"] and out["neg"] == []

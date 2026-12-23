@@ -855,22 +855,45 @@ function prepareRows(raw){
 // What the account itself says is its brand. A keyword of a Brand campaign (not Non-Brand, not a competitor campaign) is the account's own name for
 // itself, and the searches containing it are its brand searches whatever spelling a rulebook knew. A one-word keyword is trusted only as the whole
 // search (a bare "heartland" also names dental chains), and a search that mentions jobs, reviews, investors or a firm's money is read by the model.
-const BRAND_CAMPAIGN = /brand/i, NOT_BRAND_CAMPAIGN = /non[\s_-]?brand|competitor|conquest/i;
+const BRAND_CAMPAIGN = /brand/i, NOT_BRAND_CAMPAIGN = /non[\s_-]?brand|competitor|conquest/i, RIVAL_CAMPAIGN = /compet|conquest/i;
+
+// ── What the team saved about the account (this agent's notes and the Master Agent), applied as rules ──
+function teamMatchers(team){
+  const t = team || {};
+  const list = k => (Array.isArray(t[k]) ? t[k] : []).map(x => normText(x)).filter(Boolean);
+  const re = k => list(k).length ? phraseRe(list(k)) : null;
+  return { brand: re("brand"), competitors: re("competitors"), notSold: re("notSold"), neverBlock: re("neverBlock") };
+}
+// A rulebook's own disqualifier stands. Otherwise what the team wrote beats a rule's guess: its brand, its competitors, what it does not sell.
+function teamVerdict(det, key, T){
+  if (det && det.status === "Not Relevant") return det;
+  const brandSearch = (T.brand && T.brand.test(key)) || (det && det.status === "Relevant" && /brand/i.test(det.subtype || ""));
+  // the brand with "jobs", "reviews" or "stock" is not a customer: left for the model, as a brand keyword would be
+  if (brandSearch) return (!det || det.weak) && !NOT_A_CUSTOMER.test(key) ? { status: "Relevant", subtype: "Brand (your team's list)" } : det;
+  if (T.competitors && T.competitors.test(key)) return det && det.status === "Competitor" ? det
+    : { status: "Competitor", subtype: "Competitor on your team's list", negMatchType: "Exact", negLevel: "Account" };
+  if (T.notSold && T.notSold.test(key)) return block("Not sold (your team's list)", trigger(T.notSold, key));
+  return det;
+}
 const NOT_A_CUSTOMER = /\b(partners|capital|equity|holdings|investors?|investments?|stock|ceo|funds?|funding|jobs?|careers?|hiring|salary|reviews?|complaints?)\b/i;
 function brandKeywords(keywords, accountName){
-  const exact = new Set(), phrases = new Set();
+  const exact = new Set(), phrases = new Set(), rivals = new Set(), own = new Set();
   (keywords || []).forEach(k => {
     const t = keyText(typeof k === "string" ? k : k && k.text); if (!t) return;
-    exact.add(t);
     const camp = typeof k === "string" ? "" : String((k && k.campaign) || "");
+    (RIVAL_CAMPAIGN.test(camp) ? rivals : own).add(t);
+    exact.add(t);
     if (BRAND_CAMPAIGN.test(camp) && !NOT_BRAND_CAMPAIGN.test(camp) && t.split(" ").length >= 2) phrases.add(t);
   });
   // The account's own name, when it is more than one word ("Great Hill Dental"): a one-word name ("Heartland", "Piedmont") is also other businesses' name.
   const named = brandPhrases(accountName).filter(p => p.indexOf(" ") >= 0);
-  return { exact, re: phrases.size ? phraseRe(Array.from(phrases)) : null, nameRe: named.length ? phraseRe(named) : null };
+  own.forEach(t => rivals.delete(t));
+  return { exact, rivals, re: phrases.size ? phraseRe(Array.from(phrases)) : null, nameRe: named.length ? phraseRe(named) : null };
 }
 function fromKeywords(row, B, ruleset){
   const k = normText(row.term);
+  // a keyword only competitor campaigns bid on is a rival's name the account chose to show on: a competitor search, never to be negated
+  if (B.rivals.has(k)) return { status: "Competitor", subtype: "A competitor keyword the account bids on", noNeg: true };
   if (B.exact.has(k)) return { status: "Relevant", subtype: "A keyword the account bids on" };
   const guarded = NOT_A_CUSTOMER.test(k) || (ruleset.modelHint && ruleset.modelHint.test(k));
   if (B.re && B.re.test(k) && !guarded) return { status: "Relevant", subtype: "Brand (a keyword of the account's Brand campaign)" };
@@ -886,6 +909,7 @@ async function analyze(ruleset, rawRows, ctx){
 
   // 1 · the account's own rules, on every row
   const B = brandKeywords(ctx.keywords, ctx.accountName);
+  const T = teamMatchers(ctx.team);
   const pending = new Map();                       // term -> what it cost, for choosing what the model reads
   const weak = new Map();                          // the same for terms a service word alone settled, which the model confirms
   const add = (map, r) => { const p = map.get(r.key) || { term: r.term, key: r.key, cost: 0, clicks: 0, conversions: 0 }; p.cost += r.cost; p.clicks += r.clicks; p.conversions += r.conversions; map.set(r.key, p); };
@@ -894,6 +918,7 @@ async function analyze(ruleset, rawRows, ctx){
     r._det = ruleset.classifyDeterministic(r.term, r._slug, r);
     // the account bidding on the term, or on its brand, is surer than a service word in it
     if (!r._det || r._det.weak) r._det = fromKeywords(r, B, ruleset) || r._det;
+    r._det = teamVerdict(r._det, r.key, T);
     if (r._det) { r._det.by = "rule"; if (r._det.weak) add(weak, r); }
     else add(pending, r);
     if (i > 0 && i % 2000 === 0) status("Applying " + ruleset.label + " rules… " + i.toLocaleString() + " / " + rows.length.toLocaleString(), 0.05 + 0.25 * i / rows.length);
@@ -935,7 +960,7 @@ async function analyze(ruleset, rawRows, ctx){
   if (ix) rows.forEach(r => { let c = checked.get(r.key); if (!c) { c = siteCheck(ix, r.term); checked.set(r.key, c); } r.site = c; });
   const cover = buildCover(ctx.negatives);
   const flags = flagRows(rows, ctx.keywords || []);
-  const out = { negatives: buildNegatives(rows, cover, ctx.keywords || [], ruleset, ix), keywords: buildKeywords(rows, ctx.keywords || [], cover) };
+  const out = { negatives: buildNegatives(rows, cover, ctx.keywords || [], ruleset, ix, T), keywords: buildKeywords(rows, ctx.keywords || [], cover) };
   const review = {};
   rows.filter(r => r._det.status === "Client Review").forEach(r => {
     const k = r._det.subtype; const e = review[k] || (review[k] = { subtype: k, count: 0, cost: 0, conversions: 0, ex: [] });
@@ -980,22 +1005,26 @@ function flagRows(rows, keywords){
   return { irrelevantConverted: seen.irrelevantConverted.size, highSpend: seen.highSpend.size, highPerformer: seen.highPerformer.size };
 }
 
-function negativeSpec(r, ruleset){
+function negativeSpec(r, ruleset, T){
   const d = r._det;
   if (d.by === "fallback" || d.by === "skipped" || d.noNeg || r.status === "EXCLUDED" || r.status === "ADDED_EXCLUDED") return null;
   // Brand searches that land in a NonBrand campaign belong in the Brand campaign: a campaign-level negative on the brand word routes them there.
   if (d.routeNeg && ruleset && ruleset.routeCampaignRe && ruleset.routeCampaignRe.test(r.campaign) && !isPmax(r.campaignType)) {
     return { text: keywordText(d.routeNeg), match: "Phrase", level: "Campaign", explicit: true, routing: true };
   }
-  const explicit = d.status === "Competitor" || (d.status === "Not Relevant" && d.negMatchType);
+  // the model names the word that makes a search wrong; a competitor keeps the whole search, Exact (the standard), with its name as the wider option
+  const named = d.by === "model" && d.status === "Not Relevant" && d.block ? d.block : "";
+  const explicit = !!named || d.status === "Competitor" || (d.status === "Not Relevant" && d.negMatchType);
   if (!explicit && d.status !== "Not Relevant") return null;
-  let match = explicit ? (d.negMatchType || "Exact") : "Exact";
-  let text = keywordText(d.negText || r.term);
+  let match = named ? (d.blockMatch === "Exact" ? "Exact" : "Phrase") : explicit ? (d.negMatchType || "Exact") : "Exact";
+  let text = keywordText(named || d.negText || r.term);
   const own = keywordText(r.key);
+  // Exact blocks only that very search, so an Exact word out of a longer search would not stop it
+  if (named && match === "Exact" && text !== own) match = "Phrase";
   // A suggested negative has to stop the term that raised it: "dental school" would not stop "school of dental hygiene".
   if (explicit && d.negText && match !== "Exact" && (" " + own + " ").indexOf(" " + text + " ") < 0) text = own;
   // never a phrase holding the account's own name: the exact search instead
-  if (match !== "Exact" && text !== own && ownBrand(ruleset, text)) { text = own; match = "Exact"; }
+  if (match !== "Exact" && text !== own && (ownBrand(ruleset, text) || (T && T.brand && T.brand.test(text)))) { text = own; match = "Exact"; }
   // Some words are never to be blocked on their own for an account (Beta Bionics: pump, insulin, medicare...): block the whole search instead, or nothing.
   if (ruleset && ruleset.forbiddenNegatives && ruleset.forbiddenNegatives.indexOf(text) >= 0) {
     if (text === own) return null;
@@ -1004,29 +1033,36 @@ function negativeSpec(r, ruleset){
   if (!text || tooLong(text)) return null;                    // Google would refuse it
   // A campaign's own negative, Performance Max included (Google accepts campaign-level negative keywords there now, and these accounts use them):
   // turning one into an account-wide block would also stop the term in campaigns where it belongs.
-  const level = explicit ? (d.negLevel || "Account") : "Campaign";
-  return { text, match, level, explicit };
+  const level = named ? (d.level === "Campaign" ? "Campaign" : "Account") : explicit ? (d.negLevel || "Account") : "Campaign";
+  const wider = d.by === "model" && d.status === "Competitor" && d.block && keywordText(d.block) !== text ? keywordText(d.block) : "";
+  return { text, match, level, explicit, named: !!named && text !== own, wider };
 }
 
-function buildNegatives(rows, cover, keywords, ruleset, ix){
+function buildNegatives(rows, cover, keywords, ruleset, ix, T){
   const groups = new Map(); let skipped = 0;
-  rows.forEach(r => {
-    const s = negativeSpec(r, ruleset); if (!s) return;
+  const addTo = (r, s) => {
     if (isCovered(cover, s.text, matchOf(s.match), s.level, s.level === "Campaign" ? [r.campaign] : [])) { skipped++; return; }
     const key = s.text + "|" + s.match + "|" + s.level + "|" + (s.level === "Campaign" ? r.campaign : "");
     let g = groups.get(key);
     if (!g) { g = { text: s.text, matchType: s.match, level: s.level, campaign: s.level === "Campaign" ? r.campaign : "", campaigns: new Set(), reason: r._det.subtype, reasonCost: -1,
-      by: new Set(), implied: true, routing: !!s.routing, cost: 0, wasted: 0, conversions: 0, clicks: 0, impressions: 0, terms: new Set(), ex: [], rivals: new Set(), rival: false }; groups.set(key, g); }
+      by: new Set(), implied: true, routing: !!s.routing, cost: 0, wasted: 0, conversions: 0, clicks: 0, impressions: 0, terms: new Set(), ex: [], rivals: new Set(), rival: false,
+      named: false, why: "", wider: "", rows: [] }; groups.set(key, g); }
+    if (s.named) g.named = true;
+    if (s.wider) g.wider = s.wider;
+    g.rows.push(r);
     if (r._det.status === "Competitor") g.rival = true;
     if (r._det.status === "Competitor") { const n = competitorName(ruleset || {}, r.term); if (n) g.rivals.add(n); }
     g.campaigns.add(r.campaign); g.by.add(r._det.by); if (s.explicit) g.implied = false;
     g.cost += r.cost; g.clicks += r.clicks; g.impressions += r.impressions; g.conversions += r.conversions;
     if (r.conversions === 0) g.wasted += r.cost;
     g.terms.add(r.key); g.ex.push(r);
-    if (r.cost > g.reasonCost) { g.reasonCost = r.cost; g.reason = s.routing ? "Brand search in a NonBrand campaign: send it to the Brand campaign" : s.explicit ? r._det.subtype : IMPLIED_NOTE + " (" + r._det.subtype + ")"; }
-  });
-  // what the relevant rows would lose: the words of each relevant term, so a negative is only compared with terms that share its words
-  const rel = rows.filter(r => r._det.status === "Relevant" && r.status !== "EXCLUDED");
+    if (r.cost > g.reasonCost) { g.reasonCost = r.cost; g.why = r._det.reason || "";
+      g.reason = s.routing ? "Brand search in a NonBrand campaign: send it to the Brand campaign" : s.explicit ? r._det.subtype : IMPLIED_NOTE + " (" + r._det.subtype + ")"; }
+  };
+  rows.forEach(r => { const s = negativeSpec(r, ruleset, T); if (s) addTo(r, s); });
+  // what good rows would lose: relevant searches, ones still waiting on the client and any that converted, so a negative is only compared with
+  // terms that share its words
+  const rel = rows.filter(r => r.status !== "EXCLUDED" && (r._det.status === "Relevant" || (r._det.status === "Client Review" && r._det.by === "model") || (r.conversions > 0 && r._det.by !== "fallback")));
   const index = new Map();
   rel.forEach((r, i) => new Set(r.key.split(" ")).forEach(w => { let a = index.get(w); if (!a) { a = []; index.set(w, a); } a.push(i); }));
   // An account with a campaign aimed at competitors wants competitor searches: a block at account level would reach that campaign too.
@@ -1041,10 +1077,11 @@ function buildNegatives(rows, cover, keywords, ruleset, ix){
     for (let i = 0; i < kwTexts.length && out.length < 3; i++) { const k = kwTexts[i]; if (k.text.indexOf(first) >= 0 && inScope(k) && blocks(neg, k.text)) out.push(k.text); }
     return out;
   };
-  const all = [];
-  groups.forEach(g => {
+  const all = [], narrow = [];
+  let quiet = 0;                             // implied negatives too small to suggest
+  const judge = g => {
     // an implied negative needs real spend and no conversion: below that it is noise, or a risk
-    if (g.implied && (g.cost < IMPLIED_MIN_COST || g.conversions > 0)) { skipped++; return; }
+    if (g.implied && (g.cost < IMPLIED_MIN_COST || g.conversions > 0)) { quiet++; return; }
     const neg = { text: g.text, match: matchOf(g.matchType) };
     const words = g.text.split(" ");
     const cand = g.matchType === "Exact" ? (index.get(words[0]) || []) : words.map(w => index.get(w) || []).sort((a, b) => a.length - b.length)[0] || [];
@@ -1052,7 +1089,7 @@ function buildNegatives(rows, cover, keywords, ruleset, ix){
     cand.forEach(i => {
       const r = rel[i];
       if (g.level === "Campaign" && r.campaign !== g.campaign) return;
-      if (!blocks(neg, r.key)) return;
+      if (g.terms.has(r.key) || !blocks(neg, r.key)) return;
       hit.n++; hit.clicks += r.clicks; hit.conversions += r.conversions; hit.cost += r.cost; if (hit.ex.length < 3 && hit.ex.indexOf(r.term) < 0) hit.ex.push(r.term);
     });
     const conflicts = kwConflicts(neg, g);
@@ -1072,15 +1109,24 @@ function buildNegatives(rows, cover, keywords, ruleset, ix){
     // Not a competitor: a site names its rivals to compare itself with them (Beta Bionics names Omnipod 5), which does not make them its own.
     const siteName = ix && !g.routing && !g.rival ? siteNamed(ix, g.text) : "";
     if (siteName) risks.push("the website names it");
+    if (T && T.neverBlock && T.neverBlock.test(g.text)) risks.push("your team said never block it");
     const examples = Array.from(new Map(g.ex.sort((a, b) => b.cost - a.cost).map(r => [r.key, r.term])).values()).slice(0, 3);
-    all.push({ text: g.text, matchType: g.matchType, level: g.level, campaign: g.campaign, reason: g.reason, by: g.by.size > 1 ? "mixed" : Array.from(g.by)[0] || "rule",
+    all.push({ text: g.text, matchType: g.matchType, level: g.level, campaign: g.campaign, reason: g.reason, why: g.why, wider: g.wider, by: g.by.size > 1 ? "mixed" : Array.from(g.by)[0] || "rule",
       implied: g.implied, routing: g.routing, cost: g.cost, wasted: g.routing ? g.cost : g.wasted, impact: g.routing ? g.cost : g.wasted, conversions: g.conversions, clicks: g.clicks, impressions: g.impressions, terms: g.terms.size,
       examples, risks, collateral: hit, conflicts, siteName });
-  });
+    // A word the model named that would also cost something good is left for a person; the searches it was meant for are still blocked, each exactly.
+    if (g.named && risks.length) g.rows.forEach(r => narrow.push(r));
+  };
+  const judgeAll = () => { all.length = 0; narrow.length = 0; quiet = 0; groups.forEach(judge); };
+  judgeAll();
+  if (narrow.length) {                       // add the exact ones, then judge the whole list again
+    narrow.slice().forEach(r => { const text = keywordText(r.key); if (text && !tooLong(text)) addTo(r, { text, match: "Exact", level: "Campaign", explicit: false }); });
+    judgeAll();
+  }
   // Ranked by the money wasted on terms that never converted. A negative whose terms did convert, or that would also stop relevant terms or
   // a keyword the account bids on, is held back for a person to look at: it is never in the priority list.
   all.sort((a, b) => (b.wasted - a.wasted) || (b.clicks - a.clicks) || (b.impressions - a.impressions) || (a.text < b.text ? -1 : 1));
-  return { all, priority: all.filter(n => !n.risks.length && n.wasted > 0).slice(0, PRIORITY), review: all.filter(n => n.risks.length).sort((a, b) => (b.cost - a.cost) || (b.conversions - a.conversions)).slice(0, PRIORITY), skipped };
+  return { all, priority: all.filter(n => !n.risks.length && n.wasted > 0).slice(0, PRIORITY), review: all.filter(n => n.risks.length).sort((a, b) => (b.cost - a.cost) || (b.conversions - a.conversions)).slice(0, PRIORITY), skipped: skipped + quiet };
 }
 
 // The account's Brand Search campaign (the one with most keywords whose name says Brand, not Non-Brand or competitor) and its busiest ad group.
