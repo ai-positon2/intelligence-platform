@@ -1114,10 +1114,12 @@ function buildNegatives(rows, cover, keywords, ruleset, ix, T){
     all.push({ text: g.text, matchType: g.matchType, level: g.level, campaign: g.campaign, reason: g.reason, why: g.why, wider: g.wider, by: g.by.size > 1 ? "mixed" : Array.from(g.by)[0] || "rule",
       implied: g.implied, routing: g.routing, cost: g.cost, wasted: g.routing ? g.cost : g.wasted, impact: g.routing ? g.cost : g.wasted, conversions: g.conversions, clicks: g.clicks, impressions: g.impressions, terms: g.terms.size,
       examples, risks, collateral: hit, conflicts, siteName });
+    const made = all[all.length - 1];                        // each row keeps the negative that stops it, a safe one before one to check
+    g.rows.forEach(r => { if (!r.neg || (r.neg.risks.length && !made.risks.length)) r.neg = made; });
     // A word the model named that would also cost something good is left for a person; the searches it was meant for are still blocked, each exactly.
     if (g.named && risks.length) g.rows.forEach(r => narrow.push(r));
   };
-  const judgeAll = () => { all.length = 0; narrow.length = 0; quiet = 0; groups.forEach(judge); };
+  const judgeAll = () => { all.length = 0; narrow.length = 0; quiet = 0; rows.forEach(r => { delete r.neg; }); groups.forEach(judge); };
   judgeAll();
   if (narrow.length) {                       // add the exact ones, then judge the whole list again
     narrow.slice().forEach(r => { const text = keywordText(r.key); if (text && !tooLong(text)) addTo(r, { text, match: "Exact", level: "Campaign", explicit: false }); });

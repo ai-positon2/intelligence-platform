@@ -843,3 +843,17 @@ def test_a_search_that_is_a_competitor_campaigns_keyword_is_a_competitor_and_nev
       const r = await C.analyze(rs, rows, {keywords: kws});
       return {v: r.rows.map(x => x._det.status), neg: r.allNegatives.map(n => n.text)};""")
     assert out["v"] == ["Competitor", "Relevant"] and out["neg"] == []
+
+
+def test_every_row_knows_which_negative_stops_it_a_safe_one_before_one_to_check():
+    out = js("""
+      const rows = [R("acme jobs", {cost: 5, clicks: 2}), R("core pump", {cost: 3, clicks: 1}), R("core service", {cost: 9, clicks: 4, conversions: 2}), R("widget service free", {cost: 4, clicks: 2})];
+      const d = {"widget service free": {status: "Not Relevant", subtype: "Price", by: "model", block: "service", blockMatch: "Phrase", level: "Account"},
+                 "core pump": M("Relevant"), "core service": M("Relevant")};
+      const r = await C.analyze(STUB, rows, {classify: model(d), keywords: [], negatives: []});
+      return r.rows.map(x => [x.term, x.neg ? x.neg.text : null, x.neg ? x.neg.risks.length : null]);
+    """)
+    got = {t: (n, k) for t, n, k in out}
+    assert got["acme jobs"] == ("jobs", 0)
+    assert got["core pump"] == (None, None) and got["core service"] == (None, None)
+    assert got["widget service free"] == ("widget service free", 0)        # "service" would stop a good search, so the exact one is what the row is told
