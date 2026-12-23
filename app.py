@@ -4100,7 +4100,7 @@ def _client_dashboard_data(client_slug, agent_slug):
 # The ad preview dashboard's own paths the portal passes through: the page, its pictures and videos,
 # the AI summary, comments (read and post) and the refresh. Its secret-protected admin routes
 # (api/comments/new, api/comments/delete) and anything else stay unreachable from here.
-_AD_PREVIEW_PATHS = re.compile(r"^(|index\.html|api/(summary|comments|notes|rebuild)|assets/[A-Za-z0-9._-]+)$")
+_AD_PREVIEW_PATHS = re.compile(r"^(|index\.html|ads\.xlsx|api/(summary|comments|notes|rebuild)|assets/[A-Za-z0-9._-]+)$")
 _AD_PREVIEW_HEADERS = ("Content-Type", "Content-Encoding", "Cache-Control", "Last-Modified", "ETag")
 
 

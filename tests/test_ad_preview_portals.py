@@ -45,3 +45,9 @@ def test_new_portals_are_position2_only_until_a_domain_is_added():
 
 def test_42_north_keeps_slot_checker_and_gains_ad_previews():
     assert appmod.CLIENTS["42northdental"]["agents"] == ["slot-checker", "ad-previews"]
+
+
+def test_the_excel_download_passes_through_but_other_files_do_not():
+    ok = appmod._AD_PREVIEW_PATHS.match
+    assert ok("ads.xlsx") and ok("index.html") and ok("assets/logo.png")
+    assert not ok("main.py") and not ok("../ads.xlsx") and not ok("other.xlsx") and not ok("api/comments/new")
