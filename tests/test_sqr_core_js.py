@@ -286,7 +286,7 @@ def test_a_keyword_is_never_suggested_twice_or_into_a_block_or_a_campaign_that_t
       const r = await C.analyze(STUB, rows, {keywords: [{text: "[Core Have]", match: "EXACT"}], negatives: [neg("blocked", "PHRASE"), neg("core only a", "EXACT", "campaign", ["A"])]});
       return {k: r.allKeywords.map(k => k.term), s: r.keywordsSkipped};""")
     assert sorted(out["k"]) == ["core fine", "core only a"]                      # a campaign's negative blocks the term in that campaign only
-    assert out["s"] == {"existing": 3, "blocked": 2, "type": 1, "weak": 0}
+    assert out["s"] == {"existing": 3, "blocked": 2, "type": 1, "weak": 0, "long": 0}
 
 
 def test_the_summary_says_where_the_money_went():
@@ -315,7 +315,7 @@ def test_the_real_rulesets_run_end_to_end_without_a_model():
     out = js("""
       const rows = [R("riccobene dentist", {clicks: 5, cost: 10, conversions: 2}), R("aspen dental near me", {clicks: 4, cost: 25}), R("dentist that takes medicare", {clicks: 6, cost: 31}),
                     R("dentist near me", {clicks: 20, impressions: 200, cost: 80, conversions: 3}), R("carpet cleaning near me", {clicks: 2, cost: 9})];
-      const r = await C.analyze(C.RULESETS.riccobene, rows, {classify: async terms => ({results: Object.fromEntries(terms.map(t => [t, M("Not Relevant", "Home service")])), fallback: 0, failures: []})});
+      const r = await C.analyze(C.RULESETS.riccobene, rows, {classify: async terms => ({results: Object.fromEntries(terms.map(t => [t, t === "dentist near me" ? M("Relevant") : M("Not Relevant", "Home service")])), fallback: 0, failures: []})});
       return {neg: r.priorityNegatives.map(n => [n.text, n.matchType, n.level, n.wasted]), kw: r.allKeywords.map(k => [k.term, k.tier]), cc: r.rows.find(x => x.term.includes("carpet"))._det.by};""")
     assert out["neg"] == [["medicare", "Phrase", "Account", 31], ["aspen dental near me", "Exact", "Account", 25], ["carpet cleaning near me", "Exact", "Campaign", 9]]
     assert [k[0] for k in out["kw"]] == ["dentist near me", "riccobene dentist"]       # three conversions beat two
@@ -695,3 +695,91 @@ def test_a_suggested_keyword_carries_its_words_the_website_never_uses():
       return r.allKeywords.map(k => [k.term, k.siteMissing]);
     """ % json.dumps(SITE))
     assert sorted(out) == [["core implants", ["core"]], ["core veneers", ["core", "veneers"]]]
+
+
+# ── What a service word alone cannot settle ─────────────────────────────────
+
+WEAK = """
+      const rs = Object.assign({}, STUB, {classifyDeterministic: t => /core/.test(t) ? {status: "Relevant", subtype: "Core intent", weak: true} : null});
+      const rows = [R("core family practice", {clicks: 6, impressions: 60, cost: 40}), R("core near me", {clicks: 9, impressions: 90, cost: 20, conversions: 2}),
+                    R("odd one", {clicks: 2, cost: 5}), R("core never seen", {impressions: 3})];
+"""
+
+
+def test_a_service_word_match_is_confirmed_by_the_model_and_its_answer_wins():
+    out = js(WEAK + """
+      const asked = [];
+      const r = await C.analyze(rs, rows, {classify: async terms => { asked.push(...terms); return model({"core family practice": M("Competitor", "Another business"), "core near me": M("Relevant"), "odd one": M("Relevant")})(terms); }});
+      return {asked: asked.sort(), v: r.rows.map(x => [x.term, x._det.status, x._det.by, !!x._det.confirmed, !!x._det.unchecked]), s: [r.summary.confirmed, r.summary.unchecked, r.summary.byRule, r.summary.byModel],
+              kw: r.allKeywords.map(k => k.term), neg: r.allNegatives.map(n => [n.text, n.matchType, n.level])};""")
+    assert out["asked"] == ["core family practice", "core near me", "odd one"]                # a term nobody saw is not worth a read
+    assert out["v"][0] == ["core family practice", "Competitor", "model", False, False]
+    assert out["v"][1] == ["core near me", "Relevant", "rule", True, False]
+    assert out["s"] == [1, 0, 2, 2]
+    assert "core family practice" not in out["kw"] and "core near me" in out["kw"]
+    assert ["core family practice", "Exact", "Account"] in out["neg"]
+
+
+def test_an_unconfirmed_match_keeps_the_rules_verdict_but_is_never_a_priority_keyword():
+    out = js(WEAK + """
+      const r = await C.analyze(rs, rows, {classify: async terms => ({results: Object.fromEntries(terms.map(t => [t, {status: "Not Relevant", subtype: "No Clear Intent", by: "fallback"}])), fallback: terms.length, failures: ["boom"]})});
+      return {v: r.rows.map(x => [x._det.status, !!x._det.unchecked]), all: r.allKeywords.map(k => [k.term, k.unchecked]), pri: r.priorityKeywords.map(k => k.term), u: r.summary.unchecked};""")
+    assert out["v"][0] == ["Relevant", True] and out["v"][1] == ["Relevant", True]
+    assert out["all"] == [["core near me", True], ["core family practice", True]] and out["pri"] == [] and out["u"] == 2       # a term nobody clicked is not counted
+
+
+def test_the_models_reads_are_shared_between_unsettled_terms_and_confirmations():
+    out = js("""
+      const rs = Object.assign({}, STUB, {classifyDeterministic: t => /core/.test(t) ? {status: "Relevant", subtype: "Core intent", weak: true} : null});
+      const rows = [];
+      for (let i = 0; i < 10; i++) rows.push(R("odd " + i, {clicks: 1, cost: 100 - i}), R("core " + i, {clicks: 1, cost: 100 - i, conversions: i === 9 ? 3 : 0}));
+      const asked = [];
+      await C.analyze(rs, rows, {modelCap: 10, classify: async terms => { asked.push(...terms); return model({})(terms); }});
+      return asked;""")
+    assert len(out) == 10
+    assert [t for t in out if t.startswith("odd")] == ["odd %d" % i for i in range(7)]
+    assert [t for t in out if t.startswith("core")] == ["core 9", "core 0", "core 1"]          # the converting one first
+
+
+def test_a_part_number_is_never_negated_on_the_models_say_so():
+    out = js("""
+      const rows = [R("hl124 7", {clicks: 3, cost: 30}), R("d333m81 cs", {clicks: 2, cost: 20}), R("96587", {clicks: 2, cost: 10}), R("2011 ram crate engine", {clicks: 2, cost: 40}), R("24 hour vet", {clicks: 2, cost: 9})];
+      const r = await C.analyze(STUB, rows, {classify: async terms => ({results: Object.fromEntries(terms.map(t => [t, M("Not Relevant", "No Clear Intent")])), fallback: 0, failures: []})});
+      return {v: r.rows.map(x => x._det.status), neg: r.allNegatives.map(n => n.text).sort()};""")
+    assert out["v"] == ["Client Review", "Client Review", "Client Review", "Not Relevant", "Not Relevant"]
+    assert out["neg"] == ["2011 ram crate engine", "24 hour vet"]
+
+
+def test_a_brand_search_is_suggested_for_the_brand_campaign_not_the_one_it_wandered_into():
+    out = js("""
+      const rs = Object.assign({}, STUB, {classifyDeterministic: () => ({status: "Relevant", subtype: "Brand"})});
+      const kws = [{text: "acme", match: "EXACT", campaign: "Acme Brand - US", adGroup: "Brand Core"}, {text: "acme store", match: "PHRASE", campaign: "Acme Brand - US", adGroup: "Brand Core"},
+                   {text: "widgets", match: "PHRASE", campaign: "NonBrand - Widgets", adGroup: "W"}];
+      const rows = [R("acme widgets", {campaign: "NonBrand - Widgets", clicks: 5, impressions: 50, cost: 9, conversions: 2}),
+                    R("acme coupons", {campaign: "PMax Shopping", campaignType: "PERFORMANCE_MAX", clicks: 5, impressions: 50, cost: 9, conversions: 1})];
+      const r = await C.analyze(rs, rows, {keywords: kws});
+      return r.allKeywords.map(k => [k.term, k.assetType, k.whereToAdd, k.movedFrom]);""")
+    assert out == [["acme widgets", "Keyword", "Acme Brand - US / Brand Core", ["NonBrand - Widgets"]], ["acme coupons", "Keyword", "Acme Brand - US / Brand Core", ["PMax Shopping"]]]
+
+
+def test_a_plural_of_a_keyword_is_not_new_and_google_limits_are_kept():
+    out = js("""
+      const long = "core one two three four five six seven eight nine ten";
+      const rows = [R("core dentists", {clicks: 5, impressions: 50, cost: 9, conversions: 2}), R("core pumps!", {clicks: 5, impressions: 50, cost: 9, conversions: 2}),
+                    R(long, {clicks: 5, impressions: 50, cost: 9, conversions: 2}), R("elsewhere " + long, {clicks: 2, cost: 9}), R("elsewhere (near me)?", {clicks: 2, cost: 8})];
+      const r = await C.analyze(STUB, rows, {keywords: [{text: "core dentist", match: "PHRASE", campaign: "C1"}]});
+      return {k: r.allKeywords.map(k => k.term), s: r.keywordsSkipped, n: r.allNegatives.map(n => n.text)};""")
+    assert out["k"] == ["core pumps"]
+    assert out["s"]["existing"] == 1 and out["s"]["long"] == 1
+    assert out["n"] == ["elsewhere near me"]
+
+
+def test_the_standard_flags_are_worked_out_on_a_terms_totals():
+    out = js("""
+      const rows = [R("elsewhere x", {adGroup: "G1", clicks: 4, cost: 30}), R("elsewhere x", {adGroup: "G2", clicks: 4, cost: 25}), R("rival y", {clicks: 2, cost: 9, conversions: 1}),
+                    R("core z", {clicks: 9, cost: 9, conversions: 3}), R("core exact", {clicks: 9, cost: 9, conversions: 4}), R("core small", {clicks: 2, cost: 2, conversions: 1})];
+      const r = await C.analyze(STUB, rows, {keywords: [{text: "core exact", match: "EXACT", campaign: "C1"}]});
+      return {f: r.rows.map(x => x.flags.length), t: r.rows.map(x => x.flags.join("; ").split(":")[0]), s: r.summary.flags};""")
+    assert out["f"] == [1, 1, 1, 1, 0, 0]
+    assert out["t"] == ["High spend, no conversions", "High spend, no conversions", "Irrelevant but converted", "High performer", "", ""]
+    assert out["s"] == {"irrelevantConverted": 1, "highSpend": 1, "highPerformer": 1}

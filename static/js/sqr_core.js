@@ -142,6 +142,32 @@ function core(rs, term){
   return !!re && re.test(term) && !(rs.coreVeto && rs.coreVeto.test(term)) && !(rs.modelHint && rs.modelHint.test(term));
 }
 
+// The word or words that made a rule fire: a negative blocks those, never the whole search (the standard Search Query process).
+function trigger(re, t){ const m = re.exec(t); return m ? normText(m[0].replace(/^[^a-z0-9]/i, "")) : ""; }
+// a word plus its neighbour, so a bare "free" (FreeStyle, free shipping) is never what gets blocked
+function window2(t, word){
+  const w = normText(t).split(" "), i = w.indexOf(word);
+  if (i < 0) return word;
+  return i + 1 < w.length ? w[i] + " " + w[i + 1] : i > 0 ? w[i - 1] + " " + w[i] : word;
+}
+function listHit(rs, key, term){ const re = matcher(rs, key, phraseRe); return re ? trigger(re, term) : ""; }
+// The account-wide phrase negative for a rule that fired on a word.
+function block(subtype, text, level){ return { status: "Not Relevant", subtype, negMatchType: "Phrase", negText: text, negLevel: level || "Account" }; }
+// The blocking word of a jobs, school, review or do-it-yourself rule: the plain category word where the term has one, else what matched.
+const JOB_WORD = /\b(jobs?|careers?|hiring|salary|salaries)\b/i;
+function jobWord(re, t){ return trigger(JOB_WORD, t) || trigger(re, t); }
+const SCHOOL_WORD = /\b(school|certification|course|degree)\b/i;
+function schoolWord(re, t){ return trigger(SCHOOL_WORD, t) || trigger(re, t); }
+// the word with the one before it: "hygiene school", not a bare "school" that would also stop "dental school clinic"
+function withBefore(t, word){
+  const w = normText(t).split(" "), i = w.indexOf(word);
+  return i > 0 ? w[i - 1] + " " + word : i === 0 && w.length > 1 ? word + " " + w[1] : word;
+}
+function freeText(t, word){ return word === "free" ? window2(t, "free") : word; }
+// A service word alone ("family dental", "imaging center") does not say whose service: another business's name has it too. Such a verdict is weak,
+// and the model confirms it (another named business, another service, a place not served).
+function coreVerdict(subtype){ return { status: "Relevant", subtype, weak: true }; }
+
 // "Dr Smith" is a practitioner, "dr near me" is not.
 const NOT_A_NAME = new Set(("near nearby me office offices for who that what how in on at and or the a an is are open appointment appointments visit " +
   "visits consult consultation phone number address hours review reviews location locations clinic center centre dentist dental today now accepts " +
@@ -242,19 +268,20 @@ const RICCOBENE = {
     }
     if (isAddress(t)) return { status: "Not Relevant", subtype: "Specific Address Query" };
     if (PHONE_RE.test(t)) return { status: "Not Relevant", subtype: "No Clear Dental Intent" };
-    if (/\bschool\b/i.test(t) && !/dental school/i.test(t)) return { status: "Not Relevant", subtype: "Education/Training", negText: "dental school", negMatchType: "Phrase", negLevel: "Account" };
-    if (PPT_RE.test(t)) return { status: "Not Relevant", subtype: "Informational/Research" };
-    if (this.spanishPriceRe.test(t)) return { status: "Not Relevant", subtype: "Price-Seeking" };
+    if (/\bschool\b/i.test(t) && !/dental school/i.test(t)) return block("Education/Training", withBefore(t, "school"));
+    if (PPT_RE.test(t)) return block("Informational/Research", "ppt");
+    if (this.spanishPriceRe.test(t)) return block("Price-Seeking", trigger(this.spanishPriceRe, t));
     if (this.medicareRe.test(t)) return { status: "Not Relevant", subtype: "Medicare Not Accepted", negText: "medicare", negMatchType: "Phrase", negLevel: "Account" };
     if (this.medicaidRe.test(t)) return { status: "Client Review", subtype: "Medicaid Unconfirmed" };
     if (has(this, "insuranceBrands", t)) return { status: "Client Review", subtype: "Insurance Network Brand" };
     if (this.mintHillRe.test(t)) return { status: "Client Review", subtype: "Potential New Service Area (Mint Hill NC)" };
     if (this.selmaRe.test(t)) return { status: "Client Review", subtype: "Potential New Service Area (Selma NC)" };
     if (this.spanishDentalRe.test(t)) return { status: "Client Review", subtype: "Bilingual – Confirm Staffing" };
-    if (has(this, "outOfArea", t)) return { status: "Not Relevant", subtype: "Out-of-Area Location", negMatchType: "Phrase", negLevel: "Campaign" };
+    let away;
+    if ((away = listHit(this, "outOfArea", t))) return block("Out-of-Area Location", away, "Campaign");
     const mismatch = radiusTargeted(row) ? null : campaignServesCity(campaignSlug, this.territoryMap, t, this.ambiguousCities);
     if (mismatch === false) return { status: "Not Relevant", subtype: "Location Mismatch" };
-    if (core(this, t)) return { status: "Relevant", subtype: "Core dental intent" };
+    if (core(this, t)) return coreVerdict("Core dental intent");
     return null; // needs the model
   },
 };
@@ -300,10 +327,10 @@ const OIA = {
 
   classifyDeterministic(term, campaignSlug, row){
     const t = term.trim(); if (!t) return null;
-    if (this.jobsRe.test(t)) return { status: "Not Relevant", subtype: "Jobs/Recruitment", negMatchType: "Phrase", negLevel: "Account" };
-    if (this.eduRe.test(t)) return { status: "Not Relevant", subtype: "Education/Training", negMatchType: "Phrase", negLevel: "Account" };
-    if (this.reviewsRe.test(t)) return { status: "Not Relevant", subtype: "Reviews/Reputation", negMatchType: "Phrase", negLevel: "Account" };
-    if (this.freeRe.test(t)) return { status: "Not Relevant", subtype: "Free-Seeking", negMatchType: "Phrase", negLevel: "Account" };
+    if (this.jobsRe.test(t)) return block("Jobs/Recruitment", jobWord(this.jobsRe, t));
+    if (this.eduRe.test(t)) return block("Education/Training", schoolWord(this.eduRe, t));
+    if (this.reviewsRe.test(t)) return block("Reviews/Reputation", trigger(this.reviewsRe, t));
+    if (this.freeRe.test(t)) return block("Free-Seeking", trigger(this.freeRe, t));
 
     // AMI ambiguity: only OIA brand with Kokomo/Indiana context. A bare
     // "AMI" with no location, or paired with a different city/state, or
@@ -338,10 +365,11 @@ const OIA = {
     if (this.vetRe.test(t.replace(/\b(cat[\s-]*scans?|pet[\s\/-]*ct|pet[\s-]*scans?)\b/gi, " "))) return { status: "Not Relevant", subtype: "Veterinary/Non-Human" };
     if (this.medicareRe.test(t) || this.medicaidRe.test(t)) return { status: "Client Review", subtype: "Insurance Coverage Unconfirmed" };
     if (has(this, "insuranceBrands", t)) return { status: "Client Review", subtype: "Insurance Network Unconfirmed" };
-    if (has(this, "outOfArea", t)) return { status: "Not Relevant", subtype: "Out-of-Area Location", negMatchType: "Phrase", negLevel: "Campaign" };
+    let away;
+    if ((away = listHit(this, "outOfArea", t))) return block("Out-of-Area Location", away, "Campaign");
     const mismatch = radiusTargeted(row) ? null : campaignServesCity(campaignSlug, this.territoryMap, t, this.ambiguousCities);
     if (mismatch === false) return { status: "Not Relevant", subtype: "Location Mismatch" };
-    if (core(this, t)) return { status: "Relevant", subtype: "Core imaging intent" };
+    if (core(this, t)) return coreVerdict("Core imaging intent");
     return null;
   },
 };
@@ -369,12 +397,12 @@ const EVENTGROOVE = {
     if (this.brandRe.test(t)) return { status: "Relevant", subtype: "Brand" };
     if (has(this, "competitors", t)) return { status: "Competitor", subtype: "Named competitor", negMatchType: "Exact", negLevel: "Account" };
     if (has(this, "notRelevantExact", t)) return { status: "Not Relevant", subtype: "Excluded term" };
-    if (this.reviewsRe.test(t)) return { status: "Not Relevant", subtype: "Reviews/Reputation", negMatchType: "Phrase", negLevel: "Account" };
-    if (this.jobsRe.test(t)) return { status: "Not Relevant", subtype: "Jobs/Training", negMatchType: "Phrase", negLevel: "Account" };
-    if (this.freeRe.test(t)) return { status: "Not Relevant", subtype: "Promotions/Freebies", negMatchType: "Phrase", negLevel: "Account" };
+    if (this.reviewsRe.test(t)) return block("Reviews/Reputation", trigger(this.reviewsRe, t));
+    if (this.jobsRe.test(t)) return block("Jobs/Training", jobWord(this.jobsRe, t));
+    if (this.freeRe.test(t)) return block("Promotions/Freebies", freeText(t, trigger(this.freeRe, t)));
     if (this.irrelevantRe.test(t)) return { status: "Not Relevant", subtype: "Irrelevant Service" };
     if (has(this, "productPhrases", t)) return { status: "Relevant", subtype: "Named product/service" };
-    if (core(this, t)) return { status: "Relevant", subtype: "Core product intent" };
+    if (core(this, t)) return coreVerdict("Core product intent");
     if (this.nearMeRe.test(t)) return { status: "Not Relevant", subtype: "Location-based (near me), no product context" };
     return null;
   },
@@ -400,10 +428,10 @@ const GENTLEDENTAL_42NORTH = {
     if (this.brandRe.test(t)) return { status: "Relevant", subtype: "Brand" };
     if (this.firstDentalRe.test(t)) return { status: "Not Relevant", subtype: "Excluded term (first dental)" };
     if (has(this, "competitors", t)) return { status: "Competitor", subtype: "Named competitor practice", negMatchType: "Exact", negLevel: "Account" };
-    if (this.disqualifyRe.test(t)) return { status: "Not Relevant", subtype: "Free/Jobs/Education/Products" };
+    if (this.disqualifyRe.test(t)) return block("Free/Jobs/Education/Products", freeText(t, trigger(this.disqualifyRe, t)));
     if (this.insuranceRe.test(t)) return { status: "Relevant", subtype: "Insurance/provider" };
     if (this.costRe.test(t)) return { status: "Relevant", subtype: "Cost/price intent" };
-    if (core(this, t)) return { status: "Relevant", subtype: "Core dental intent" };
+    if (core(this, t)) return coreVerdict("Core dental intent");
     return null;
   },
 };
@@ -433,12 +461,13 @@ const MCHALE = {
       return this.landscapeContextRe.test(t) ? { status: "Relevant", subtype: "Brand" } : null; // bare "McHale" is ambiguous: let the model decide
     }
     if (has(this, "competitors", t)) return { status: "Competitor", subtype: "Named DMV-area design/landscape competitor", negMatchType: "Exact", negLevel: "Account" };
-    if (this.jobsRe.test(t)) return { status: "Not Relevant", subtype: "Jobs/Recruitment", negMatchType: "Phrase", negLevel: "Account" };
-    if (this.eduRe.test(t)) return { status: "Not Relevant", subtype: "Education/Training", negMatchType: "Phrase", negLevel: "Account" };
-    if (this.reviewsRe.test(t)) return { status: "Not Relevant", subtype: "Reviews/Reputation", negMatchType: "Phrase", negLevel: "Account" };
-    if (this.diyRe.test(t)) return { status: "Not Relevant", subtype: "DIY/Home Project" };
-    if (has(this, "outOfArea", t)) return { status: "Not Relevant", subtype: "Out-of-Area Location", negMatchType: "Phrase", negLevel: "Campaign" };
-    if (core(this, t)) return { status: "Relevant", subtype: "Core landscaping intent" };
+    if (this.jobsRe.test(t)) return block("Jobs/Recruitment", jobWord(this.jobsRe, t));
+    if (this.eduRe.test(t)) return block("Education/Training", schoolWord(this.eduRe, t));
+    if (this.reviewsRe.test(t)) return block("Reviews/Reputation", trigger(this.reviewsRe, t));
+    if (this.diyRe.test(t)) return block("DIY/Home Project", trigger(this.diyRe, t));
+    let away;
+    if ((away = listHit(this, "outOfArea", t))) return block("Out-of-Area Location", away, "Campaign");
+    if (core(this, t)) return coreVerdict("Core landscaping intent");
     return null;
   },
 };
@@ -450,13 +479,6 @@ const MCHALE = {
 // and the skill itself says a pipeline product is never a keyword; and "apply" is not a jobs word when the term is about coverage or
 // ordering. Medicare is covered here, cost and price are the funnel, and there are no city rules: dental habits are wrong on this account.
 // =====================================================================
-function trigger(re, t){ const m = re.exec(t); return m ? normText(m[0].replace(/^[^a-z0-9]/i, "")) : ""; }
-// the word that fired plus its neighbour, so a bare "free" (FreeStyle Libre risk) is never what gets blocked
-function window2(t, word){
-  const w = t.split(" "), i = w.indexOf(word);
-  if (i < 0) return word;
-  return i + 1 < w.length ? w[i] + " " + w[i + 1] : i > 0 ? w[i - 1] + " " + w[i] : word;
-}
 const BB = {
   investor: phraseRe(["stock", "share price", "shares", "ticker", "bbnx", "nasdaq", "ipo", "investor", "investors", "earnings", "market cap", "sec filing", "10-k", "analyst", "analysts"]),
   inStock: /\b(in|out of) stock\b/,
@@ -572,7 +594,7 @@ const BETA_BIONICS = {
     // 23 Spanish: relevant, and the client confirms Spanish support
     if (BB.spanish.test(t)) return { status: "Client Review", subtype: "Bilingual: confirm Spanish support" };
     // 24 the product category
-    if ((BB.t1d.test(t) && BB.t1dDevice.test(t)) || core(this, t)) return { status: "Relevant", subtype: "Core product intent" };
+    if ((BB.t1d.test(t) && BB.t1dDevice.test(t)) || core(this, t)) return coreVerdict("Core product intent");
     return null;                                  // 25 the skill defaults to Not Relevant; here the model reads it with this account's facts
   },
 };
@@ -785,6 +807,35 @@ function isBlockedHere(cover, text, campaign){
 // =====================================================================
 const NO_TERM = /^(total:.*|other search terms?|--)$/i;
 const PRIORITY = 30, MODEL_CAP = 1000, IMPLIED_MIN_COST = 1, IMPLIED_NOTE = "Not relevant, spent and never converted";
+// Of the model's reads in one run, the share kept for confirming service-word matches when there are more unsettled terms than the limit.
+const CONFIRM_SHARE = 0.3;
+// The standard process flags: a term this costly with nothing to show, and a term converting this often that is not yet an exact keyword.
+const HIGH_SPEND = 50, HIGH_PERFORMER = 3;
+// What Google takes as a keyword or a negative: at most 10 words and 80 characters, and none of these symbols.
+const MAX_KEYWORD_WORDS = 10, MAX_KEYWORD_CHARS = 80, BAD_KEYWORD_CHARS = /[!@%^()={};~`<>?\\|,*\[\]"]+/g;
+function keywordText(s){ return normText(String(s == null ? "" : s).replace(BAD_KEYWORD_CHARS, " ")); }
+function tooLong(text){ return text.length > MAX_KEYWORD_CHARS || text.split(" ").length > MAX_KEYWORD_WORDS; }
+// A part number or model code ("hl124", "d333m81 cs", "96587"): somebody after one exact part, which only the catalogue can rule out.
+function isCode(term){
+  const w = normText(term).split(/[\s\-\/]+/).filter(Boolean);
+  return w.length > 0 && w.every(x => /\d/.test(x) || x.length <= 2) && w.some(x => /\d/.test(x) && x.length >= 4);
+}
+// "dentists near me" is the keyword "dentist near me": Google matches them as one.
+function singular(w){
+  if (w.length > 4 && /ies$/.test(w)) return w.slice(0, -3) + "y";
+  if (w.length > 4 && /(ches|shes|sses|xes)$/.test(w)) return w.slice(0, -2);
+  if (w.length > 3 && /s$/.test(w) && !/ss$/.test(w)) return w.slice(0, -1);
+  return w;
+}
+function variantKey(text){ return keyText(text).split(" ").map(singular).join(" "); }
+// Is this the account's own name? A phrase or broad negative holding it would block the account's own searches.
+function ownBrand(ruleset, text){
+  if (!ruleset) return false;
+  if (ruleset.brandRe && ruleset.brandRe.test(text)) return true;
+  if (ruleset.brandCoreRe && ruleset.brandCoreRe.test(text)) return true;
+  const re = ruleset.brandPhrases && ruleset.brandPhrases.length ? phraseRe(ruleset.brandPhrases) : null;
+  return !!re && re.test(text);
+}
 const STATUS_ORDER = ["Relevant", "Competitor", "Not Relevant", "Client Review", "Not reviewed"];
 const isPmax = ct => /pmax|performance[\s_]?max/i.test(ct || "");
 const isSearchType = ct => !ct || /^search/i.test(String(ct).trim());   // keywords can be added only to Search campaigns
@@ -836,27 +887,46 @@ async function analyze(ruleset, rawRows, ctx){
   // 1 · the account's own rules, on every row
   const B = brandKeywords(ctx.keywords, ctx.accountName);
   const pending = new Map();                       // term -> what it cost, for choosing what the model reads
+  const weak = new Map();                          // the same for terms a service word alone settled, which the model confirms
+  const add = (map, r) => { const p = map.get(r.key) || { term: r.term, key: r.key, cost: 0, clicks: 0, conversions: 0 }; p.cost += r.cost; p.clicks += r.clicks; p.conversions += r.conversions; map.set(r.key, p); };
   rows.forEach((r, i) => {
     r._slug = normSlug(r.campaign);
-    r._det = ruleset.classifyDeterministic(r.term, r._slug, r) || fromKeywords(r, B, ruleset);
-    if (r._det) r._det.by = "rule";
-    else { const p = pending.get(r.key) || { term: r.term, key: r.key, cost: 0, clicks: 0, conversions: 0 }; p.cost += r.cost; p.clicks += r.clicks; p.conversions += r.conversions; pending.set(r.key, p); }
+    r._det = ruleset.classifyDeterministic(r.term, r._slug, r);
+    // the account bidding on the term, or on its brand, is surer than a service word in it
+    if (!r._det || r._det.weak) r._det = fromKeywords(r, B, ruleset) || r._det;
+    if (r._det) { r._det.by = "rule"; if (r._det.weak) add(weak, r); }
+    else add(pending, r);
     if (i > 0 && i % 2000 === 0) status("Applying " + ruleset.label + " rules… " + i.toLocaleString() + " / " + rows.length.toLocaleString(), 0.05 + 0.25 * i / rows.length);
   });
 
   // 2 · the model reads only terms that were clicked (a term nobody clicked cost nothing and decides nothing), the costliest first, up to a limit
   const cap = ctx.modelCap == null ? MODEL_CAP : ctx.modelCap;
-  const ranked = Array.from(pending.values()).sort((a, b) => (b.cost - a.cost) || (b.clicks - a.clicks));
-  const eligible = ranked.filter(p => p.clicks > 0 || p.cost > 0 || p.conversions > 0);
-  const toRead = eligible.slice(0, cap);
+  const seenWith = p => p.clicks > 0 || p.cost > 0 || p.conversions > 0;
+  const eligible = Array.from(pending.values()).filter(seenWith).sort((a, b) => (b.cost - a.cost) || (b.clicks - a.clicks));
+  // service-word matches: the converting ones first, since they are what would be suggested as keywords
+  const confirm = ctx.classify ? Array.from(weak.values()).filter(p => seenWith(p) && !pending.has(p.key)).sort((a, b) => (b.conversions - a.conversions) || (b.cost - a.cost) || (b.clicks - a.clicks)) : [];
+  const kept = Math.min(confirm.length, Math.floor(cap * CONFIRM_SHARE));
+  const first = eligible.slice(0, cap - kept);
+  const toRead = first.concat(confirm.slice(0, cap - first.length));
   const readKeys = new Set(toRead.map(p => p.key));
-  status(toRead.length ? "Asking the model about " + toRead.length.toLocaleString() + " terms no rule settled…" : "Every term that mattered was settled by a rule.", 0.32);
+  const confirming = toRead.length - first.length;
+  status(toRead.length ? "Asking the model about " + first.length.toLocaleString() + " terms no rule settled" + (confirming ? " and " + confirming.toLocaleString() + " service-word matches to confirm" : "") + "…"
+    : "Every term that mattered was settled by a rule.", 0.32);
   const llm = toRead.length && ctx.classify ? await ctx.classify(toRead.map(p => p.term)) : { results: {}, fallback: 0, failures: [] };
   const answers = new Map();
   Object.keys(llm.results || {}).forEach(t => answers.set(normText(t), llm.results[t]));
+  // a part number the model ruled out on its own is the client's to check, unless the catalogue was what ruled it out
+  const judged = (r, a) => a.status === "Not Relevant" && a.by !== "fallback" && isCode(r.key) ? { status: "Client Review", subtype: "Part number or code: check it is stocked", by: "model", reason: a.reason || "" } : Object.assign({}, a);
   rows.forEach(r => {
-    if (r._det) return;
-    if (readKeys.has(r.key)) r._det = Object.assign({}, answers.get(r.key) || { status: "Not Relevant", subtype: "No Clear Intent", by: "fallback" });
+    if (r._det) {
+      if (!r._det.weak) return;
+      const a = readKeys.has(r.key) ? answers.get(r.key) : null;
+      if (!a || a.by === "fallback") { r._det.unchecked = !!ctx.classify && seenWith(weak.get(r.key)); return; }
+      if (a.status === "Relevant") r._det.confirmed = true;
+      else r._det = judged(r, a);
+      return;
+    }
+    if (readKeys.has(r.key)) r._det = judged(r, answers.get(r.key) || { status: "Not Relevant", subtype: "No Clear Intent", by: "fallback" });
     else r._det = { status: "Not reviewed", subtype: r.clicks > 0 || r.cost > 0 ? "Over the review limit" : "No clicks", by: "skipped" };
   });
 
@@ -864,8 +934,8 @@ async function analyze(ruleset, rawRows, ctx){
   const ix = siteIndex(ctx.site), checked = new Map();
   if (ix) rows.forEach(r => { let c = checked.get(r.key); if (!c) { c = siteCheck(ix, r.term); checked.set(r.key, c); } r.site = c; });
   const cover = buildCover(ctx.negatives);
-  const kwSet = new Set((ctx.keywords || []).map(k => keyText(k.text)).filter(Boolean));
-  const out = { negatives: buildNegatives(rows, cover, ctx.keywords || [], ruleset, ix), keywords: buildKeywords(rows, kwSet, cover) };
+  const flags = flagRows(rows, ctx.keywords || []);
+  const out = { negatives: buildNegatives(rows, cover, ctx.keywords || [], ruleset, ix), keywords: buildKeywords(rows, ctx.keywords || [], cover) };
   const review = {};
   rows.filter(r => r._det.status === "Client Review").forEach(r => {
     const k = r._det.subtype; const e = review[k] || (review[k] = { subtype: k, count: 0, cost: 0, conversions: 0, ex: [] });
@@ -881,17 +951,33 @@ async function analyze(ruleset, rawRows, ctx){
   const relevantSpend = sum(r => r.cost, r => r._det.status === "Relevant");
   return {
     ruleset, rows, allNegatives: out.negatives.all, priorityNegatives: out.negatives.priority, reviewNegatives: out.negatives.review,
-    allKeywords: out.keywords.all, priorityKeywords: out.keywords.all.slice(0, PRIORITY), keywordsSkipped: out.keywords.skipped,
+    allKeywords: out.keywords.all, priorityKeywords: out.keywords.all.filter(k => !k.unchecked).slice(0, PRIORITY), keywordsSkipped: out.keywords.skipped,
     negativesSkipped: out.negatives.skipped, clientReview,
     summary: { totalRows: rows.length, uniqueTerms: new Set(rows.map(r => r.key)).size, totalSpend, totalConv: sum(r => r.conversions, all), byStatus,
       byRule: byBy.rule || 0, byModel: byBy.model || 0, fallback: byBy.fallback || 0, skipped: byBy.skipped || 0, failures: llm.failures || [],
       notReviewedSpend: sum(r => r.cost, r => r._det.status === "Not reviewed"), overLimit: rows.filter(r => r._det.subtype === "Over the review limit").length,
       wastedSpend: sum(r => r.cost, r => r._det.status === "Not Relevant" && r.conversions === 0 && r._det.by !== "fallback"),
       notJudgedSpend: sum(r => r.cost, r => r._det.by === "fallback"),       // a batch the model failed on is not "not relevant": nobody read those terms
-      competitorSpend: sum(r => r.cost, r => r._det.status === "Competitor"),
+      competitorSpend: sum(r => r.cost, r => r._det.status === "Competitor"), flags,
+      confirmed: rows.filter(r => r._det.confirmed).length, unchecked: rows.filter(r => r._det.unchecked).length,
       site: ix ? siteSummary(ix, rows) : null,                       // what the searches used that the account's website never does
       relevantPct: Math.round(100 * (byStatus["Relevant"] || 0) / rows.length), relevantSpendPct: totalSpend > 0 ? Math.round(100 * relevantSpend / totalSpend) : null },
   };
+}
+
+// The standard process flags, worked out on a term's totals (all its rows) and written on each of them. Counts are of distinct terms.
+function flagRows(rows, keywords){
+  const exact = new Set(keywords.filter(k => matchOf(k.match) === "EXACT").map(k => variantKey(k.text)));
+  const by = new Map();
+  rows.forEach(r => { const e = by.get(r.key) || { cost: 0, conversions: 0 }; e.cost += r.cost; e.conversions += r.conversions; by.set(r.key, e); });
+  const seen = { irrelevantConverted: new Set(), highSpend: new Set(), highPerformer: new Set() };
+  rows.forEach(r => {
+    const e = by.get(r.key), st = r._det.status; r.flags = [];
+    if ((st === "Not Relevant" || st === "Competitor") && e.conversions > 0 && r._det.by !== "fallback") { r.flags.push("Irrelevant but converted: check with the client"); seen.irrelevantConverted.add(r.key); }
+    if (e.cost >= HIGH_SPEND && e.conversions === 0) { r.flags.push("High spend, no conversions: check conversion tracking"); seen.highSpend.add(r.key); }
+    if (st === "Relevant" && e.conversions >= HIGH_PERFORMER && !exact.has(variantKey(r.key))) { r.flags.push("High performer: add as an exact keyword"); seen.highPerformer.add(r.key); }
+  });
+  return { irrelevantConverted: seen.irrelevantConverted.size, highSpend: seen.highSpend.size, highPerformer: seen.highPerformer.size };
 }
 
 function negativeSpec(r, ruleset){
@@ -899,19 +985,23 @@ function negativeSpec(r, ruleset){
   if (d.by === "fallback" || d.by === "skipped" || d.noNeg || r.status === "EXCLUDED" || r.status === "ADDED_EXCLUDED") return null;
   // Brand searches that land in a NonBrand campaign belong in the Brand campaign: a campaign-level negative on the brand word routes them there.
   if (d.routeNeg && ruleset && ruleset.routeCampaignRe && ruleset.routeCampaignRe.test(r.campaign) && !isPmax(r.campaignType)) {
-    return { text: normText(d.routeNeg), match: "Phrase", level: "Campaign", explicit: true, routing: true };
+    return { text: keywordText(d.routeNeg), match: "Phrase", level: "Campaign", explicit: true, routing: true };
   }
   const explicit = d.status === "Competitor" || (d.status === "Not Relevant" && d.negMatchType);
   if (!explicit && d.status !== "Not Relevant") return null;
   let match = explicit ? (d.negMatchType || "Exact") : "Exact";
-  let text = normText(d.negText || r.term);
+  let text = keywordText(d.negText || r.term);
+  const own = keywordText(r.key);
   // A suggested negative has to stop the term that raised it: "dental school" would not stop "school of dental hygiene".
-  if (explicit && d.negText && match !== "Exact" && (" " + r.key + " ").indexOf(" " + text + " ") < 0) text = r.key;
+  if (explicit && d.negText && match !== "Exact" && (" " + own + " ").indexOf(" " + text + " ") < 0) text = own;
+  // never a phrase holding the account's own name: the exact search instead
+  if (match !== "Exact" && text !== own && ownBrand(ruleset, text)) { text = own; match = "Exact"; }
   // Some words are never to be blocked on their own for an account (Beta Bionics: pump, insulin, medicare...): block the whole search instead, or nothing.
   if (ruleset && ruleset.forbiddenNegatives && ruleset.forbiddenNegatives.indexOf(text) >= 0) {
-    if (text === r.key) return null;
-    text = r.key; match = "Exact";
+    if (text === own) return null;
+    text = own; match = "Exact";
   }
+  if (!text || tooLong(text)) return null;                    // Google would refuse it
   // A campaign's own negative, Performance Max included (Google accepts campaign-level negative keywords there now, and these accounts use them):
   // turning one into an account-wide block would also stop the term in campaigns where it belongs.
   const level = explicit ? (d.negLevel || "Account") : "Campaign";
@@ -993,30 +1083,56 @@ function buildNegatives(rows, cover, keywords, ruleset, ix){
   return { all, priority: all.filter(n => !n.risks.length && n.wasted > 0).slice(0, PRIORITY), review: all.filter(n => n.risks.length).sort((a, b) => (b.cost - a.cost) || (b.conversions - a.conversions)).slice(0, PRIORITY), skipped };
 }
 
-function buildKeywords(rows, kwSet, cover){
-  const groups = new Map(); const skipped = { existing: 0, blocked: 0, type: 0, weak: 0 };
+// The account's Brand Search campaign (the one with most keywords whose name says Brand, not Non-Brand or competitor) and its busiest ad group.
+function brandHome(keywords){
+  const camps = new Map();
+  keywords.forEach(k => {
+    const c = k.campaign || "";
+    if (!BRAND_CAMPAIGN.test(c) || NOT_BRAND_CAMPAIGN.test(c) || isPmax(c)) return;
+    let e = camps.get(c); if (!e) { e = { n: 0, groups: new Map() }; camps.set(c, e); }
+    e.n++; if (k.adGroup) e.groups.set(k.adGroup, (e.groups.get(k.adGroup) || 0) + 1);
+  });
+  const best = Array.from(camps.entries()).sort((a, b) => b[1].n - a[1].n || (a[0] < b[0] ? -1 : 1))[0];
+  if (!best) return null;
+  const g = Array.from(best[1].groups.entries()).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0];
+  return { campaign: best[0], adGroup: g ? g[0] : "" };
+}
+const BRAND_VERDICT = /^(own )?brand(?!: support)/i;
+
+function buildKeywords(rows, keywords, cover){
+  const have = new Set(keywords.map(k => variantKey(k.text)).filter(Boolean));
+  const home = brandHome(keywords);
+  const groups = new Map(); const skipped = { existing: 0, blocked: 0, type: 0, weak: 0, long: 0 };
   rows.forEach(r => {
     if (r._det.status !== "Relevant") return;
-    const pm = isPmax(r.campaignType);
-    const k = r.key + "|" + r.campaign;
+    // a brand search belongs in the Brand campaign wherever it showed up
+    const move = home && BRAND_VERDICT.test(r._det.subtype || "") && (!BRAND_CAMPAIGN.test(r.campaign) || NOT_BRAND_CAMPAIGN.test(r.campaign));
+    const campaign = move ? home.campaign : r.campaign, campaignType = move ? "SEARCH" : r.campaignType;
+    const k = r.key + "|" + campaign;
     let g = groups.get(k);
-    if (!g) { g = { key: r.key, term: r.term, campaign: r.campaign, campaignType: r.campaignType, pmax: pm, site: r.site || null, status: new Set(), ad: new Map(), clicks: 0, impressions: 0, cost: 0, conversions: 0 }; groups.set(k, g); }
+    if (!g) { g = { key: r.key, term: r.term, campaign, campaignType, pmax: !move && isPmax(campaignType), site: r.site || null, status: new Set(), ad: new Map(), clicks: 0, impressions: 0, cost: 0, conversions: 0, movedFrom: new Set(), unchecked: false }; groups.set(k, g); }
+    if (move) g.movedFrom.add(r.campaign);
+    if (r._det.unchecked) g.unchecked = true;
     g.status.add(r.status); g.clicks += r.clicks; g.impressions += r.impressions; g.cost += r.cost; g.conversions += r.conversions;
-    const a = g.ad.get(r.adGroup) || { conversions: 0, clicks: 0 }; a.conversions += r.conversions; a.clicks += r.clicks; g.ad.set(r.adGroup, a);
+    const ag = move ? home.adGroup : r.adGroup;
+    const a = g.ad.get(ag) || { conversions: 0, clicks: 0 }; a.conversions += r.conversions; a.clicks += r.clicks; g.ad.set(ag, a);
   });
   const list = [];
   groups.forEach(g => {
     if (!g.pmax && !isSearchType(g.campaignType)) { skipped.type++; return; }         // Shopping, Display and the rest take no keywords
-    if (kwSet.has(g.key) || g.status.has("ADDED") || g.status.has("ADDED_EXCLUDED") || g.status.has("EXCLUDED")) { skipped.existing++; return; }
+    if (have.has(variantKey(g.key)) || g.status.has("ADDED") || g.status.has("ADDED_EXCLUDED") || g.status.has("EXCLUDED")) { skipped.existing++; return; }
     if (isBlockedHere(cover, g.key, g.campaign)) { skipped.blocked++; return; }
+    const text = keywordText(g.term);
+    if (!text || tooLong(text)) { skipped.long++; return; }
     const ctr = g.impressions > 0 ? g.clicks / g.impressions : 0;
     const tier = g.conversions >= 1 ? 1 : (g.conversions > 0 || (g.clicks >= 3 && ctr >= 0.05)) ? 2 : 0;
     if (!tier) { skipped.weak++; return; }
     const best = Array.from(g.ad.entries()).sort((a, b) => (b[1].conversions - a[1].conversions) || (b[1].clicks - a[1].clicks))[0];
-    const wordCount = g.term.trim().split(/\s+/).length;
-    list.push({ term: g.term, assetType: g.pmax ? "Search Theme" : "Keyword", matchType: g.pmax ? "Search Theme" : (wordCount >= 3 && (g.conversions > 0 || ctr >= 0.05)) ? "Exact Match" : "Phrase Match",
+    const wordCount = text.split(" ").length;
+    list.push({ term: text, assetType: g.pmax ? "Search Theme" : "Keyword", matchType: g.pmax ? "Search Theme" : (wordCount >= 3 && (g.conversions > 0 || ctr >= 0.05)) ? "Exact Match" : "Phrase Match",
       addLevel: g.pmax ? "Asset Group" : "Ad Group", whereToAdd: g.campaign + (g.pmax || !best || !best[0] ? "" : " / " + best[0]), tier, conversions: g.conversions, ctr,
-      clicks: g.clicks, impressions: g.impressions, cost: g.cost, cpa: g.conversions > 0 ? g.cost / g.conversions : null, siteMissing: g.site ? g.site.missing : null });
+      clicks: g.clicks, impressions: g.impressions, cost: g.cost, cpa: g.conversions > 0 ? g.cost / g.conversions : null, siteMissing: g.site ? g.site.missing : null,
+      movedFrom: Array.from(g.movedFrom), unchecked: g.unchecked, key: g.key });
   });
   list.sort((a, b) => (a.tier - b.tier) || (b.conversions - a.conversions) || (b.ctr - a.ctr) || (b.clicks - a.clicks) || (a.term < b.term ? -1 : 1));
   return { all: list, skipped };
@@ -1047,8 +1163,8 @@ function negativesFromCsv(text){
   }).filter(k => k.text);
 }
 
-const api = { siteIndex, siteCheck, siteNamed, siteWords, wordForms, autoRuleset, brandPhrases, brandKeywords, parseCSV, pick, num, fmtConv, normText, keyText, matchOf, blocks, buildCover, isCovered, isBlockedHere, phraseRe, signalRe, has, core, individual, isAddress, competitorName,
-  campaignServesCity, prepareRows, analyze, rowsFromCsv, keywordsFromCsv, negativesFromCsv, RULESETS, PRIORITY, MODEL_CAP, STATUS_ORDER };
+const api = { isCode, variantKey, keywordText, brandHome, siteIndex, siteCheck, siteNamed, siteWords, wordForms, autoRuleset, brandPhrases, brandKeywords, parseCSV, pick, num, fmtConv, normText, keyText, matchOf, blocks, buildCover, isCovered, isBlockedHere, phraseRe, signalRe, has, core, individual, isAddress, competitorName,
+  campaignServesCity, prepareRows, analyze, rowsFromCsv, keywordsFromCsv, negativesFromCsv, RULESETS, PRIORITY, MODEL_CAP, STATUS_ORDER, HIGH_SPEND, HIGH_PERFORMER };
 root.SQRCore = api;
 if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

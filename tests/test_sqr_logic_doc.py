@@ -72,7 +72,8 @@ def test_riccobene_3_to_8_address_phone_school_ppt_spanish_price_medicare():
         ("dentist that takes medicare", "x", NR, "Medicare Not Accepted"), ("medicare dental plans", "x", NR, "Medicare Not Accepted"),
     ])
     bad, got = run("riccobene", [("hygiene school near me", "x", NR, None), ("dentist that takes medicare", "x", NR, None)])
-    assert got[0][2:] == ["Phrase", "dental school", "Account"] and got[1][2:] == ["Phrase", "medicare", "Account"]
+    # the document says "dental school", which by this rule is never in the search: the standard process (block the word that fired) is followed
+    assert got[0][2:] == ["Phrase", "hygiene school", "Account"] and got[1][2:] == ["Phrase", "medicare", "Account"]
 
 
 def test_riccobene_9_to_12_client_review():
@@ -132,7 +133,7 @@ def test_oia_1_to_4_disqualifiers_run_before_brand():
                   ("imaging ripoff", "x", NR, "Reviews/Reputation"), ("imaging bad experience", "x", NR, "Reviews/Reputation"),
                   ("free mri", "x", NR, "Free-Seeking"), ("free ct scan", "x", NR, "Free-Seeking"), ("free mammogram", "x", NR, "Free-Seeking"), ("no cost scan", "x", NR, "Free-Seeking"), ("free imaging", "x", NR, "Free-Seeking")])
     bad, got = run("oia", [("heartland imaging reviews", "x", NR, None)])
-    assert got[0][2:] == ["Phrase", "", "Account"]
+    assert got[0][2:] == ["Phrase", "reviews", "Account"]                # the standard process: block the word, never the whole search
 
 
 def test_oia_5_ami_is_the_facility_only_with_kokomo_or_indiana():
@@ -195,7 +196,7 @@ def test_eventgroove_rules_in_the_documents_order():
            ("buy event tickets", "x", NR, "Promotions/Freebies"), ("giveaway lanyards", "x", NR, "Promotions/Freebies"), ("free lanyards", "x", NR, "Promotions/Freebies"),
            ("fundraising ideas", "x", NR, "Irrelevant Service"), ("saas platform", "x", NR, "Irrelevant Service")])
     bad, got = run("eventgroove", [("lanyard reviews", "x", NR, None), ("uline lanyards", "x", COMP, None), ("silicone wristbands", "x", NR, None), ("fundraising ideas", "x", NR, None)])
-    assert got[0][2:] == ["Phrase", "", "Account"] and got[1][2:] == ["Exact", "", "Account"] and got[2][2] == "" and got[3][2] == ""      # the document gives no negative to excluded terms
+    assert got[0][2:] == ["Phrase", "reviews", "Account"] and got[1][2:] == ["Exact", "", "Account"] and got[2][2] == "" and got[3][2] == ""      # the document gives no negative to excluded terms
 
 
 def test_eventgroove_named_products_product_words_and_near_me():
@@ -223,7 +224,7 @@ def test_42_north_rules_in_the_documents_order():
                                                        "crown", "dentures", "oral surgery", "periodontist", "pediatric dentist", "emergency dentist", "urgent care dentist", "root canal", "orthodontist"]] +
           [("blanqueamiento dental", "x", REL, None), ("something unrelated", "x", MODEL, None)])
     bad, got = run("gentledental_42north", [("aspen dental", "x", COMP, None), ("dental jobs", "x", NR, None)])
-    assert got[0][2:] == ["Exact", "", "Account"] and got[1][2] == ""        # the document gives disqualifiers no negative
+    assert got[0][2:] == ["Exact", "", "Account"] and got[1][2:] == ["Phrase", "jobs", "Account"]        # competitors whole and Exact; a disqualifier by its word
 
 
 # ── 7. McHale ───────────────────────────────────────────────────────────────
@@ -249,7 +250,7 @@ def test_mchale_rules_in_the_documents_order():
                                                               "landscape lighting", "nursery"]] +
           [("something unrelated", "x", MODEL, None)])
     bad, got = run("mchale", [("landscape reviews", "x", NR, None), ("diy patio", "x", NR, None), ("landscaping boston ma", "x", NR, None)])
-    assert got[0][2:] == ["Phrase", "", "Account"] and got[1][2] == "" and got[2][2:] == ["Phrase", "", "Campaign"]
+    assert got[0][2:] == ["Phrase", "reviews", "Account"] and got[1][2:] == ["Phrase", "diy", "Account"] and got[2][2:] == ["Phrase", "boston ma", "Campaign"]
 
 
 # ── 9. The rules every run applies (section 1) ──────────────────────────────
