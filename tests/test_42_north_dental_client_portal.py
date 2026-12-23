@@ -207,6 +207,8 @@ def test_dashboard_hides_internal_only_chrome(snapshot):
     assert "/p2/hub" not in body
     assert "/p2/strategic-agents" not in body
     assert "kpal" not in body
+    # the staff assistant: every route it calls refuses a client, so its button did nothing for them
+    assert "k-root" not in body and "/api/vimi" not in body
 
 
 def test_dashboard_points_its_fetches_at_the_client_scoped_routes(snapshot):
