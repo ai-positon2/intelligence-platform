@@ -29,7 +29,7 @@ from . import paid_sqr_site
 log = logging.getLogger(__name__)
 
 MODEL = "claude-sonnet-5-5"
-CACHE_V = "v1:"
+CACHE_V = "v2:"
 TTL = 24 * 3600                      # a brief is rebuilt at most daily, or at once when the team changes its notes
 KEEP = 14 * 24 * 3600                # the latest brief stays usable by the classify step for this long
 
@@ -51,7 +51,8 @@ SYSTEM = (
     "installs or resells: empty for a business that sells only its own services); notOffered (things a searcher could easily expect from a business like this that it does NOT offer, only "
     "where the data supports it); ownNames (its own names, abbreviations and common misspellings); competitors (other businesses a customer would go to instead, named in the data or "
     "certainly in the same market and place); serves (the places it sells to, or that it sells everywhere); buyer (the searcher worth paying for, and the ones who look similar but are "
-    "not); confirm (facts that would change what counts as a good search and that only the client knows).")
+    "not); confirm (facts only the client knows that would decide whether a whole kind of search is worth paying for: whether something is offered at all, whether a place is served at all, "
+    "which insurances or payment types are taken. Never details of something it plainly sells, such as whether every office does it, and never how to run the advertising).")
 
 SCHEMA = {
     "type": "object",
@@ -313,7 +314,7 @@ def brief_text(brief):
     lines += ["%s: %s" % (label, brief[k]) for k, label, _n in TEXTS if brief.get(k)]
     lines += ["%s: %s" % (label, "; ".join(brief[k])) for k, label, _n in LISTS if brief.get(k) and k != "confirm"]
     if brief.get("confirm"):
-        lines.append("Not yet confirmed with the client, so a search that turns on one of these is Client Review: %s" % "; ".join(brief["confirm"]))
+        lines.append("Still to be confirmed with the client (a search is Client Review only if it cannot be judged at all without the answer): %s" % "; ".join(brief["confirm"]))
     return "\n".join(lines) + "\n\n"
 
 
