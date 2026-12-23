@@ -806,7 +806,7 @@ function isBlockedHere(cover, text, campaign){
 // keywords worth acting on, ranked.
 // =====================================================================
 const NO_TERM = /^(total:.*|other search terms?|--)$/i;
-const PRIORITY = 30, MODEL_CAP = 1000, IMPLIED_MIN_COST = 1, IMPLIED_NOTE = "Not relevant, spent and never converted";
+const PRIORITY = 30, MODEL_CAP = 2000, IMPLIED_MIN_COST = 1, IMPLIED_NOTE = "Not relevant, spent and never converted";
 // Of the model's reads in one run, the share kept for confirming service-word matches when there are more unsettled terms than the limit.
 const CONFIRM_SHARE = 0.3;
 // The standard process flags: a term this costly with nothing to show, and a term converting this often that is not yet an exact keyword.

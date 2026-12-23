@@ -169,6 +169,16 @@ def test_only_clicked_terms_go_to_the_model_costliest_first_up_to_the_limit():
     assert out["s"]["overLimit"] == 1                                            # only the row that cost money and went unread is a warning
 
 
+def test_a_run_reads_two_thousand_terms_unless_told_otherwise():
+    out = js("""
+      const rows = [];
+      for (let i = 0; i < 2001; i++) rows.push(R("odd " + i, {clicks: 1, cost: 3000 - i}));
+      let asked = 0;
+      const r = await C.analyze(STUB, rows, {classify: async terms => { asked += terms.length; return model({})(terms); }});
+      return {asked, over: r.summary.overLimit};""")
+    assert out == {"asked": 2000, "over": 1}
+
+
 def test_every_count_is_a_count_of_rows_even_when_a_term_repeats():
     out = js("""
       const rows = ["x1", "x1", "x1", "brand a", "x2"].map((t, i) => R(t, {clicks: 1, cost: 1, campaign: "C" + i}));
