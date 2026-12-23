@@ -1158,6 +1158,7 @@ body::before{
 [data-theme="light"] .chip.on{background:var(--accent-d);border-color:#a9a3f2;color:#4338ca}
 [data-theme="light"] :is(.srch,.comp-sel,.lkf-sel){background:var(--s2)}
 [data-theme="light"] :is(.comp-sel,.lkf-sel) option{background:#fff;color:#17213a}
+[data-theme="light"] .lkf-date{color-scheme:light}
 [data-theme="light"] .sep{color:#c9d1e4}
 [data-theme="light"] .p2-exclude-btn{background:#fdf0dc;border-color:#efcf9c;color:#94460a}
 [data-theme="light"] :is(.p2-exclude-btn:hover,.p2-exclude-btn.on){background:#fbe3bd;border-color:#d98f2b;color:#7c3a06}
