@@ -380,7 +380,7 @@ def read(store, mon, account, start, end, *, force=False, http=None, call=None, 
     except ModelError as e:
         log.warning("sqr brief: model failed for %s: %s", cid, e)
         brief = None
-        warnings.append("The business brief could not be written (%s), so terms are judged from the account's own data alone. Press Analyze again to retry." % e.kind)
+        warnings.append("The business brief could not be written (%s), so terms are judged from the account's own data alone. Press Refresh to retry." % e.kind)
     value = {"brief": brief, "sources": sources_of(facts), "warnings": warnings, "teamStamp": stamp, "builtAt": datetime.now(timezone.utc).isoformat(timespec="seconds")}
     if brief:
         try:

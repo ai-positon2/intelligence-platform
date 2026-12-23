@@ -381,6 +381,20 @@ def test_sqr_route_takes_only_ruleset_account_profile_and_terms(monkeypatch):
                                                              "brief": None, "team": ""})]
 
 
+def test_sqr_classify_with_an_account_id_reads_the_brief_and_notes_itself(monkeypatch):
+    from tracker import paid_sqr_brief
+    seen, asked = [], []
+    monkeypatch.setattr(sqr, "classify", lambda rid, terms, **kw: seen.append(kw) or {})
+    monkeypatch.setattr(paid_sqr_brief, "stored", lambda store, aid: asked.append(aid) or {"business": "from the server"})
+    monkeypatch.setattr(paid_sqr_brief, "context_for", lambda mon, aid: ({}, "server team block", {}))
+    c = client_as(STAFF)
+    body = {"ruleset": "oia", "terms": ["t"], "accountId": "1234567890", "brief": {"business": "obey"}, "team": "obey"}
+    assert c.post("/p2/paid-marketing/api/sqr/classify", json=body, headers=SAME).status_code == 200
+    assert asked == ["1234567890"] and seen[0]["brief"] == {"business": "from the server"} and seen[0]["team"] == "server team block"
+    c.post("/p2/paid-marketing/api/sqr/classify", json=dict(body, accountId="sqr:brief:1 or 1"), headers=SAME)
+    assert asked == ["1234567890"] and seen[1]["brief"] is None and seen[1]["team"] == ""          # an id is digits or nothing is read
+
+
 def test_an_answer_is_readable_only_by_whoever_asked(monkeypatch):
     job = {"id": "a" * 32, "createdBy": STAFF, "status": "done", "createdAt": None, "answer": "secret"}
     monkeypatch.setattr(fb, "read_job", lambda j: dict(job))
