@@ -21,7 +21,7 @@ var VERDICTS = CA.VERDICTS, VLABEL = CA.VLABEL;
 var D = null, G = false, PNAME = "Meta", L = {}, money, money0, moneyK;
 var S = {account:"", pick:"", combined:false, seq:0, tab:"creatives", verdict:"all", q:"", sort:{creatives:["spend",-1], hooks:["hook",-1], copy:["spend",-1], formats:["spend",-1], seg:["spend",-1]},
          segDelim:"_", segBy:null, minSpendTouched:false, goal:""};
-function vcolor(v){ return getComputedStyle($("#ca")).getPropertyValue({Scale:"--scale",Keep:"--keep",Cut:"--cut",Early:"--early"}[v]).trim(); }
+function vcolor(v){ return {Scale:"var(--scale)",Keep:"var(--keep)",Cut:"var(--cut)",Early:"var(--early)"}[v]; }   // not the value: the charts then follow a light / dark switch
 
 /* the words that differ between the platforms and the goals */
 function words(){
@@ -225,6 +225,16 @@ function lines(R){
 }
 
 /* ── Tabs ────────────────────────────────────────────────── */
+/* a long amount in a narrow tile gets smaller letters instead of losing its end */
+function fitNumbers(){
+  document.querySelectorAll("#kpis .v").forEach(function(v){
+    v.style.fontSize = ""; v.style.lineHeight = "";
+    var size = parseFloat(getComputedStyle(v).fontSize), h = v.clientHeight;
+    while (v.scrollWidth > v.clientWidth && size > 13){ size -= 1; v.style.fontSize = size + "px"; v.style.lineHeight = h + "px"; }
+  });
+}
+window.addEventListener("resize", fitNumbers);
+
 function render(){
   if (!D) return;
   var C = compute(), list = creatives(C), R = C.rules, T = C.total, P = T.paused, A = T.all, F = T.filtered, fl = F ? adFilterLabel() : "";
@@ -239,6 +249,7 @@ function render(){
     + (F ? kv("", L.metric + " · " + esc(fl), T.spend ? mtext(T) : "—", lead ? cnt(T.res) + " " + L.purchases : L.cpr + " " + cost(T.cpr)) : "")
     + kv("avg", (F ? "Average " + L.metric + " · all ads" : "Average " + L.metric) + " (benchmark)", A.spend ? mtext(A) : "—", lead ? cnt(A.res) + " " + L.purchases : L.cpr + " " + cost(A.cpr))
     + VERDICTS.map(vk).join("");
+  fitNumbers();
   $("#scopeBadge").textContent = "All campaigns · " + SHOW_WORDS[$("#show").value].replace("ad sets", L.adsets) + " judged";
   renderCreatives(C, list); renderHooks(C, list); renderFormats(C, list);
 }

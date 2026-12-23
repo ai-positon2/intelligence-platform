@@ -8,8 +8,13 @@
 }
 [data-theme="light"] .pm.ca{
   --pm-a:#0f7a52; --bg:#eef1f8; --accent:#5b62e0; --accent2:#7c5ce0;
-  --scale:#0f7a52; --keep:#5b62e0; --cut:#d4304f; --early:#b45309; --avg:#6d4fc4;
+  --scale:#0f7a52; --keep:#4f56d8; --cut:#c9264a; --early:#a84c06; --avg:#6d4fc4;
+  --panel:#fff; --soft:#f4f6fb; --panel2:#f6f8fc; --line:#e2e6f1; --line2:#cfd6e7; --faint:#5f6987;
+  --shadow:0 1px 2px rgba(31,41,85,.05),0 10px 24px -16px rgba(31,41,85,.26);
 }
+[data-theme="light"] .ca .kpi:is(.avg,.scale,.keep,.cut,.early){background:color-mix(in srgb,var(--k) 6%,#fff);border-color:color-mix(in srgb,var(--k) 26%,#fff)}
+[data-theme="light"] .ca .kpi::before{background:var(--k)}
+[data-theme="light"] .ca .tabs{box-shadow:0 1px 2px rgba(31,41,85,.05)}
 .ca a{color:var(--accent);text-decoration:none} .ca a:hover{text-decoration:underline}
 .ca select option{color:#000;background:#fff}
 .ca-loading{color:var(--muted);font-size:13px;margin:4px 2px 12px}
@@ -82,3 +87,15 @@
 .ca .empty{color:var(--muted);padding:24px;text-align:center}
 .ca .legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:6px}
 .ca .legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:0}
+
+/* light, on the client page and the internal one: gtm.css paints every chip the same pale grey there, so the picked one is said again */
+[data-theme="light"] .pm.ca .chip{background:#fff !important;border-color:var(--line2) !important;color:var(--ink2) !important}
+[data-theme="light"] .pm.ca .chip:hover{border-color:var(--accent) !important}
+[data-theme="light"] .pm.ca .chip.on{background:var(--ink) !important;border-color:var(--ink) !important;color:#fff !important}
+[data-theme="light"] .pm.ca :is(.pm-btn-ghost){background:#fff;border-color:var(--line2);box-shadow:0 1px 2px rgba(31,41,85,.05)}
+[data-theme="light"] .pm.ca .pm-eyebrow{background:#e0f3ea;border-color:#b5dfcb;color:#0b6644}
+[data-theme="light"] .pm.ca .pd-foot{color:var(--faint)}
+[data-theme="light"] .pm.ca .tabs button.on{background:var(--accent)}
+
+/* phones: a long menu stuck out past the edge of its box */
+@media (max-width:640px){.ca .bar label{min-width:0;max-width:100%}.ca .bar select{min-width:0;max-width:100%}}

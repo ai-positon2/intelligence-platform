@@ -17,10 +17,11 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='css/ds-components.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/gtm.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/paid_marketing.css') }}?v=84">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/creative_analysis.css') }}?v=3">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/creative_analysis.css') }}?v=4">
   <style>
     body{background:#040510}
-    [data-theme="light"] body{background:#eef1f8}
+    [data-theme="light"],[data-theme="light"] body{background:#eef1f8}
+    [data-theme="light"] .ca-accts button.on{background:#5b62e0}
     .main.ca-client{padding-top:22px}
     .ca-accts{display:inline-flex;gap:4px;padding:4px;border-radius:14px;background:var(--pm-panel);border:1px solid var(--pm-line)}
     .ca-accts button{font:inherit;font-size:13px;font-weight:600;border:none;background:none;color:var(--pm-muted);padding:8px 16px;border-radius:10px;cursor:pointer}
@@ -34,6 +35,6 @@
   </div>
   <script>window.CA_CLIENT = {{ {"api": data_url, "accounts": accounts}|tojson }};</script>
   <script src="{{ url_for('static', filename='js/creative_analysis_data.js') }}?v=2"></script>
-  <script src="{{ url_for('static', filename='js/creative_analysis.js') }}?v=4"></script>
+  <script src="{{ url_for('static', filename='js/creative_analysis.js') }}?v=5"></script>
 </body>
 </html>
