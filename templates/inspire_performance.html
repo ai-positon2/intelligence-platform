@@ -9,6 +9,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="robots" content="noindex" />
   <title>Performance · {{ client.short }}</title>
+  <script src="/static/js/theme.js?v=2"></script>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
   <style>
     :root{--bg:#040510;--panel:#0d1020;--panel2:#12162b;--line:#232846;--text:#e8eaf6;--muted:#8d93b5;--g:#4ade80;--b:#5b9dff;--o:#fb923c;--p:#a78bfa;--r:#f87171;--y:#facc15}
@@ -80,6 +81,7 @@
     details summary{cursor:pointer;color:var(--text);font-weight:600}
     details ul{margin:8px 0 0;padding-left:18px}
   </style>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/client-performance-light.css') }}?v=1">
 </head>
 <body>
 <div class="wrap">
@@ -105,6 +107,7 @@
 </div>
 
 <script src="{{ url_for('static', filename='vendor/chart.umd.js') }}"></script>
+<script src="{{ url_for('static', filename='js/client-performance-theme.js') }}?v=1"></script>
 <script>
 (function(){
 "use strict";
@@ -255,7 +258,7 @@ function perfTable(first,head,rows,totalLabel,totalCells){
 function drop(id){if(charts[id]){charts[id].destroy();delete charts[id];}}
 function combo(id,labels,spend,lineA,nameA,lineB,nameB){
   drop(id);var el=$(id);if(!el||!window.Chart)return;
-  charts[id]=new Chart(el.getContext("2d"),{data:{labels:labels,datasets:[
+  charts[id]=new Chart(el.getContext("2d"),P2Ink({data:{labels:labels,datasets:[
     {type:"bar",label:"Ad spend",data:spend,backgroundColor:"#5b9dff",yAxisID:"y",order:3},
     {type:"line",label:nameA,data:lineA,borderColor:"#4ade80",backgroundColor:"#4ade80",yAxisID:"y1",tension:.25,order:1}
     ].concat(lineB?[{type:"line",label:nameB,data:lineB,borderColor:"#fb923c",backgroundColor:"#fb923c",yAxisID:"y1",tension:.25,order:2}]:[])},
@@ -263,15 +266,15 @@ function combo(id,labels,spend,lineA,nameA,lineB,nameB){
       plugins:{legend:{labels:{color:"#8d93b5",boxWidth:12}}},
       scales:{x:{ticks:{color:"#8d93b5"},grid:{color:"#1a1f3a"}},
         y:{position:"left",ticks:{color:"#8d93b5",callback:function(v){return "$"+v;}},grid:{color:"#1a1f3a"}},
-        y1:{position:"right",ticks:{color:"#8d93b5"},grid:{drawOnChartArea:false},beginAtZero:true}}}});
+        y1:{position:"right",ticks:{color:"#8d93b5"},grid:{drawOnChartArea:false},beginAtZero:true}}}}));
 }
 function callsChart(weeks,cats,vals){
   drop("ch_calls");var el=$("ch_calls");if(!el||!window.Chart)return;
-  charts.ch_calls=new Chart(el.getContext("2d"),{type:"bar",data:{labels:weeks.map(dshort),
+  charts.ch_calls=new Chart(el.getContext("2d"),P2Ink({type:"bar",data:{labels:weeks.map(dshort),
     datasets:cats.map(function(c){return {label:c,data:vals[c],backgroundColor:CAT_COL[c]||"#64748b"};})},
     options:{responsive:true,maintainAspectRatio:false,interaction:{mode:"index",intersect:false},
       plugins:{legend:{labels:{color:"#8d93b5",boxWidth:12}}},
-      scales:{x:{stacked:true,ticks:{color:"#8d93b5"},grid:{color:"#1a1f3a"}},y:{stacked:true,beginAtZero:true,ticks:{color:"#8d93b5",precision:0},grid:{color:"#1a1f3a"}}}}});
+      scales:{x:{stacked:true,ticks:{color:"#8d93b5"},grid:{color:"#1a1f3a"}},y:{stacked:true,beginAtZero:true,ticks:{color:"#8d93b5",precision:0},grid:{color:"#1a1f3a"}}}}}));
 }
 
 /* ---- the sections ---- */
@@ -466,6 +469,7 @@ $("from").onclick=function(e){e.stopPropagation();openCal("from");};
 $("to").onclick=function(e){e.stopPropagation();openCal("to");};
 document.addEventListener("click",function(e){if(!$("cal").hidden&&!$("cal").contains(e.target))closeCal();});
 document.addEventListener("keydown",function(e){if(e.key==="Escape")closeCal();});
+P2OnTheme(function(){if(D)drawAll();});
 load(false);
 })();
 </script>

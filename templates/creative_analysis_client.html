@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 {# Creative Analysis inside a client portal (/<client>/agents/creative-analysis/dashboard, shown in the portal's frame). The same page as the internal
-   /p2/paid-marketing/creative-analysis, without the internal topbar, admin menu, palette or assistant, dark like the portal, and limited to the
+   /p2/paid-marketing/creative-analysis, without the internal topbar, admin menu, palette or assistant, light or dark with the portal's switch, and limited to the
    client's own ad accounts (CLIENTS[...]["creative_accounts"]): the page reads them through the client-gated data route, never the @position2_required one. #}
 <html lang="en" data-theme="dark">
 <head>
@@ -8,6 +8,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="robots" content="noindex" />
   <title>Creative Analysis · {{ client.short }}</title>
+  <script src="/static/js/theme.js?v=2"></script>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -19,6 +20,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='css/creative_analysis.css') }}?v=3">
   <style>
     body{background:#040510}
+    [data-theme="light"] body{background:#eef1f8}
     .main.ca-client{padding-top:22px}
     .ca-accts{display:inline-flex;gap:4px;padding:4px;border-radius:14px;background:var(--pm-panel);border:1px solid var(--pm-line)}
     .ca-accts button{font:inherit;font-size:13px;font-weight:600;border:none;background:none;color:var(--pm-muted);padding:8px 16px;border-radius:10px;cursor:pointer}

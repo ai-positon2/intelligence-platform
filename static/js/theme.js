@@ -11,13 +11,16 @@
        in dark. innerHTML (not textContent) because the icons are now inline SVG. */
     if(ic)  ic.innerHTML    = (t==='light' ? MOON : SUN);
   }
-  function get(){ try{ return localStorage.getItem('p2-theme') || 'dark'; }catch(e){ return 'dark'; } }
+  /* P2_THEME_DEFAULT: what a page shows until somebody chooses (the client portal's ad previews follow the computer) */
+  function get(){ var d=window.P2_THEME_DEFAULT||'dark'; try{ return localStorage.getItem('p2-theme') || d; }catch(e){ return d; } }
   window.P2toggleTheme=function(ev){
     if(ev){ ev.preventDefault(); ev.stopPropagation(); }
     var t = (get()==='light' ? 'dark' : 'light');
     try{ localStorage.setItem('p2-theme', t); }catch(e){}
     apply(t);
   };
+  /* the switch was used in another tab, or in the page this one is framed in */
+  window.addEventListener('storage', function(e){ if(e.key==='p2-theme') apply(get()); });
   apply(get());
   document.addEventListener('DOMContentLoaded', function(){ apply(get()); });
 })();

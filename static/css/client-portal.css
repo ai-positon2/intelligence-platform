@@ -235,7 +235,7 @@ svg{display:block}
 .p2bar-trail a{ color:#8a94ad; transition:color .15s }
 .p2bar-trail a:hover{ color:var(--tx) }
 .p2bar-trail .sep{ color:#4a526b }
-.p2bar-trail .cur{ font-weight:600; overflow:hidden; text-overflow:ellipsis }
+.p2bar-trail .cur{ font-weight:600; color:color-mix(in srgb,var(--ac) 78%,#fff); overflow:hidden; text-overflow:ellipsis }
 .p2bar-menu{ position:relative }
 .p2bar-pill{ display:flex; align-items:center; gap:9px; padding:4px 14px 4px 4px; border-radius:var(--radius-pill); cursor:pointer;
   border:1px solid rgba(255,255,255,.08); background:rgba(255,255,255,.04); color:#a3adc4; font:inherit; font-size:13px; transition:background .15s,border-color .15s }
@@ -252,14 +252,33 @@ svg{display:block}
 .p2bar-drop .nm{ font-size:13px; font-weight:600; color:#e2e8f0; margin-bottom:2px }
 .p2bar-drop .em{ font-size:11.5px; color:#8a94ad; overflow-wrap:anywhere }
 .p2bar-drop .items{ padding:6px }
-.p2bar-drop .items a{ display:flex; align-items:center; gap:10px; padding:9px 12px; border-radius:var(--radius-sm); font-size:13px; color:#a3adc4; transition:background .12s,color .12s }
-.p2bar-drop .items a:hover{ background:rgba(255,255,255,.05); color:#e2e8f0 }
+.p2bar-drop .items button{ width:100%; border:0; background:none; font:inherit; text-align:left; cursor:pointer }
+.p2bar-drop .items :is(a,button){ display:flex; align-items:center; gap:10px; padding:9px 12px; border-radius:var(--radius-sm); font-size:13px; color:#a3adc4; transition:background .12s,color .12s }
+.p2bar-drop .items :is(a,button):hover{ background:rgba(255,255,255,.05); color:#e2e8f0 }
 .p2bar-drop .items a.out:hover{ background:rgba(239,68,68,.08); color:#f87171 }
 .p2bar-drop svg{ width:17px; height:17px; flex:none; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round }
-.p2bar a:focus-visible,.p2bar-pill:focus-visible{ outline:2px solid #6ea8ff; outline-offset:2px }
+.p2bar :is(a,button):focus-visible{ outline:2px solid #6ea8ff; outline-offset:2px }
 .p2bar .eruns{ display:inline-flex; align-items:center; font-size:11.5px; font-weight:600; color:var(--tx2);
   padding:6px 12px; border-radius:var(--radius-pill); border:1px solid var(--line); background:rgba(255,255,255,.03); white-space:nowrap }
 .p2bar .eruns.at-cap{ color:#fb7185; border-color:rgba(251,113,133,.3); background:rgba(251,113,133,.08) }
+/* light mode: the internal bar's light colours */
+[data-theme="light"] body{ background:#eef1f8 }
+[data-theme="light"] .embed-frame{ background:#eef1f8 }
+[data-theme="light"] .p2bar{ background:#fff; border-bottom-color:rgba(18,26,54,.10) }
+[data-theme="light"] .p2bar-trail{ border-left-color:rgba(18,26,54,.14) }
+[data-theme="light"] .p2bar-trail :is(a,.sep){ color:#5a6488 }
+[data-theme="light"] .p2bar-trail a:hover{ color:#17213a }
+[data-theme="light"] .p2bar-trail .cur{ color:color-mix(in srgb,var(--ac) 45%,#0b1430) }
+[data-theme="light"] .p2bar-pill{ background:rgba(18,26,54,.05); border-color:rgba(18,26,54,.12); color:#17213a }
+[data-theme="light"] .p2bar-pill:is(:hover,.open){ background:rgba(18,26,54,.08); border-color:rgba(99,102,241,.4) }
+[data-theme="light"] .p2bar-chev{ color:#5a6488 }
+[data-theme="light"] .p2bar-drop{ background:#fff; border-color:rgba(18,26,54,.12); box-shadow:0 24px 60px rgba(30,40,80,.18) }
+[data-theme="light"] .p2bar-drop .who{ border-bottom-color:rgba(18,26,54,.10) }
+[data-theme="light"] .p2bar-drop .nm{ color:#17213a }
+[data-theme="light"] .p2bar-drop .em{ color:#5a6488 }
+[data-theme="light"] .p2bar-drop .items :is(a,button){ color:#4d5680 }
+[data-theme="light"] .p2bar-drop .items :is(a,button):hover{ background:rgba(18,26,54,.06); color:#17213a }
+[data-theme="light"] .p2bar-drop .items a.out:hover{ background:rgba(220,38,38,.08); color:#b91c1c }
 @media (max-width:640px){
   .p2bar-trail a,.p2bar-trail .sep,.p2bar-name{ display:none }
   .p2bar-trail{ margin-left:12px; padding-left:12px }

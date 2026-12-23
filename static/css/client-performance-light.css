@@ -1,0 +1,22 @@
+/* Light mode for the client performance dashboards (mchale_performance.html, inspire_performance.html), whose own styles are the dark look. */
+[data-theme="light"]{--bg:#eef1f8;--panel:#fff;--panel2:#f3f5fb;--line:#d9deeb;--text:#17213a;--muted:#5a6488;--g:#15803d;--b:#1d4ed8;--o:#c2410c;--p:#6d28d9;--r:#b91c1c;--y:#a16207;color-scheme:light}
+[data-theme="light"] :is(select,input[type=date]){color-scheme:light}
+[data-theme="light"] .seg button.on,[data-theme="light"] .cal .d.edge{color:#fff}
+[data-theme="light"] :is(.btn:hover,.seg button:hover:not(.on)){color:#0b1430;border-color:#aab3cc}
+[data-theme="light"] .kpi:hover{border-color:#aab3cc}
+[data-theme="light"] .kpi.on{border-color:var(--g)}
+[data-theme="light"] .notice{border-color:#f3b9b9;background:#fdeeee;color:#8f1d1d}
+[data-theme="light"] .notice b{color:#5f1010}
+[data-theme="light"] .notice.info{border-color:#b9cdf5;background:#edf3ff;color:#1e3a8a}
+[data-theme="light"] .notice.info b{color:#1e3a8a}
+[data-theme="light"] tbody tr.pick:hover td{background:#f0f3fa}
+[data-theme="light"] tr.sel td{background:#e4f5ea}
+[data-theme="light"] .crumb{background:#e4f5ea;border-color:#a9d9ba}
+[data-theme="light"] .grand td{background:#eef1f8}
+[data-theme="light"] .pill.g{border-color:#b9cdf5}[data-theme="light"] .pill.m{border-color:#d3c3f5}
+[data-theme="light"] .scroll{scrollbar-color:#c3cadd transparent}
+[data-theme="light"] .scroll::-webkit-scrollbar-thumb{background:#c3cadd}
+[data-theme="light"] .cal{box-shadow:0 12px 32px rgba(30,40,80,.18)}
+[data-theme="light"] .cal .d:hover:not(:disabled,.edge){background:#e8ecf6}
+[data-theme="light"] .cal .d:disabled{color:#a9b1c8}
+[data-theme="light"] .cal .d.in:not(.edge){background:#e4f5ea}

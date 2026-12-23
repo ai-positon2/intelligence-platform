@@ -8,6 +8,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="robots" content="noindex" />
   <title>Performance · {{ client.short }}</title>
+  <script src="/static/js/theme.js?v=2"></script>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
   <style>
     :root{--bg:#040510;--panel:#0d1020;--panel2:#12162b;--line:#232846;--text:#e8eaf6;--muted:#8d93b5;--g:#4ade80;--b:#5b9dff;--o:#fb923c;--p:#a78bfa;--r:#f87171;--y:#facc15}
@@ -75,6 +76,7 @@
     .grand td{font-weight:700;background:#161a31}
     .load{color:var(--muted);padding:40px;text-align:center}
   </style>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/client-performance-light.css') }}?v=1">
 </head>
 <body>
 <div class="wrap">
@@ -102,6 +104,7 @@
 </div>
 
 <script src="{{ url_for('static', filename='vendor/chart.umd.js') }}"></script>
+<script src="{{ url_for('static', filename='js/client-performance-theme.js') }}?v=1"></script>
 <script>
 (function(){
 "use strict";
@@ -188,9 +191,8 @@ function renderKpis(){
 function chart(id,cfg){
   if(charts[id])charts[id].destroy();
   var el=$(id);if(!el)return;
-  Chart.defaults.color="#8d93b5";Chart.defaults.borderColor="#232846";
   cfg.options=Object.assign({responsive:true,maintainAspectRatio:false,interaction:{mode:"index",intersect:false},plugins:{legend:{labels:{boxWidth:10,usePointStyle:true}}}},cfg.options||{});
-  charts[id]=new Chart(el.getContext("2d"),cfg);
+  charts[id]=new Chart(el.getContext("2d"),P2Ink(cfg));
 }
 function bucket(list){ /* weekly when the range is long */
   if(list.length<=62)return {keys:list,of:function(d){return d;},lbl:function(k){return k.slice(5);}};
@@ -549,6 +551,7 @@ document.addEventListener("click",function(e){if(!e.target.closest||!e.target.cl
 $("views").onclick=function(e){var v=e.target.getAttribute&&e.target.getAttribute("data-v");if(v&&D)showView(v);};
 $("refresh").onclick=function(){load(true);};
 $("clear").onclick=function(){S.camp=null;S.type=null;renderAll();};
+P2OnTheme(function(){if(D)renderAll();});
 load(false);
 })();
 </script>

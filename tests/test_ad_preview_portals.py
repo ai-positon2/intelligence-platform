@@ -76,3 +76,35 @@ def test_agents_with_a_run_limit_still_show_the_count():
     bar = _portal_bar("tealium", "ad-previews", is_dashboard=False)
     assert 'id="eRunsBadge">3 / 10 used' in bar
     assert "Run limit reached" in _portal_bar("tealium", "ad-previews", is_dashboard=False, limit_reached=True)
+
+
+def _signed_in():
+    c = appmod.app.test_client()
+    with c.session_transaction() as s:
+        s["google_user"] = {"email": "a@position2.com", "name": "T"}
+    return c
+
+
+def _use_page(slug, agent):
+    return _signed_in().get("/%s/agents/%s/use" % (slug, agent)).data.decode()
+
+
+@pytest.mark.parametrize("slug,agent", [("tealium", "ad-previews"), ("mchale", "performance"), ("42northdental", "slot-checker")])
+def test_the_menu_has_the_light_and_dark_switch(slug, agent):
+    html = _use_page(slug, agent)
+    assert "P2toggleTheme(event)" in html and "/static/js/theme.js" in html
+    # only the ad previews follow the computer until somebody chooses; the others start dark, as before
+    assert ("P2_THEME_DEFAULT" in html) == (agent == "ad-previews")
+
+
+def test_a_dashboard_with_a_dark_look_only_gets_no_switch():
+    html = _use_page("northstaranesthesia", "signal-tracker")
+    assert '<div class="p2bar">' in html and "P2toggleTheme" not in html and "theme.js" not in html
+
+
+@pytest.mark.parametrize("slug,agent", [("mchale", "performance"), ("42northdental", "slot-checker")])
+def test_the_framed_dashboard_follows_the_same_choice(slug, agent):
+    html = _signed_in().get("/%s/agents/%s/dashboard" % (slug, agent)).data.decode()
+    assert "/static/js/theme.js?v=2" in html
+    js = open(os.path.join(os.path.dirname(appmod.__file__), "static", "js", "theme.js"), encoding="utf-8").read()
+    assert "addEventListener('storage'" in js  # how the frame hears of a switch made outside it

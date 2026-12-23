@@ -3933,6 +3933,10 @@ def _client_agent_detail(client_slug, agent_slug):
                            related=related, nav_agents=agents, user=user,
                            runs_used=runs_used, run_cap=_agent_run_cap(email))
 
+# Dashboards that are a finished file with a dark look only, so their portal page offers no light mode switch.
+_DARK_ONLY_DASHBOARDS = ("signal-tracker",)
+
+
 def _client_agent_use(client_slug, agent_slug):
     client = CLIENTS.get(client_slug)
     if not client:
@@ -3953,7 +3957,7 @@ def _client_agent_use(client_slug, agent_slug):
     if agent.get("is_dashboard"):
         return render_template("client_embed.html", client=client, agent=agent,
                                embed_url="", serp_origin=_SERP_BASE, user=user,
-                               is_dashboard=True,
+                               is_dashboard=True, themed=agent_slug not in _DARK_ONLY_DASHBOARDS,
                                dashboard_url="/%s/agents/%s/dashboard" % (client_slug, agent_slug),
                                runs_used=0, run_cap=cap, limit_reached=False)
     # External-tool agent: iframes the hosted tool (its host masked behind this portal
