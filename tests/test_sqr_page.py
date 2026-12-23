@@ -63,7 +63,8 @@ def test_the_page_reads_google_ads_and_keeps_the_csv_as_a_fallback():
 
 def test_the_page_never_asks_the_model_anything_but_the_ruleset_account_profile_terms_and_website_words():
     js = read(PAGE)
-    assert "JSON.stringify({ ruleset: rulesetId, account: account, terms: batch, profile: profile || undefined, site: site ? site(batch) : undefined })" in js
+    assert "JSON.stringify(Object.assign({ ruleset: rulesetId, account: account, terms: batch, profile: profile || undefined, site: site ? site(batch) : undefined }, extra ? extra(batch) : {}))" in js
+    assert "return by;" in js and "({ accountId: accountId, context:" in js      # beside them, only the account's id and what each term did
     # per batch, only each term's words the website never uses, a few of them
     assert "Core.siteCheck(ix, t).missing; if (m.length) missing[t] = m.slice(0, 6);" in js
 
@@ -71,7 +72,7 @@ def test_the_page_never_asks_the_model_anything_but_the_ruleset_account_profile_
 def test_the_website_is_read_beside_the_data_and_the_run_waits_for_it():
     js = read(PAGE)
     assert 'BASE + "/sqr/site?account="' in js and "loadSite(acct, force, seq);" in js
-    assert "inp.site = await siteForRun();" in js and "site: inp.site, classify" in js
+    assert "inp.site = await siteForRun();" in js and "site: inp.site, classify, team," in js
     assert "if (acct.isGroup)" in js                                   # an MCC covers many sites: none is read
 
 
@@ -114,7 +115,7 @@ def test_the_rules_list_says_it_is_not_a_list_of_accounts_and_nothing_is_called_
 def test_automatic_sends_the_account_profile_and_an_empty_range_offers_a_longer_one():
     js = read(PAGE)
     assert "Core.autoRuleset({ name: inp.account, keywords: inp.keywords })" in js and "const profile = accountProfile(inp);" in js
-    assert "0.32 + 0.6 * d / n), profile, siteOf);" in js                  # and it is what the batches are sent with
+    assert "0.32 + 0.6 * d / n), profile, siteOf, extraOf);" in js                  # and it is what the batches are sent with
     assert 'id="tryLonger"' in js and 'S.preset = "last90"' in js
 
 
@@ -168,7 +169,7 @@ def test_the_negative_tables_show_total_cost_next_to_the_wasted_part():
         assert m, name + " not found in the page script"
         return m.group(0)
 
-    src = "\n".join(grab(n) for n in ("esc", "money", "num", "none", "hint", "tbl", "planHtml", "negRow", "paneNegs"))
+    src = "\n".join(grab(n) for n in ("esc", "money", "num", "none", "hint", "tbl", "planHtml", "whyOf", "negRow", "paneNegs"))
     harness = (
         "const Plan = require(" + json.dumps(os.path.join(JS, "sqr_plan.js")) + "); const S = { currency: 'USD' }; const fmtConv = v => String(v); const where = n => 'Account'; const source = n => 'rule';\n" + src + "\n"
         "const n1 = { text: 'free trial', matchType: 'Phrase', reason: 'freebie', examples: ['free trial pump'], cost: 120.5, wasted: 80.25, clicks: 30, terms: 4, conversions: 3, risks: [], level: 'Account' };\n"
@@ -195,7 +196,7 @@ def test_every_table_calls_the_money_column_cost():
         assert m, name + " not found in the page script"
         return m.group(0)
 
-    src = "\n".join(grab(n) for n in ("esc", "money", "num", "none", "hint", "tbl", "planHtml", "paneCheck", "paneReview"))
+    src = "\n".join(grab(n) for n in ("esc", "money", "num", "none", "hint", "tbl", "planHtml", "whyOf", "paneCheck", "paneReview"))
     harness = (
         "const Plan = require(" + json.dumps(os.path.join(JS, "sqr_plan.js")) + "); const S = { currency: 'USD' }; const fmtConv = v => String(v); const where = n => 'Account';\n" + src + "\n"
         "const n = { text: 'free trial', matchType: 'Phrase', reason: 'r', risks: ['converted'], collateral: { n: 0, ex: [] }, conflicts: [], cost: 42.5, conversions: 2 };\n"
@@ -242,7 +243,7 @@ def test_the_website_comparison_is_drawn_where_a_site_was_read_and_nowhere_else(
         assert m, name + " not found in the page script"
         return m.group(0)
 
-    src = "\n".join(grab(n) for n in ("esc", "money", "num", "plural", "none", "hint", "tbl", "planHtml", "where", "pillClass", "rowClass", "siteHtml", "paneCheck", "paneAll"))
+    src = "\n".join(grab(n) for n in ("esc", "money", "num", "plural", "none", "hint", "tbl", "planHtml", "where", "pillClass", "rowClass", "siteHtml", "whyOf", "paneCheck", "paneAll"))
     harness = (
         "const Plan = require(" + json.dumps(os.path.join(JS, "sqr_plan.js")) + "); const S = { currency: 'USD' }; const fmtConv = v => String(v);"
         "const BY = { rule: 'rule', model: 'model' };\n" + src + "\n"
@@ -260,3 +261,44 @@ def test_the_website_comparison_is_drawn_where_a_site_was_read_and_nowhere_else(
     assert "the website says “Pediatric &lt;Dentistry&gt;”" in check and "the website names it" in check
     assert "<th>Not on the website</th>" in every and "<td>veneers, faraway</td>" in every
     assert bare_panel == "" and "Not on the website" not in bare_every
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node is not installed")
+def test_the_business_brief_is_drawn_with_everything_escaped_and_the_notes_as_saved():
+    js = read(PAGE)
+
+    def grab(name):
+        m = re.search(r"^(?:function " + name + r"\b[^\n]*\}$|function " + name + r"\b.*?^\}|const " + name + r" = [^\n]*;$)", js, re.S | re.M)
+        assert m, name + " not found in the page script"
+        return m.group(0)
+
+    src = "\n".join(grab(n) for n in ("esc", "plural", "hint", "ago", "NOTE_FIELDS", "briefList", "paintBrief"))
+    harness = (
+        "const box = {}; const $id = () => box; const S = { acct: { isGroup: false } };\n" + src + "\n"
+        "const bad = '<img src=x onerror=1>';\n"
+        "S.brief = { brief: { business: bad, serves: bad, sells: [bad], brandsCarried: [], notOffered: [bad], competitors: [bad], confirm: [bad] }, sources: { website: bad, adLines: 2 },\n"
+        "  warnings: [bad], notes: { competitors: ['</textarea>' + bad], notes: bad, by: bad, at: '2026-01-01T00:00:00Z' } };\n"
+        "paintBrief(); const full = box.innerHTML; S.brief = { brief: null, warnings: ['why not'] }; paintBrief(); const none = box.innerHTML;\n"
+        "S.acct = { isGroup: true }; paintBrief();\n"
+        "process.stdout.write(JSON.stringify([full, none, box.hidden, box.innerHTML]));"
+    )
+    out = subprocess.run(["node", "-e", harness], capture_output=True, text=True, timeout=30)
+    assert out.returncode == 0, out.stderr
+    full, none, hidden, group = json.loads(out.stdout)
+    assert "<img" not in full and full.count("&lt;img src=x onerror=1&gt;") >= 9
+    assert full.count("</textarea>") == 6                                    # one per field: a saved entry cannot close its box
+    assert "Brands it carries" not in full                                   # an empty list is not headed
+    assert "No brief yet" in none and "why not" in none and 'data-note="neverBlock"' in none
+    assert hidden is True and group == ""
+
+
+def test_the_workbook_says_what_to_do_with_every_row_and_why():
+    js = read(PAGE)
+    for head in ('"Keyword Status"', '"Why"', '"Flag"', '"Negative Recommendation"', '"Positive Recommendation"', '"Where To Add"', '"Client Review Terms"', '"What the business is"'):
+        assert head in js, head
+
+
+def test_the_run_takes_the_teams_lists_and_says_when_they_did_not_arrive():
+    js = read(PAGE)
+    assert "const known = await briefForRun();" in js and "classify, team, status: setStatus" in js
+    assert "your lists were not applied as rules in this run" in js and ".concat(unapplied)" in js

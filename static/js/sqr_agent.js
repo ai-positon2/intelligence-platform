@@ -23,19 +23,19 @@ const fmtConv = Core.fmtConv;
 const CLASSIFY_URL = BASE + "/sqr/classify";
 const BATCH = 40, PARALLEL = 3;
 
-async function classifyBatch(rulesetId, account, batch, profile, site){
+async function classifyBatch(rulesetId, account, batch, profile, site, extra){
   const ctl = new AbortController();
-  const t = setTimeout(() => ctl.abort(), 90000);
+  const t = setTimeout(() => ctl.abort(), 115000);
   try {
     const res = await fetch(CLASSIFY_URL, { method: "POST", credentials: "same-origin", signal: ctl.signal,
-      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ruleset: rulesetId, account: account, terms: batch, profile: profile || undefined, site: site ? site(batch) : undefined }) });
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify(Object.assign({ ruleset: rulesetId, account: account, terms: batch, profile: profile || undefined, site: site ? site(batch) : undefined }, extra ? extra(batch) : {})) });
     const j = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(j.error || ("classify answered " + res.status));
     return j.results || {};
   } finally { clearTimeout(t); }
 }
 
-async function classifyPending(ruleset, account, terms, progress, profile, site){
+async function classifyPending(ruleset, account, terms, progress, profile, site, extra){
   const out = {}, failures = [];
   const batches = [];
   for (let i = 0; i < terms.length; i += BATCH) batches.push(terms.slice(i, i + BATCH));
@@ -43,7 +43,7 @@ async function classifyPending(ruleset, account, terms, progress, profile, site)
   async function worker(){
     while (next < batches.length){
       const b = batches[next++];
-      try { Object.assign(out, await classifyBatch(ruleset.id, account, b, profile, site)); }
+      try { Object.assign(out, await classifyBatch(ruleset.id, account, b, profile, site, extra)); }
       catch (e) { failures.push(e.message || String(e)); }
       done += b.length;
       progress(done, terms.length);
@@ -61,7 +61,7 @@ async function classifyPending(ruleset, account, terms, progress, profile, site)
 // =====================================================================
 // State
 // =====================================================================
-const S = { acct: null, preset: "last30", range: P.presetRange("last30"), data: null, loading: 0, rulesManual: false, currency: "USD", ran: null, site: null, siteWait: null };
+const S = { acct: null, preset: "last30", range: P.presetRange("last30"), data: null, loading: 0, rulesManual: false, currency: "USD", ran: null, site: null, siteWait: null, brief: null, briefWait: null };
 let current = "generic", orb = null, lastResult = null;
 const files = { terms: null, keywords: null, negs: null }, meta = { terms: null, keywords: null, negs: null };
 const PRESETS = [{id:"last7",label:"Last 7 days"},{id:"last14",label:"Last 14 days"},{id:"last30",label:"Last 30 days"},{id:"last90",label:"Last 90 days"}];
@@ -230,7 +230,7 @@ async function load(force){
   if (!S.acct) return;
   const seq = ++loadSeq, acct = S.acct; S.loading++; S.data = null; lastResult = null;
   $id("dlBtn").disabled = true; $id("results").innerHTML = ""; $id("dataLine").innerHTML = ""; $id("staleBar").hidden = true; clearNotice();
-  S.site = null; S.siteWait = null; paintSite();
+  S.site = null; S.siteWait = null; paintSite(); S.brief = null; S.briefWait = null; paintBrief();
   setLive("Reading " + acct.name + " from Google Ads…"); refreshReady();
   const url = BASE + "/sqr/data?account=" + encodeURIComponent(acct.id) + "&start=" + S.range.start + "&end=" + S.range.end + (force ? "&refresh=1" : "");
   try {
@@ -265,7 +265,58 @@ function loadSite(acct, force, seq){
   S.siteWait = fetch(url, { credentials: "same-origin" }).then(r => r.json().catch(() => ({})).then(j => r.ok ? j : { status: "failed", notes: [j.error || ("the server answered " + r.status)] }))
     .catch(() => ({ status: "failed", notes: ["the server could not be reached"] }))
     .then(j => { if (seq === loadSeq) { S.site = j; paintSite(); } return j; });
+  // the business brief reads the website too, so it starts once that read is in
+  S.briefWait = S.siteWait.then(() => seq === loadSeq ? loadBrief(acct, force, seq) : null);
+  S.brief = { status: "reading" }; paintBrief();
 }
+
+// =====================================================================
+// What the business is (tracker/paid_sqr_brief.py), and what the team adds to it
+// =====================================================================
+const NOTE_FIELDS = [["brand", "Our own names and spellings"], ["competitors", "Competitors"], ["notSold", "Not sold or offered"], ["neverBlock", "Never add as a negative"], ["places", "Places served"]];
+function loadBrief(acct, force, seq){
+  if (acct.isGroup) { S.brief = null; paintBrief(); return Promise.resolve(null); }
+  const url = BASE + "/sqr/brief?account=" + encodeURIComponent(acct.id) + "&start=" + S.range.start + "&end=" + S.range.end + (force ? "&refresh=1" : "");
+  S.brief = { status: "reading" }; paintBrief();
+  return fetch(url, { credentials: "same-origin" }).then(r => r.json().catch(() => ({})).then(j => r.ok ? j : { brief: null, warnings: [j.error || ("the server answered " + r.status)] }))
+    .catch(() => ({ brief: null, warnings: ["The server could not be reached, so the business brief was not written."] }))
+    .then(j => { if (seq === loadSeq) { S.brief = j; paintBrief(); } return j; });
+}
+function briefList(label, items){ return items && items.length ? '<p class="sq-bf"><b>' + label + '</b> ' + esc(items.join(", ")) + '</p>' : ""; }
+function paintBrief(){
+  const el = $id("briefBox"), w = S.brief;
+  if (!w || !S.acct || S.acct.isGroup) { el.hidden = true; el.innerHTML = ""; return; }
+  el.hidden = false;
+  if (w.status === "reading") { el.innerHTML = '<div class="sq-data-in"><b>The business:</b> reading its ads, products, locations, website and your notes, to work out what it sells…</div>'; return; }
+  const b = w.brief, n = w.notes || {}, src = w.sources || {};
+  const from = [src.website ? "its website (" + esc(src.website) + ")" : "", src.adLines ? plural(src.adLines, "ad line") : "", src.products ? "its shopping feed" : "",
+    src.places ? plural(src.places, "targeted place") : "", src.keywords ? plural(src.keywords, "keyword") : ""].filter(Boolean).join(", ");
+  el.innerHTML = '<div class="sq-data-in"><b>What Claude knows about this business</b>' +
+    (b ? '<p class="sq-bf">' + esc(b.business) + '</p>' + briefList("Sells:", b.sells) + briefList("Brands it carries:", b.brandsCarried) + briefList("Does not offer:", b.notOffered) +
+        (b.serves ? '<p class="sq-bf"><b>Serves:</b> ' + esc(b.serves) + '</p>' : "") + briefList("Competitors:", b.competitors) +
+        (b.confirm && b.confirm.length ? '<p class="sq-bf"><b>Please confirm:</b></p><ul class="sq-warns">' + b.confirm.map(c => '<li>' + esc(c) + '</li>').join("") + '</ul>' : "") +
+        (from ? '<small class="sq-ex">Worked out from ' + from + '.</small>' : "")
+       : '<p class="sq-bf">No brief yet: searches are judged from the account\'s own data.</p>') +
+    (w.warnings || []).map(x => '<small class="sq-ex">' + esc(x) + '</small>').join("") +
+    '<details class="sq-ref"><summary>Correct it, or add what it should know</summary>' +
+      hint("Saved for this account and applied on every run: your names count as brand, your competitors as competitors, anything not sold becomes a negative, and a word you protect is never blocked without a check. One entry per line.") +
+      '<div class="sq-notes">' + NOTE_FIELDS.map(f => '<label><span>' + f[1] + '</span><textarea rows="3" data-note="' + f[0] + '">' + esc((n[f[0]] || []).join("\n")) + '</textarea></label>').join("") +
+      '<label class="wide"><span>Anything else it should know</span><textarea rows="3" maxlength="1500" data-note="notes">' + esc(n.notes || "") + '</textarea></label></div>' +
+      '<button type="button" class="pm-btn-ghost" id="notesSave">Save and update</button> <span class="sq-status" id="notesMsg">' + (n.at ? "Last saved by " + esc(n.by || "the team") + ", " + esc(ago(n.at)) : "") + '</span>' +
+    '</details></div>';
+}
+$id("briefBox").addEventListener("click", async e => {
+  if (!e.target.closest("#notesSave") || !S.acct) return;
+  const notes = {}; $id("briefBox").querySelectorAll("[data-note]").forEach(t => { notes[t.dataset.note] = t.value; });
+  const acct = S.acct, seq = loadSeq, btn = e.target.closest("#notesSave"), msg = $id("briefBox").querySelector("#notesMsg");
+  btn.disabled = true; msg.textContent = "Saving…";
+  try {
+    const r = await fetch(BASE + "/sqr/notes", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ account: acct.id, notes: notes }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || ("The server answered " + r.status));
+    if (seq === loadSeq) { toast("Saved. Updating what Claude knows…"); S.briefWait = loadBrief(acct, false, seq); }
+  } catch (err) { btn.disabled = false; msg.textContent = err.message || String(err); }
+});
 function paintSite(){
   const el = $id("siteLine"), w = S.site;
   if (!w) { el.hidden = true; el.innerHTML = ""; return; }
@@ -405,19 +456,43 @@ async function siteForRun(){
   }
   return S.site && S.site.status === "ok" ? S.site : null;
 }
+async function briefForRun(){
+  if (files.terms || !S.briefWait) return null;
+  if (S.brief && S.brief.status === "reading") {
+    setStatus("Working out what the business sells…", 0.03);
+    await Promise.race([S.briefWait, new Promise(res => setTimeout(() => res(null), 110000))]);
+  }
+  return S.brief && S.brief.status !== "reading" ? S.brief : null;
+}
+// Per term: the campaigns it showed in and what it did, so it is judged where it happened.
+function termContext(rows){
+  const by = new Map();
+  rows.forEach(r => {
+    const k = Core.normText(r.term); let e = by.get(k);
+    if (!e) { e = { campaigns: [], clicks: 0, conversions: 0 }; by.set(k, e); }
+    if (r.campaign && e.campaigns.length < 3 && e.campaigns.indexOf(r.campaign) < 0) e.campaigns.push(r.campaign);
+    e.clicks += +r.clicks || 0; e.conversions += +r.conversions || 0;
+  });
+  return by;
+}
 async function runAnalysis(){
   const inp = inputs();
   inp.site = await siteForRun();
+  const known = await briefForRun();
+  const team = known && known.team ? known.team : null;
+  const unapplied = !team && !files.terms && S.acct && !S.acct.isGroup ? ["The business brief and your saved notes did not arrive in time, so your lists were not applied as rules in this run. Run again in a minute."] : [];
+  const about = termContext(inp.rows), accountId = !files.terms && S.acct && !S.acct.isGroup ? S.acct.id : undefined;
+  const extraOf = batch => ({ accountId: accountId, context: Object.fromEntries(batch.map(t => [t, about.get(Core.normText(t))]).filter(e => e[1])) });
   const auto = current === "generic";
   const profile = accountProfile(inp);
   const ix = Core.siteIndex(inp.site);
   // per batch, the words of each term the website never uses
   const siteOf = ix ? batch => { const missing = {}; batch.forEach(t => { const m = Core.siteCheck(ix, t).missing; if (m.length) missing[t] = m.slice(0, 6); }); return { domain: ix.domain, missing }; } : null;
   const ruleset = auto ? Core.autoRuleset({ name: inp.account, keywords: inp.keywords }) : RULESETS[current];
-  S.ran = { from: inp.from, account: inp.account, range: files.terms ? null : S.data.range, warnings: files.terms ? [] : (S.data.warnings || []), notes: files.terms ? [] : (S.data.notes || []),
-    site: inp.site ? { domain: inp.site.domain, pages: (inp.site.pages || []).filter(p => p.status === "ok").length } : null };
-  const classify = terms => classifyPending(ruleset, inp.account, terms, (d, n) => setStatus("Model: " + d.toLocaleString() + " / " + n.toLocaleString() + " terms the rules couldn't settle", 0.32 + 0.6 * d / n), profile, siteOf);
-  return Core.analyze(ruleset, inp.rows, { keywords: inp.keywords, negatives: inp.negatives, accountName: inp.account, site: inp.site, classify, status: setStatus });
+  S.ran = { from: inp.from, account: inp.account, range: files.terms ? null : S.data.range, warnings: files.terms ? [] : (S.data.warnings || []).concat(unapplied), notes: files.terms ? [] : (S.data.notes || []),
+    site: inp.site ? { domain: inp.site.domain, pages: (inp.site.pages || []).filter(p => p.status === "ok").length } : null, brief: known && known.brief ? known.brief : null };
+  const classify = terms => classifyPending(ruleset, inp.account, terms, (d, n) => setStatus("Model: " + d.toLocaleString() + " / " + n.toLocaleString() + " terms the rules couldn't settle", 0.32 + 0.6 * d / n), profile, siteOf, extraOf);
+  return Core.analyze(ruleset, inp.rows, { keywords: inp.keywords, negatives: inp.negatives, accountName: inp.account, site: inp.site, classify, team, status: setStatus });
 }
 document.addEventListener("keydown", e => {
   if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !$id("runBtn").disabled && $id("overlay").hidden) { e.preventDefault(); $id("runBtn").click(); }
@@ -449,6 +524,7 @@ const MIX = [["Relevant", "c-rel"], ["Competitor", "c-comp"], ["Not Relevant", "
 const BY = { rule: "rule", model: "model", fallback: "fallback", skipped: "not read" };
 
 function where(n){ return n.level === "Campaign" ? "Campaign: " + n.campaign : n.level; }
+const whyOf = n => (n.why ? '<small class="sq-ex">' + esc(n.why) + '</small>' : '') + (n.wider ? '<small class="sq-ex">wider option: phrase \u201c' + esc(n.wider) + '\u201d</small>' : '');
 function source(n){ return n.implied ? "spent, no conversions" : n.by === "model" ? "model" : n.by === "mixed" ? "rules + model" : "rule"; }
 function tbl(h, rows){ return '<div class="pm-scroll"><table><thead><tr>' + h.map(x => '<th' + (x[1] ? ' class="r"' : '') + '>' + x[0] + '</th>').join("") + '</tr></thead><tbody>' + rows + '</tbody></table></div>'; }
 const none = t => '<p class="pm-empty">' + (t || "None found.") + '</p>';
@@ -470,6 +546,11 @@ function renderResults(r){
   if (s.overLimit) warn += '<div class="sq-warn">' + plural(s.overLimit, "term row") + ' that cost money ' + (s.overLimit === 1 ? "was" : "were") + ' not read by the model: a run reads at most ' + Core.MODEL_CAP.toLocaleString() +
     ' terms, the costliest first (' + money(s.notReviewedSpend) + ' of spend is in the rows left unread, marked Not reviewed). A shorter range or one account at a time reads them all.</div>';
   (ran.warnings || []).forEach(w => { warn += '<div class="sq-warn">' + esc(w) + '</div>'; });
+  if (s.unchecked) warn += '<div class="sq-warn">' + plural(s.unchecked, "term row") + ' matched only by a service word ' + (s.unchecked === 1 ? "was" : "were") + ' not confirmed by the model (over the limit, or a batch failed), so ' + (s.unchecked === 1 ? "it is" : "they are") + ' not in the priority keywords.</div>';
+  const f = s.flags || {}, flagged = [];
+  if (f.irrelevantConverted) flagged.push(plural(f.irrelevantConverted, "search") + " judged irrelevant but converted (check with the client)");
+  if (f.highSpend) flagged.push(plural(f.highSpend, "search") + " over " + money(Core.HIGH_SPEND) + " with no conversion (check tracking before cutting)");
+  if (f.highPerformer) flagged.push(plural(f.highPerformer, "high performer") + " not yet an exact keyword");
   const skippedBits = [];
   if (r.negativesSkipped) skippedBits.push(num(r.negativesSkipped) + " negative suggestions the account already has or that did not spend");
   const ks = r.keywordsSkipped || {};
@@ -487,7 +568,7 @@ function renderResults(r){
     '<div class="sq-kpis">' + kpi(num(s.uniqueTerms), "distinct terms (" + num(N) + " rows)") + kpi(money(s.totalSpend), "spend") + kpi(fmtConv(s.totalConv).toLocaleString(), "conversions") +
       kpi(money(s.wastedSpend), "spent on not-relevant terms that never converted") + kpi(s.relevantSpendPct == null ? "–" : s.relevantSpendPct + "%", "of spend on relevant terms") +
       kpi(r.priorityNegatives.length, r.priorityNegatives.length === 1 ? "priority negative" : "priority negatives") + kpi(reviewCount, reviewCount === 1 ? "negative to check first" : "negatives to check first") + kpi(r.priorityKeywords.length, r.priorityKeywords.length === 1 ? "priority keyword" : "priority keywords") + '</div>' +
-    (skippedBits.length ? hint("Left out: " + skippedBits.join("; ") + ".") : "") + siteHtml(r) +
+    (flagged.length ? hint("<b>Flags:</b> " + flagged.join("; ") + ".") : "") + (skippedBits.length ? hint("Left out: " + skippedBits.join("; ") + ".") : "") + siteHtml(r) +
     '<div class="sq-tabs">' + tab("negs", "Priority negatives", r.priorityNegatives.length) + tab("check", "Check before blocking", reviewCount) + tab("kws", "Priority keywords", r.priorityKeywords.length) +
       tab("review", "Client review", r.clientReview.reduce((a, c) => a + c.count, 0)) + tab("all", "Every term", N) + '</div>' +
     '<div id="panes">' + paneNegs(r) + paneCheck(r) + paneKws(r) + paneReview(r) + paneAll(r) + '</div>' + howRanked() + '</div>';
@@ -509,15 +590,17 @@ function siteHtml(r){
 }
 function howRanked(){
   return '<details class="sq-ref"><summary>How these are decided and ranked</summary><ul class="sq-how">' +
+    '<li><b>The business</b>: before any search is judged, Claude writes down what the business sells, the brands it carries, what it does not offer and where it serves, from its ads, product feed, location targeting, keywords, website, the Master Agent and your notes. Your lists are applied as rules.</li>' +
+    '<li><b>Negatives</b> block the smallest word or phrase that makes a search wrong (competitors: the search, Exact). A word that would also stop a good search or a keyword is held for checking, and each search it was meant for is blocked exactly instead. A search matched only by a service word (another practice named "family dental") is confirmed by Claude.</li>' +
     '<li><b>Every term</b> goes through the account\'s own rules first. Words are matched as whole words, so "student" is not "dent". A term the rules cannot settle is read by Claude only if it was clicked, costliest first, up to ' + Core.MODEL_CAP.toLocaleString() + ' terms a run. A service word does not settle a term that also hints at jobs, schools, DIY, price shopping, a general question, pets, products or charity: those go to Claude too.</li>' +
     '<li><b>Priority negatives</b> are ranked by the money spent on those terms that never converted. A competitor or not-relevant term that did convert, a negative that would also stop a term judged relevant, one that would stop a keyword the account bids on, one that names a competitor the account bids on, and an account-wide competitor negative in an account that runs a competitor campaign are held back under Check before blocking. Only a negative with money actually wasted is a priority. A negative the account already has (at account level, in that campaign, or in a list attached to it) is not suggested again. A not-relevant term with no rule-given negative gets an exact negative in its campaign only if it spent at least 1 and never converted.</li>' +
-    '<li><b>Priority keywords</b> are relevant terms the account does not bid on, in campaigns that take keywords. The rows of a term in several ad groups are added together, and it is suggested for the ad group where it converted most. Tier 1 is at least one whole conversion; tier 2 is a partial conversion, or at least 3 clicks at a click rate of 5% or more. Ranked by tier, conversions, then clicks. Terms Google already marks as added or excluded are left out.</li>' +
+    '<li><b>Priority keywords</b> are relevant terms the account does not bid on (plurals count as the same keyword), in campaigns that take keywords; a brand search goes to the Brand campaign. The rows of a term in several ad groups are added together, and it is suggested for the ad group where it converted most. Tier 1 is at least one whole conversion; tier 2 is a partial conversion, or at least 3 clicks at a click rate of 5% or more. Ranked by tier, conversions, then clicks. Terms Google already marks as added or excluded are left out.</li>' +
     '<li><b>The website</b>: the account\'s own site (its Master Agent domain, else the site its ads paid most to reach) is read: the homepage, the pages its menu links to and the costliest landing pages, not careers, legal or log-in pages. Each search is marked with its words the site never uses, Claude is told those words and the names the site gives its pages, and a negative that would block something the site names as its own (a page, a menu item, a common phrase) is held under Check before blocking.</li>' +
     '<li><b>Client review</b> items are ordered by the money they cost.</li></ul></details>';
 }
 function negRow(n){
   return '<tr><td class="sq-term">' + esc(n.text) + (n.examples.length && n.examples[0] !== n.text ? '<small class="sq-ex">e.g. ' + esc(n.examples.slice(0, 2).join(", ")) + '</small>' : '') + '</td><td>' + esc(n.matchType) + '</td><td>' + esc(where(n)) +
-    '</td><td>' + esc(n.reason || "") + '<span class="sq-by">' + esc(source(n)) + '</span></td><td class="r num">' + money(n.cost) + '</td><td class="r num">' + money(n.wasted) + '</td><td class="r num">' + num(n.clicks) + '</td><td class="r num">' + fmtConv(n.conversions) + '</td><td class="r num">' + num(n.terms) + '</td></tr>';
+    '</td><td>' + esc(n.reason || "") + '<span class="sq-by">' + esc(source(n)) + '</span>' + whyOf(n) + '</td><td class="r num">' + money(n.cost) + '</td><td class="r num">' + money(n.wasted) + '</td><td class="r num">' + num(n.clicks) + '</td><td class="r num">' + fmtConv(n.conversions) + '</td><td class="r num">' + num(n.terms) + '</td></tr>';
 }
 function paneNegs(r){
   const ref = r.allNegatives.slice(0, 1000).map(n => '<tr><td class="sq-term">' + esc(n.text) + '</td><td>' + esc(n.matchType) + '</td><td>' + esc(where(n)) + '</td><td class="r num">' + money(n.cost, false) + '</td><td class="r num">' + money(n.wasted, false) + '</td><td class="r num">' + fmtConv(n.conversions) + '</td><td>' + (n.risks.length ? esc(n.risks.join(", ")) : "") + '</td></tr>').join("");
@@ -528,7 +611,7 @@ function paneNegs(r){
 }
 const PRIORITY_N = Core.PRIORITY;
 function paneCheck(r){
-  const rows = r.reviewNegatives.map(n => '<tr><td class="sq-term">' + esc(n.text) + '</td><td>' + esc(n.matchType) + '</td><td>' + esc(where(n)) + '</td><td>' + esc(n.reason || "") +
+  const rows = r.reviewNegatives.map(n => '<tr><td class="sq-term">' + esc(n.text) + '</td><td>' + esc(n.matchType) + '</td><td>' + esc(where(n)) + '</td><td>' + esc(n.reason || "") + whyOf(n) +
     '</td><td>' + n.risks.map(x => '<span class="pm-pill unclear">' + esc(x) + '</span>').join(" ") +
     (n.collateral.n ? '<small class="sq-ex">would also stop ' + esc(n.collateral.ex.join(", ")) + (n.collateral.n > n.collateral.ex.length ? " and " + (n.collateral.n - n.collateral.ex.length) + " more" : "") + '</small>' : '') +
     (n.conflicts.length ? '<small class="sq-ex">stops keyword ' + esc(n.conflicts.join(", ")) + '</small>' : '') +
@@ -537,7 +620,7 @@ function paneCheck(r){
     (rows ? tbl([["Negative"], ["Match"], ["Where"], ["Why"], ["Check"], ["Cost", 1], ["Conv", 1]], rows) : none()) + '</div>';
 }
 function paneKws(r){
-  const rows = r.priorityKeywords.map(k => '<tr><td class="sq-term">' + esc(k.term) + '</td><td>' + esc(k.assetType) + '</td><td>' + esc(k.matchType) + '</td><td>' + esc(k.whereToAdd) + '</td><td class="r num">' + fmtConv(k.conversions) +
+  const rows = r.priorityKeywords.map(k => '<tr><td class="sq-term">' + esc(k.term) + '</td><td>' + esc(k.assetType) + '</td><td>' + esc(k.matchType) + '</td><td>' + esc(k.whereToAdd) + (k.movedFrom && k.movedFrom.length ? '<small class="sq-ex">brand search, seen in ' + esc(k.movedFrom.join(", ")) + '</small>' : '') + '</td><td class="r num">' + fmtConv(k.conversions) +
     '</td><td class="r num">' + money(k.cost, false) + '</td><td class="r num">' + (k.cpa == null ? "–" : money(k.cpa, false)) + '</td><td class="r num">' + (k.ctr * 100).toFixed(1) + '%</td><td class="r num">' + num(k.clicks) + '</td><td class="r num">' + convRate(k.conversions, k.clicks) + '</td><td><span class="pm-pill ' + (k.tier === 1 ? "ok" : "under") + '">Tier ' + k.tier + '</span></td></tr>').join("");
   const ref = r.allKeywords.slice(PRIORITY_N).map(k => '<tr><td class="sq-term">' + esc(k.term) + '</td><td>' + esc(k.assetType) + '</td><td class="r num">' + fmtConv(k.conversions) + '</td><td class="r num">' + money(k.cost, false) + '</td><td class="r num">' + convRate(k.conversions, k.clicks) + '</td></tr>').join("");
   return '<div class="pane" id="pane-kws" hidden>' + planHtml(Plan.keywordPlan(r)) + hint("Relevant terms the account does not bid on yet. Tier 1 converted at least once; tier 2 drew clicks at a good click rate (or a partial conversion). Ranked by tier, conversions, then clicks.") +
@@ -552,7 +635,8 @@ function paneAll(r){
   const sorted = r.rows.slice().sort((a, b) => b.cost - a.cost || b.clicks - a.clicks);
   const site = !!r.summary.site;
   const rows = sorted.slice(0, 500).map(x => '<tr class="' + rowClass(x._det.status) + '"><td class="sq-term">' + esc(x.term) + '</td><td>' + esc(x.campaign) + '</td><td class="r num">' + money(x.cost, false) + '</td><td class="r num">' + fmtConv(x.conversions) +
-    '</td><td><span class="pm-pill ' + pillClass(x._det.status) + '">' + esc(x._det.status) + '</span></td><td>' + esc(x._det.subtype || "") + '<span class="sq-by">' + esc(BY[x._det.by] || x._det.by || "") + '</span></td>' +
+    '</td><td><span class="pm-pill ' + pillClass(x._det.status) + '">' + esc(x._det.status) + '</span></td><td>' + esc(x._det.subtype || "") + '<span class="sq-by">' + esc(BY[x._det.by] || x._det.by || "") + '</span>' + (x._det.reason ? '<small class="sq-ex">' + esc(x._det.reason) + '</small>' : '') +
+    (x.flags || []).map(f => '<span class="pm-pill unclear">' + esc(f) + '</span>').join(" ") + '</td>' +
     (site ? '<td>' + esc(x.site && x.site.missing.length ? x.site.missing.join(", ") : "") + '</td>' : '') + '</tr>').join("");
   return '<div class="pane" id="pane-all" hidden>' + tbl([["Term"], ["Campaign"], ["Cost", 1], ["Conv", 1], ["Status"], ["Why"]].concat(site ? [["Not on the website"]] : []), rows) +
     (r.rows.length > 500 ? '<p class="pm-panel-s" style="margin-top:10px">Showing the 500 that cost the most of ' + r.rows.length.toLocaleString() + ' term rows. The workbook has every one.</p>' : "") + '</div>';
@@ -564,22 +648,37 @@ $id("dlBtn").addEventListener("click", () => {
   const add = (name, aoa) => XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), name);
   const w = n => n.campaign ? n.campaign : "";
   const sw = r.summary.site, notOn = x => x.site ? x.site.missing.join(", ") : "";
-  add("SQR Analysis", [["Search Term", "Campaign", "Ad Group", "Clicks", "Impr.", "Cost", "Conversions", "Classification", "Subtype", "Decided by", ...(sw ? ["Words Not On The Website"] : [])],
-    ...r.rows.map(x => [x.term, x.campaign, x.adGroup, x.clicks, x.impressions, x.cost, fmtConv(x.conversions), x._det.status, x._det.subtype || "", BY[x._det.by] || x._det.by || "", ...(sw ? [notOn(x)] : [])])]);
+  // one row per term row: what Google says of it, the verdict and why, and what to do about it in both directions
+  const kwOf = new Map(); r.allKeywords.forEach(k => kwOf.set(k.key, k));
+  const statusOf = x => /EXCLUDED/.test(x.status) ? "Excluded" : /ADDED/.test(x.status) ? "Added" : "Not Added";
+  const negOf = x => x.neg ? (x.neg.risks.length ? "Check first: " : "") + (x.neg.matchType === "Exact" ? "[" + x.neg.text + "]" : "\"" + x.neg.text + "\"") + " " + x.neg.matchType + ", " + where(x.neg) : "None";
+  const posOf = x => { const k = kwOf.get(x.key);
+    if (/ADDED/.test(x.status)) return statusOf(x) === "Excluded" ? "Excluded in account" : "Already added";
+    if (statusOf(x) === "Excluded") return "Excluded in account";
+    if (x._det.status !== "Relevant") return "";
+    if (k) return (k.assetType === "Keyword" ? "Add " + k.matchType : "Add as search theme") + ", tier " + k.tier + (x._det.unchecked ? " (check first)" : "");
+    return "No: already bid on, blocked, or too little data"; };
+  add("SQR Analysis", [["Search Term", "Keyword Status", "Campaign", "Ad Group", "Clicks", "Impr.", "Cost", "Conversions", "Classification", "Subtype", "Why", "Flag", "Negative Recommendation", "Positive Recommendation", "Where To Add", "Decided by", ...(sw ? ["Words Not On The Website"] : [])],
+    ...r.rows.map(x => { const k = kwOf.get(x.key), pos = posOf(x);
+      return [x.term, statusOf(x), x.campaign, x.adGroup, x.clicks, x.impressions, x.cost, fmtConv(x.conversions), x._det.status, x._det.subtype || "", x._det.reason || "", (x.flags || []).join("; "), negOf(x), pos,
+        k && /^Add/.test(pos) ? k.whereToAdd : "", BY[x._det.by] || x._det.by || "", ...(sw ? [notOn(x)] : [])]; })]);
   add("Summary", [["Metric", "Value"], ["Account", ran.account || ""], ["Range", ran.range ? ran.range[0] + " to " + ran.range[1] : ""], ["Data from", ran.from || ""], ["Currency", S.currency], ["Not compared", (ran.notes || []).join(" ")],
-    ["Account ruleset", r.ruleset.label], ["Term rows", r.summary.totalRows], ["Distinct terms", r.summary.uniqueTerms], ["Total spend", r.summary.totalSpend.toFixed(2)],
+    ["Account ruleset", r.ruleset.label], ["What the business is", ran.brief ? ran.brief.business : ""], ["Sells", ran.brief ? ran.brief.sells.join(", ") : ""], ["To confirm with the client", ran.brief ? ran.brief.confirm.join(" | ") : ""],
+    ["Irrelevant but converted (terms)", (r.summary.flags || {}).irrelevantConverted || 0], ["High spend, no conversions (terms)", (r.summary.flags || {}).highSpend || 0], ["High performers not exact (terms)", (r.summary.flags || {}).highPerformer || 0], ["Term rows", r.summary.totalRows], ["Distinct terms", r.summary.uniqueTerms], ["Total spend", r.summary.totalSpend.toFixed(2)],
     ["Total conversions", fmtConv(r.summary.totalConv)], ["Spend on not-relevant terms with no conversions", r.summary.wastedSpend.toFixed(2)], ["Spend on competitor terms", r.summary.competitorSpend.toFixed(2)],
     ["Share of spend on relevant terms %", r.summary.relevantSpendPct == null ? "" : r.summary.relevantSpendPct], ["Relevant rows %", r.summary.relevantPct],
     ["Rows settled by rules", r.summary.byRule], ["Rows settled by the model", r.summary.byModel], ["Rows the model failed on (fallback)", r.summary.fallback],
     ["Rows not read (no clicks, or over the review limit)", r.summary.skipped],
     ["Website compared", sw ? sw.domain + " (" + sw.pagesRead + " pages read)" : "none"], ...(sw ? [["Spend on searches using words the website never uses", sw.missingSpend.toFixed(2)]] : []), ...(Plan.saving(r, ran.range, v => money(v)) ? [["What the priority negatives are worth", Plan.saving(r, ran.range, v => money(v))]] : []), ...Object.entries(r.summary.byStatus)]);
   const negHead = ["Negative Text", "Match Type", "Level", "Campaign", "Reason", "Decided by", "Wasted Spend", "Total Cost", "Clicks", "Conversions", "Distinct Terms"];
-  const negRowX = n => [n.text, n.matchType, n.level, w(n), n.reason, source(n), n.wasted.toFixed(2), n.cost.toFixed(2), n.clicks, fmtConv(n.conversions), n.terms];
+  const negRowX = n => [n.text, n.matchType, n.level, w(n), n.reason + (n.why ? ": " + n.why : "") + (n.wider ? " (wider option: phrase \"" + n.wider + "\")" : ""), source(n), n.wasted.toFixed(2), n.cost.toFixed(2), n.clicks, fmtConv(n.conversions), n.terms];
   add("Negatives to Add (Priority)", [negHead, ...r.priorityNegatives.map(negRowX)]);
   add("Negatives to Check First", [[...negHead, "Why check", "Would also stop", "Stops keyword", "What The Website Says"], ...r.reviewNegatives.map(n => [...negRowX(n), n.risks.join("; "), n.collateral.ex.join("; "), n.conflicts.join("; "), n.siteName || ""])]);
   add("New Keywords to Add (Priority)", [["Term", "Asset Type", "Suggested Match Type", "Add To Level", "Where To Add", "Tier", "Conversions", "Cost / Conv", "CTR", "Clicks", "Cost", "Conv Rate"],
     ...r.priorityKeywords.map(k => [k.term, k.assetType, k.matchType, k.addLevel, k.whereToAdd, k.tier, fmtConv(k.conversions), k.cpa == null ? "" : k.cpa.toFixed(2), (k.ctr * 100).toFixed(2) + "%", k.clicks, k.cost.toFixed(2), convRate(k.conversions, k.clicks)])]);
   add("Client Review Required", [["Issue Type", "Rows", "Cost", "Conversions", "Costliest Example Terms"], ...r.clientReview.map(c => [c.subtype, c.count, c.cost.toFixed(2), fmtConv(c.conversions), c.examples.join("; ")])]);
+  const reviewRows = r.rows.filter(x => x._det.status === "Client Review").sort((a, b) => b.cost - a.cost);
+  add("Client Review Terms", [["Search Term", "Campaign", "Cost", "Conversions", "Issue Type", "Why"], ...reviewRows.map(x => [x.term, x.campaign, x.cost, fmtConv(x.conversions), x._det.subtype || "", x._det.reason || ""])]);
   add("All Negatives (Reference)", [[...negHead, "Check"], ...r.allNegatives.map(n => [...negRowX(n), n.risks.join("; ")])]);
   if (sw) add("Words Not On The Website", [["Word", "Searches", "Cost", "Clicks", "Conversions"], ...sw.top.map(e => [e.word, e.terms, e.cost.toFixed(2), e.clicks, fmtConv(e.conversions)])]);
   add("All Keywords (Reference)", [["Term", "Asset Type", "Match Type", "Where To Add", "Tier", "Conversions", "CTR", "Clicks", "Cost", "Conv Rate"], ...r.allKeywords.map(k => [k.term, k.assetType, k.matchType, k.whereToAdd, k.tier, fmtConv(k.conversions), (k.ctr * 100).toFixed(2) + "%", k.clicks, k.cost.toFixed(2), convRate(k.conversions, k.clicks)])]);
