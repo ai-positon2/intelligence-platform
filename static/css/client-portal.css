@@ -433,17 +433,20 @@ button.dd-item{ width:100%; border:0; background:none; font-family:inherit; text
 [data-theme="light"] .metarow a{ color:color-mix(in srgb,var(--brand) 45%,#0b1430) !important }
 [data-theme="light"] :is(.card .role,.card .more,.det .role,.trip .t,.setup .subx,.setup .mini .mt){ color:color-mix(in srgb,var(--ac) 45%,#0b1430) }
 [data-theme="light"] :is(.hero,.card,.trip,.hbox,.panel,.setup-card,.denied-card){ background:#fff; backdrop-filter:none; -webkit-backdrop-filter:none }
-[data-theme="light"] .hero h1 .g{ background:none; color:color-mix(in srgb,var(--brand) 55%,#0b1430) }
+[data-theme="light"] .hero{ background:color-mix(in srgb,var(--brand) 13%,#fff); border-color:color-mix(in srgb,var(--brand) 32%,#fff); box-shadow:0 1px 2px rgba(30,40,80,.04),0 14px 32px -24px rgba(30,40,80,.35) }
+[data-theme="light"] .hero h1 .g{ background:none; color:color-mix(in srgb,var(--brand) 48%,#0b1430) }
 [data-theme="light"] .hero-brand{ background:#151b2e; border-color:#151b2e; backdrop-filter:none }
-[data-theme="light"] .card{ border-color:color-mix(in srgb,var(--ac) 30%,#dfe4f0); box-shadow:0 8px 24px -14px rgba(30,40,80,.22) }
-[data-theme="light"] .card:hover{ border-color:var(--ac); box-shadow:0 14px 34px -16px rgba(30,40,80,.34) }
+[data-theme="light"] .card{ background:color-mix(in srgb,var(--ac) 5%,#fff); border-color:color-mix(in srgb,var(--ac) 30%,#dfe4f0); box-shadow:0 1px 2px rgba(30,40,80,.05),0 12px 26px -18px rgba(30,40,80,.34) }
+[data-theme="light"] .card:hover{ background:color-mix(in srgb,var(--ac) 8%,#fff); border-color:var(--ac); box-shadow:0 2px 4px rgba(30,40,80,.06),0 20px 36px -18px rgba(30,40,80,.42) }
+[data-theme="light"] :is(.trip,.hbox,.panel,.setup-card,.denied-card,.limit-card){ box-shadow:0 1px 2px rgba(30,40,80,.05),0 12px 28px -18px rgba(30,40,80,.24) }
+[data-theme="light"] :is(.card,.det,.dhead,.setup) .cicon,[data-theme="light"] .btn-primary{ box-shadow:0 6px 12px -8px rgba(30,40,80,.45) }
 [data-theme="light"] .card::before{ background:var(--ac) }
 [data-theme="light"] .card .cruns-track{ background:rgba(18,26,54,.1) }
 [data-theme="light"] :is(.card .cruns-top.at-cap b,.p2bar .eruns.at-cap){ color:#b91c1c }
 [data-theme="light"] .status.live{ color:#14532d }
 [data-theme="light"] .status.soon{ color:#713f12 }
 [data-theme="light"] :is(.tag,.btn-ghost,.tabbtn:not(.active),.setup .mini .m,.sb-toggle,.p2bar .eruns){ background:#f5f7fc }
-[data-theme="light"] :is(.card .cicon,.det .cicon,.dhead .cicon,.setup .cicon,.limit-card .li,.btn-primary){ box-shadow:none }
+[data-theme="light"] .limit-card .li{ box-shadow:none }
 [data-theme="light"] .limit-card{ background:#fff; border-color:#f3b9b9 }
 [data-theme="light"] .h-row:hover{ background:#f0f3fa }
 [data-theme="light"] :is(.kwtable td,.md td){ border-bottom-color:rgba(18,26,54,.08) }
