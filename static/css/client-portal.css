@@ -116,6 +116,7 @@ svg{display:block}
 .dd-item{ display:flex; align-items:center; gap:10px; padding:10px 11px; border-radius: var(--radius-sm); font-size:13px; color:var(--tx2) }
 .dd-item:hover{ background:rgba(255,255,255,.05); color:var(--tx) }
 .dd-item.danger:hover{ background:rgba(251,113,133,.12); color:#fb7185 }
+button.dd-item{ width:100%; border:0; background:none; font-family:inherit; text-align:left; cursor:pointer }
 .dd-item-icon{ font-size:13px; width:16px; text-align:center }
 
 /* ══════════ dashboard content ══════════ */
@@ -262,7 +263,6 @@ svg{display:block}
   padding:6px 12px; border-radius:var(--radius-pill); border:1px solid var(--line); background:rgba(255,255,255,.03); white-space:nowrap }
 .p2bar .eruns.at-cap{ color:#fb7185; border-color:rgba(251,113,133,.3); background:rgba(251,113,133,.08) }
 /* light mode: the internal bar's light colours */
-[data-theme="light"] body{ background:#eef1f8 }
 [data-theme="light"] .embed-frame{ background:#eef1f8 }
 [data-theme="light"] .p2bar{ background:#fff; border-bottom-color:rgba(18,26,54,.10) }
 [data-theme="light"] .p2bar-trail{ border-left-color:rgba(18,26,54,.14) }
@@ -408,3 +408,48 @@ svg{display:block}
   .cards{ grid-template-columns:1fr }
   .tb-chip.hide-sm{ display:none }
 }
+
+/* ══════════ light mode ══════════
+   The dark look above stays as it is. Here: the shared colours, then every place that carries its own.
+   Flat surfaces, no tinted gradients or glows. Logos are white artwork, so they sit on a dark tile. */
+[data-theme="light"]{ --bg:#eef1f8; --tx:#17213a; --tx2:#4d5680; --tx3:#5c6688; --line:rgba(18,26,54,.12); --ok:#15803d; --warn:#a16207; color-scheme:light }
+[data-theme="light"] body{ background:#eef1f8 }
+[data-theme="light"] :is(.sidebar,.tb){ background:#fff; backdrop-filter:none; -webkit-backdrop-filter:none }
+[data-theme="light"] .sb-brand img{ box-sizing:content-box; margin:-6px -9px; padding:6px 9px; border-radius:var(--radius-md); background:#151b2e; filter:none }
+[data-theme="light"] .sb-client{ background:color-mix(in srgb,var(--brand) 9%,#fff) }
+[data-theme="light"] .sb-client .st{ color:color-mix(in srgb,var(--brand) 48%,#0b1430); filter:none }
+[data-theme="light"] .sb-item:not(.ag) .si{ background:rgba(18,26,54,.06) }
+[data-theme="light"] .sb-item .sdot{ box-shadow:none }
+[data-theme="light"] .sb-item:hover{ background:rgba(18,26,54,.05) }
+[data-theme="light"] .sb-item.active{ background:color-mix(in srgb,var(--brand) 16%,#fff); color:#0b1430 }
+[data-theme="light"] .sb-foot a.sfo:hover,[data-theme="light"] .dd-item.danger:hover{ color:#b91c1c; background:rgba(220,38,38,.08) }
+[data-theme="light"] :is(.tb-search,.hsearch){ background:#f5f7fc }
+[data-theme="light"] .tb-search:focus-within{ background:#fff }
+[data-theme="light"] .user-pill{ border-color:rgba(18,26,54,.12) }
+[data-theme="light"] .user-dropdown{ background:#fff; box-shadow:0 24px 60px -18px rgba(30,40,80,.3) }
+[data-theme="light"] .dd-item:hover{ background:rgba(18,26,54,.06) }
+[data-theme="light"] :is(.sect h2,.hero h1,.card h3,.det h1,.section-h,.hwrap h1,.dhead h1,.panel h3,.md h1,.md h2,.md h3,.md h4,.setup h2,.denied h1,.limit-card h2){ color:#0f1830 }
+[data-theme="light"] :is(.sect .eyebrow,.hero .eyebrow,.h-empty a,.urllist a){ color:color-mix(in srgb,var(--brand) 45%,#0b1430) }
+[data-theme="light"] .metarow a{ color:color-mix(in srgb,var(--brand) 45%,#0b1430) !important }
+[data-theme="light"] :is(.card .role,.card .more,.det .role,.trip .t,.setup .subx,.setup .mini .mt){ color:color-mix(in srgb,var(--ac) 45%,#0b1430) }
+[data-theme="light"] :is(.hero,.card,.trip,.hbox,.panel,.setup-card,.denied-card){ background:#fff; backdrop-filter:none; -webkit-backdrop-filter:none }
+[data-theme="light"] .hero h1 .g{ background:none; color:color-mix(in srgb,var(--brand) 55%,#0b1430) }
+[data-theme="light"] .hero-brand{ background:#151b2e; border-color:#151b2e; backdrop-filter:none }
+[data-theme="light"] .card{ border-color:color-mix(in srgb,var(--ac) 30%,#dfe4f0); box-shadow:0 8px 24px -14px rgba(30,40,80,.22) }
+[data-theme="light"] .card:hover{ border-color:var(--ac); box-shadow:0 14px 34px -16px rgba(30,40,80,.34) }
+[data-theme="light"] .card::before{ background:var(--ac) }
+[data-theme="light"] .card .cruns-track{ background:rgba(18,26,54,.1) }
+[data-theme="light"] :is(.card .cruns-top.at-cap b,.p2bar .eruns.at-cap){ color:#b91c1c }
+[data-theme="light"] .status.live{ color:#14532d }
+[data-theme="light"] .status.soon{ color:#713f12 }
+[data-theme="light"] :is(.tag,.btn-ghost,.tabbtn:not(.active),.setup .mini .m,.sb-toggle,.p2bar .eruns){ background:#f5f7fc }
+[data-theme="light"] :is(.card .cicon,.det .cicon,.dhead .cicon,.setup .cicon,.limit-card .li,.btn-primary){ box-shadow:none }
+[data-theme="light"] .limit-card{ background:#fff; border-color:#f3b9b9 }
+[data-theme="light"] .h-row:hover{ background:#f0f3fa }
+[data-theme="light"] :is(.kwtable td,.md td){ border-bottom-color:rgba(18,26,54,.08) }
+[data-theme="light"] .warn{ border-color:#ecd28a; background:#fdf6e0; color:#713f12 }
+[data-theme="light"] .md mark.new-ins{ background:#dcf5e5; color:#14532d }
+[data-theme="light"] .setup-card::before{ display:none }
+[data-theme="light"] .denied .mk{ box-sizing:content-box; margin:-6px auto 14px; padding:6px 9px; border-radius:var(--radius-md); background:#151b2e; filter:none }
+[data-theme="light"] .sb-overlay{ background:rgba(18,26,54,.35) }
+@media (max-width:900px){ [data-theme="light"] .sidebar:not(.open){ box-shadow:none } }

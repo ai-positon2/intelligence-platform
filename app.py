@@ -3976,7 +3976,7 @@ def _client_agent_use(client_slug, agent_slug):
                                embed_url=("" if limit_reached else ext),
                                serp_origin=_SERP_BASE, ext_origin=ext_origin,
                                user=user, is_dashboard=False,
-                               is_external=True,
+                               is_external=True, themed=limit_reached,
                                runs_used=runs_used, run_cap=cap,
                                limit_reached=limit_reached)
     # Same per-agent, per-account run cap as /app (Agent Runs sheet is shared, so a
@@ -3986,7 +3986,7 @@ def _client_agent_use(client_slug, agent_slug):
     embed_url = "" if limit_reached else (_app_embed_url(agent) if agent.get("connected") else "")
     return render_template("client_embed.html", client=client, agent=agent,
                            embed_url=embed_url, serp_origin=_SERP_BASE, user=user,
-                           is_dashboard=False,
+                           is_dashboard=False, themed=not embed_url,      # the tool itself is dark only; the "limit" and "in setup" pages are ours
                            runs_used=runs_used, run_cap=cap, limit_reached=limit_reached)
 
 def _client_agent_dashboard(client_slug, agent_slug):

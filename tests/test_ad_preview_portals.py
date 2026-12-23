@@ -1,5 +1,6 @@
 """Every Ad Dashboard client has a signed-in portal page at /<name>/ that passes its ad previews through."""
 import os
+import re
 
 os.environ.setdefault("GOOGLE_CLIENT_ID", "x")
 os.environ.setdefault("GOOGLE_CLIENT_SECRET", "x")
@@ -108,3 +109,34 @@ def test_the_framed_dashboard_follows_the_same_choice(slug, agent):
     assert "/static/js/theme.js?v=2" in html
     js = open(os.path.join(os.path.dirname(appmod.__file__), "static", "js", "theme.js"), encoding="utf-8").read()
     assert "addEventListener('storage'" in js  # how the frame hears of a switch made outside it
+
+
+@pytest.mark.parametrize("path", ["/tealium", "/tealium/agents/ad-previews", "/northstaranesthesia", "/northstaranesthesia/agents/keyword-finder"])
+def test_the_welcome_and_about_pages_have_the_switch(path):
+    html = _signed_in().get(path).data.decode()
+    assert 'class="appshell"' in html
+    assert "P2toggleTheme(event)" in html and 'id="p2ThemeLabel"' in html and "/static/js/theme.js" in html
+    assert "/p2/" not in html and 'href="/p2' not in html
+
+
+def test_our_own_pages_in_the_frame_view_have_the_switch_and_a_dark_only_tool_does_not():
+    tool = _portal_bar("northstaranesthesia", "keyword-finder", embed_url="https://tool.example/x", themed=False)
+    setup = _portal_bar("northstaranesthesia", "keyword-finder", embed_url="", themed=True)
+    assert "P2toggleTheme" not in tool and "P2toggleTheme" in setup
+
+
+def test_the_tool_page_is_dark_and_its_limit_page_follows_the_choice(monkeypatch):
+    monkeypatch.setattr(appmod, "_app_embed_url", lambda a: "https://tool.example/x")
+    path = "/northstaranesthesia/agents/keyword-finder/use"
+    monkeypatch.setattr(appmod, "_agent_run_counts", lambda e: {})
+    assert "P2toggleTheme" not in _signed_in().get(path).data.decode()
+    monkeypatch.setattr(appmod, "_agent_run_counts", lambda e: {"keyword-finder": 10 ** 6})
+    limit = _signed_in().get(path).data.decode()
+    assert "Run limit reached" in limit and "P2toggleTheme" in limit
+
+
+def test_every_portal_page_loads_the_same_styles():
+    root = os.path.join(os.path.dirname(appmod.__file__), "templates")
+    seen = {re.search(r"client-portal\.css\?v=(\d+)", open(os.path.join(root, f), encoding="utf-8").read()).group(1)
+            for f in ("client_base.html", "client_embed.html", "client_denied.html")}
+    assert len(seen) == 1
