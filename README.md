@@ -234,7 +234,7 @@ Every other day (from 09:00 IST) the platform checks that every agent is working
 sheet with the columns Agent Name, Check, Status, Comment (Working / Needs attention / Not working /
 Not checked, worst first). It opens each agent page in-process as a staff user (the pages are found
 from the routes, so a new agent is checked without editing anything), reads the Google Sheet or
-database behind a few agents, checks that the keys each agent needs are set and the database answers,
+database behind a few agents,
 compares every scheduled job's last saved run with how often it should run, and asks each client's Ad
 Previews service how old its page is. Read-only: no agent run is started, no API credits are spent.
 Recipients are saved on the page (or `QC_AGENT_RECIPIENTS`); the last run and its sheet are on the

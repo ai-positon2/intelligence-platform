@@ -3,14 +3,13 @@
 One row per check: Agent Name, Check, Status, Comment. Status is one of
 
     Working          the check passed
-    Needs attention  it works but something is late, missing or odd (a stale read, a key that is not set)
+    Needs attention  it works but something is late or odd (a stale read, a job that is a little overdue)
     Not working      it failed (a page that errors, a scheduled job that has not run, a service that does not answer)
     Not checked      the check could not run, and the comment says why
 
 What it looks at (all read-only: it never starts a run, spends API credits or posts anywhere except its own email):
     pages        every agent page, opened in-process as a signed-in staff member would (app.py hands in the caller)
-    data         the agents whose page reads a Google Sheet or the database: does the read answer
-    connections  the keys and credentials each agent needs are set, and the database answers
+    data         the agents whose page reads a Google Sheet or the database: does the read answer and is it recent
     schedules    each scheduled job's last run, from what the jobs saved, against how often it should run
     dashboards   the Ad Previews service of each client: does it answer and how old is the page it serves
 
@@ -102,7 +101,7 @@ def page_row(agent, path, call, expect=None, admin_only=False):
     return row(agent, check, FAILING if code >= 500 else ATTENTION, "%s answered %d." % (path, code))
 
 
-def data_row(agent, label, path, call, now, stamp_of=None, ok_hours=None, what="data"):
+def data_row(agent, label, path, call, now, stamp_of=None, ok_hours=None, what="data", fail_hours=None):
     """A data route that reads a Google Sheet or the database: it answers with JSON that carries no error; and, when stamp_of is given, the data is not stale."""
     check = label
     try:
@@ -116,57 +115,11 @@ def data_row(agent, label, path, call, now, stamp_of=None, ok_hours=None, what="
         return row(agent, check, FAILING, "The read answered with an error: %s" % str(body["error"])[:200])
     if stamp_of and ok_hours:
         stamp = stamp_of(body)
-        r = freshness(agent, check, stamp, now, ok_hours, what)
+        r = freshness(agent, check, stamp, now, ok_hours, what, fail_hours)
         if r["status"] == WORKING:
             r["comment"] = "The read answers. " + r["comment"]
         return r
     return row(agent, check, WORKING, "The read answers.")
-
-
-# ── connections ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-
-# (agent, check, the environment variables that must be set, what stops working without them)
-CONNECTIONS = (
-    ("Platform", "Sign-in with Google", ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "FLASK_SECRET_KEY"), "nobody can sign in"),
-    ("Platform", "Google service account (Sheets, Drive, email)", ("GOOGLE_SA_JSON",), "every agent that reads a Google Sheet stops reading"),
-    ("Platform", "Claude (Anthropic) key", ("ANTHROPIC_API_KEY",), "every agent that writes with Claude stops"),
-    ("Platform", "Slack bot", ("SLACK_BOT_TOKEN",), "alerts and digests are not posted"),
-    ("Contact Finder", "Apollo key", ("APOLLO_API_KEY",), "contact search and enrichment stop"),
-    ("Event & Conference Intelligence", "Worker keys (Claude, Apify, Unipile)", ("ANTHROPIC_API_KEY", "APIFY_API_TOKEN", "UNIPILE_API_KEY", "UNIPILE_DSN"), "the worker cannot run a job"),
-    ("Social Media Intelligence", "Apify token", ("APIFY_API_TOKEN",), "the platforms cannot be read"),
-    ("Paid Marketing (Google Ads agents)", "Google Ads credentials", ("GOOGLE_ADS_CLIENT_ID", "GOOGLE_ADS_CLIENT_SECRET", "GOOGLE_ADS_DEVELOPER_TOKEN", "GOOGLE_ADS_REFRESH_TOKEN"), "no Google Ads agent can read an account"),
-    ("Paid Marketing (Meta agents)", "Meta Ads token", ("META_ADS_ACCESS_TOKEN",), "no Meta agent can read an account"),
-    ("Client Dashboards", "McHale lead sources (WhatConverts)", ("WHATCONVERTS_API_TOKEN", "WHATCONVERTS_API_SECRET"), "the McHale Performance Dashboard shows no leads"),
-    ("Client Dashboards", "Inspire data feed", ("INSPIRE_DATA_DUMP_ID",), "the Inspire Performance Dashboard shows no data"),
-    ("Monitors", "Scheduled-run secret", ("MONITOR_ALERT_SECRET",), "the GitHub back-up runs are refused"),
-)
-
-
-def connection_rows(env, problems=None):
-    """problems: {check label: a function returning None or a sentence}, for the checks that can say more than "set" (Google Ads, Meta)."""
-    out = []
-    for agent, check, names, consequence in CONNECTIONS:
-        missing = [n for n in names if not str(env.get(n) or "").strip()]
-        if missing:
-            out.append(row(agent, check, ATTENTION, "Not set: %s. Without it %s." % (", ".join(missing), consequence)))
-            continue
-        extra = (problems or {}).get(check)
-        problem = None
-        if extra:
-            try:
-                problem = extra()
-            except Exception as e:                                                              # noqa: BLE001
-                problem = "could not be tested (%s)" % str(e)[:120]
-        out.append(row(agent, check, ATTENTION, str(problem)[:300]) if problem else row(agent, check, WORKING, "Set."))
-    return out
-
-
-def database_row(ping):
-    try:
-        ping()
-    except Exception as e:                                                                      # noqa: BLE001
-        return row("Platform", "Database (Postgres)", FAILING, "Does not answer: %s" % str(e)[:200])
-    return row("Platform", "Database (Postgres)", WORKING, "Answers.")
 
 
 # ── scheduled jobs ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
