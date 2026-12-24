@@ -1,0 +1,43 @@
+name: Agent QC
+
+# The back-up for the QC agent that checks every agent on the platform and emails an Excel status sheet every other day. The platform's own timer starts it from 09:00 IST
+# (03:30 UTC); this only calls the secret-guarded address at 04:00, 06:30 and 09:00 UTC every day, and the platform ignores the call unless the last run is at least 47 hours old,
+# so it still runs every other day. The run happens on the platform; the call answers at once. Needs the same GitHub Actions secret as the other monitors, MONITOR_ALERT_SECRET.
+# The platform's address is the repository variable PLATFORM_BASE_URL (default https://intelligence.position2.com). A manual run with `force` checks now.
+
+on:
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'Run the check now even though it ran in the last two days'
+        type: boolean
+        default: false
+  schedule:
+    - cron: '0 4,9 * * *'
+    - cron: '30 6 * * *'   # back-up only (GitHub may start it late, or skip it)
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agent-qc
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Start the agent QC
+        env:
+          BASE_URL: ${{ vars.PLATFORM_BASE_URL || 'https://intelligence.position2.com' }}
+          SECRET: ${{ secrets.MONITOR_ALERT_SECRET }}
+          FORCE: ${{ github.event.inputs.force == 'true' && 'true' || 'false' }}
+        run: |
+          if [ -z "$SECRET" ]; then
+            echo "::error::The MONITOR_ALERT_SECRET secret is not set on this repository."
+            exit 1
+          fi
+          curl --fail-with-body --silent --show-error --max-time 60 --retry 3 --retry-delay 20 --retry-all-errors \
+            -X POST "${BASE_URL%/}/api/qc-agent/scheduled" \
+            -H "X-Monitor-Secret: $SECRET" -H "Content-Type: application/json" -d "{\"force\": $FORCE}"
+          echo

@@ -27,7 +27,7 @@ def test_the_menu_does_not_link_market_radar():
 
 def test_the_rest_of_the_admin_menu_is_still_there():
     html = _menu(ADMIN)
-    for link in ("internal-usage", "external-usage", "client-usage", "agent-feedback", "anonymous-traffic",
+    for link in ("internal-usage", "external-usage", "client-usage", "agent-feedback", "qc-agent", "anonymous-traffic",
                  "public-page-analytics", "public-agent-usage", "access-requests"):
         assert "/p2/admin/" + link in html
 
