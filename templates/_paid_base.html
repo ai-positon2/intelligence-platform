@@ -15,7 +15,7 @@
   <link rel="stylesheet" href="/static/css/aurora-app.css?v=3">
   <script src="/static/js/aurora.js?v=1" defer></script>
   <link rel="stylesheet" href="/static/css/thinking-orb.css">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/paid_marketing.css') }}?v=84">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/paid_marketing.css') }}?v=85">
   {% block head %}{% endblock %}
 </head>
 <body>
@@ -71,6 +71,7 @@
     document.addEventListener('click',function(e){ var m=document.getElementById('userMenu'); if(m&&!m.contains(e.target)){document.getElementById('userPill').classList.remove('open');document.getElementById('userDropdown').classList.remove('open');} });
     document.addEventListener('keydown',function(e){ if(e.key==='Escape'){document.getElementById('userPill').classList.remove('open');document.getElementById('userDropdown').classList.remove('open');} });
   </script>
+  <script src="{{ url_for('static', filename='js/pm_goals.js') }}?v=1"></script>
   {% block scripts %}{% endblock %}
   <script src="{{ url_for('static', filename='js/page_track.js') }}?v=1" data-title="{{ self.title() }}" data-email="{{ user.email if user else '' }}"></script>
   {% include '_paid_kpal.html' %}

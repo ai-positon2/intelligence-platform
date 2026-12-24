@@ -165,7 +165,7 @@ PAID_API_AGENTS = {
     "adcopy": "Ad Copy & Creative Generator", "adstrength": "Ad Strength Analysis", "alerthub": "Alert Hub",
     "anomaly": "Spend Anomaly Alert", "assets": "Asset Coverage Audit", "audiences": "Audience Segment Analysis",
     "audit": "Account Audit", "brandis": "Brand IS Monitor", "brandspend": "Brand Spend Alert",
-    "business": "Business Research", "calls": "Call Transcript Analyzer", "changes": "Change History",
+    "business": "Business Research", "calls": "Call Transcript Analyzer", "changes": "Change History", "goals": "Goals vs Actual",
     "compete": "Competitor Analysis", "convgoal": "Conversion Goal Alert", "copycheck": "Ad Copy Checker",
     "creative": "Creative & Asset Health", "creative-analysis": "Creative Analysis",
     "dailytodo": "Client Feedback Agent", "disapproved": "Disapproved Ads Tracker", "domains": "Unknown Domains Alert",

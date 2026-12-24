@@ -462,8 +462,7 @@ function detail(a){
   k.push(["Spend / day",m0(a.currentDaily)]);
   if(!a.ambiguous) k.push(["Needs / day",m0(a.requiredDaily)]);
   k.push(["Budget / day",m0(a.budgetDaily)],["Used",pc(a.utilisation)],["Active days left",String(a.daysLeft)],
-         ["Conversions",String(a.conv)],["CPA",a.cpa!=null?m0(a.cpa):"–"]);
-  if(a.targetCpa) k.push(["Target CPA",m0(a.targetCpa)]);
+         ["Conversions",String(a.conv)],["CPA",(a.cpa!=null?m0(a.cpa):"–")+(a.targetCpa?' <span class="dim">target '+m0(a.targetCpa)+"</span>":"")]);
   if(a.roas!=null) k.push(["ROAS",a.roas.toFixed(2)+"x"]);
   if(a.convValue) k.push(["Conv. value",m0(a.convValue)]);
   k.push(["Runs",esc(a.schedule)],["Channels",esc(a.channel||a.channels||"Google")]);

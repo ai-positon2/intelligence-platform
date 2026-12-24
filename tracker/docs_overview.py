@@ -139,6 +139,8 @@ PAID = {
              "line": "Follows how often top keywords show at the top of the page, week by week."},
             {"name": "Account Watch", "href": "/p2/paid-marketing/account-watch",
              "line": "Catches suspended accounts, spending limits nearly used and unexpected changes."},
+            {"name": "Goals vs Actual", "href": "/p2/paid-marketing/goals",
+             "line": "Holds every account against its monthly goals, from the team's goals doc."},
             {"name": "Change History", "href": "/p2/paid-marketing/change-history",
              "line": "Posts to Slack the changes made by anyone other than the account managers."},
             {"name": "Alert Hub", "href": "/p2/paid-marketing/alert-hub",

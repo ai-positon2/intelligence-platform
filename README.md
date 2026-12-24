@@ -242,6 +242,19 @@ page too. The platform's timer starts it; the workflow calls the secret-guarded
 `POST /api/qc-agent/scheduled` (`MONITOR_ALERT_SECRET`) as a back-up, and the platform keeps it
 to one run per 47 hours.
 
+#### Goals vs Actual
+`/p2/paid-marketing/goals` · `tracker/paid_goals.py` · `static/js/pm_goals.js` · `.github/workflows/paid-goals.yml`
+
+The team's goals doc (a Google Doc with one tab per client, read by the platform's service account through
+the Google Docs API, which must be enabled in its Google Cloud project) against the month so far: CPL,
+leads, budget and ROAS. Where the doc has no goal, the Pacing Desk's target CPA and allocation are used.
+`pm_goals.js` is on every page that extends `_paid_base.html`: a strip with target and current for the open
+account, and "target $45" beside every CPL / CPA label. The Master Agent, Vimi, the Client Feedback Agent
+and the daily to-do list get the goals in their prompts. On the 1st from 10:00 IST one Slack reminder names
+the clients whose goals are not updated (`GOALS_CHANNEL`, default #ppc-account-managers); the workflow calls
+the secret-guarded `POST /p2/paid-marketing/api/goals/scheduled` as a back-up. `GOALS_DOC_ID` points to
+another doc.
+
 ---
 
 ## Layout

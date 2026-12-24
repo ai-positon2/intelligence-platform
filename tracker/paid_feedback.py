@@ -37,6 +37,7 @@ from urllib.parse import urlencode
 
 import requests
 
+from . import paid_goals
 from . import paid_store as store
 from . import scheduled_ai
 
@@ -539,7 +540,9 @@ class Tools:
             run = store.get_snapshot(date_) if date_ else None
         except store.StoreUnavailable:
             run = None
-        return truncate(budget_snapshot(book, run, str(inp.get("client") or "")), 5000)
+        client = str(inp.get("client") or "")
+        goals = paid_goals.current_text(client, 2500)
+        return truncate(budget_snapshot(book, run, client), 5000) + ("\n\nGoals for this month:\n" + goals if goals else "")
 
     # Gmail ------------------------------------------------------------------
     def search_email(self, inp):
@@ -713,7 +716,7 @@ def instructions(today=None):
         "an em dash. Say plainly when a tool found nothing, rather than inventing an answer.\n\n"
         "You have at most %d rounds of tool calls per question, so make several independent calls "
         "in the same round rather than one at a time, and stop searching once you have enough "
-        "to answer." % MAX_TOOL_ROUNDS)
+        "to answer. " % MAX_TOOL_ROUNDS + paid_goals.RULE + " The targets are in get_budget_snapshot.")
 
 
 def restricted_instructions():

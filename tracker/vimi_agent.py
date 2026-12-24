@@ -45,7 +45,7 @@ _NO_THINKING = [False]            # the model refused the thinking parameter: do
 
 # ── the prompt ────────────────────────────────────────────────────────────────
 
-def instructions(*, roster, today=None, page="", account_view="", memories=(), export_format="", is_admin=False, email=""):
+def instructions(*, roster, today=None, page="", account_view="", memories=(), export_format="", is_admin=False, email="", goals=""):
     today = today or date.today().isoformat()
     parts = [
         "You are Vimi, the intelligence analyst of Position2, a B2B digital marketing agency (SEO and organic growth, paid media, paid social, content, brand and website, RevOps). "
@@ -103,6 +103,8 @@ def instructions(*, roster, today=None, page="", account_view="", memories=(), e
         parts.append("The person's email is %s (use it only to know who is asking)." % email)
     if memories:
         parts.append("SAVED MEMORIES (always apply these):\n" + "\n".join("- %s" % m for m in list(memories)[:30]))
+    if goals:
+        parts.append(goals)
     parts.append("THE ROSTER OF EVERY AGENT YOU CAN READ (id | title | what it holds)\n" + roster)
     return "\n\n".join(parts)
 

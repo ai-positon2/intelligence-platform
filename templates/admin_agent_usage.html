@@ -152,11 +152,13 @@ td.num{font-family:var(--mono);font-size:12px;color:var(--ink);white-space:nowra
     <input class="search" id="q" placeholder="Search a person or an agent" />
   </div>
 
+  <div id="since" class="note" style="display:none"></div>
+
   <div class="grid kpis" id="kpis"></div>
 
   <div class="sect"><h2>By agent <span class="muted" style="font-weight:400;font-size:11.5px">· click an agent to see who used it</span></h2>
     <div class="card" style="padding:6px"><div class="tbl-wrap"><table id="agents">
-      <thead><tr><th>Agent</th><th>People</th><th>Time</th><th>Sessions</th><th>Runs</th><th>Last used</th></tr></thead>
+      <thead><tr><th>Agent</th><th>People</th><th>Time</th><th>Sessions</th><th>Runs</th><th>Using since</th><th>Last used</th></tr></thead>
       <tbody></tbody></table></div></div>
   </div>
 
@@ -168,7 +170,7 @@ td.num{font-family:var(--mono);font-size:12px;color:var(--ink);white-space:nowra
 
   <div class="sect"><h2>By person <span class="muted" style="font-weight:400;font-size:11.5px">· click a person to see each agent and what they ran</span></h2>
     <div class="card" style="padding:6px"><div class="tbl-wrap"><table id="users">
-      <thead><tr><th>Person</th><th>Agents used</th><th>Time</th><th>Sessions</th><th>Runs</th><th>Last used</th></tr></thead>
+      <thead><tr><th>Person</th><th>Agents used</th><th>Time</th><th>Sessions</th><th>Runs</th><th>Using since</th><th>Last used</th></tr></thead>
       <tbody></tbody></table></div></div>
   </div>
 </div>
@@ -187,6 +189,15 @@ function initials(n){n=(n||'').trim();if(!n)return 'U';var p=n.split(/\s+/);retu
 function avatar(u){return '<div class="mavatar">'+esc(initials(u.name))+'</div>';}
 function who(u){return '<div class="who">'+avatar(u)+'<div class="nm"><b>'+esc(u.name)+'</b><small>'+esc(u.email)+'</small></div></div>';}
 function kcard(b,label,small){return '<div class="card kpi" style="cursor:default"><b>'+esc(b)+'</b><span>'+esc(label)+'</span>'+(small?'<small>'+esc(small)+'</small>':'')+'</div>';}
+function day(ts){var m=/^(\d{4})-(\d\d)-(\d\d)/.exec(ts||'');return m?+m[3]+' '+['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][m[2]-1]+' '+m[1]:'—';}
+function since(){
+  var me=(DATA.users||[]).filter(function(u){return u.email===DATA.me;})[0],el=document.getElementById('since');
+  el.style.display=me&&me.first?'block':'none';
+  if(!me||!me.first)return;
+  var f=me.agents.filter(function(a){return a.first;}).sort(function(x,y){return x.first<y.first?-1:1;})[0];
+  el.innerHTML='You have been using the agents since <b>'+day(me.first)+'</b>'+(f?', starting with '+esc(f.name):'')+'.'+(me.joined?' You first signed in on '+day(me.joined)+'.':'')+
+    (DATA.trackedSince?' The platform began recording use on '+day(DATA.trackedSince)+(me.first.slice(0,10)===DATA.trackedSince?', so you may have started earlier.':'.'):'');
+}
 var DATA=null,FILTER='all',Q='',USERS=[],AGENTS=[];
 
 function view(){
@@ -200,9 +211,9 @@ function view(){
   }).filter(Boolean);}
   var by={};
   us.forEach(function(u){u.agents.forEach(function(a){
-    var t=by[a.slug]||(by[a.slug]={slug:a.slug,name:a.name,secs:0,views:0,runs:0,people:[],where:{},last:''});
+    var t=by[a.slug]||(by[a.slug]={slug:a.slug,name:a.name,secs:0,views:0,runs:0,people:[],where:{},first:'',last:''});
     t.secs+=a.secs;t.views+=a.views;t.runs+=a.runs;t.people.push({u:u,a:a});
-    (a.where||[]).forEach(function(w){t.where[w]=1;});if(a.last>t.last)t.last=a.last;
+    (a.where||[]).forEach(function(w){t.where[w]=1;});if(a.last>t.last)t.last=a.last;if(a.first&&(!t.first||a.first<t.first))t.first=a.first;
   });});
   USERS=us;AGENTS=Object.keys(by).map(function(k){return by[k];}).sort(function(x,y){return y.secs-x.secs||y.runs-x.runs;});
   var secs=us.reduce(function(s,u){return s+u.secs;},0),runs=us.reduce(function(s,u){return s+u.runs;},0),views=us.reduce(function(s,u){return s+u.views;},0);
@@ -215,8 +226,8 @@ function view(){
   var at=document.querySelector('#agents tbody');
   at.innerHTML=AGENTS.length?AGENTS.map(function(t,i){
     return '<tr class="memrow" onclick="openAgent('+i+')"><td><b style="color:var(--ink)">'+esc(t.name)+'</b><div class="where">'+esc(Object.keys(t.where).join(' · '))+'</div></td>'+
-      '<td class="num">'+t.people.length+'</td><td class="num">'+fmt(t.secs)+'</td><td class="num">'+t.views+'</td><td class="num">'+(t.runs||'—')+'</td><td class="muted">'+esc(t.last||'—')+'</td></tr>';
-  }).join(''):'<tr><td colspan="6" class="empty">No agent use yet</td></tr>';
+      '<td class="num">'+t.people.length+'</td><td class="num">'+fmt(t.secs)+'</td><td class="num">'+t.views+'</td><td class="num">'+(t.runs||'—')+'</td><td class="muted" style="white-space:nowrap">'+day(t.first)+'</td><td class="muted">'+esc(t.last||'—')+'</td></tr>';
+  }).join(''):'<tr><td colspan="7" class="empty">No agent use yet</td></tr>';
   var qs=(DATA.questions||[]).filter(function(x){
     if(FILTER!=='all'&&(FILTER==='staff')!==!!x.staff)return false;
     return !q||(x.name+' '+x.email+' '+x.question+' master agent').toLowerCase().indexOf(q)>=0;});
@@ -231,8 +242,8 @@ function view(){
   ut.innerHTML=us.length?us.map(function(u,i){
     var pills=u.agents.slice(0,6).map(function(a){return '<span class="agpill"><span class="dot" style="background:var(--cyan)"></span>'+esc(a.name)+' '+fmt(a.secs)+'</span>';}).join('')+(u.agents.length>6?'<span class="agpill">+'+(u.agents.length-6)+' more</span>':'');
     return '<tr class="memrow" onclick="openUser('+i+')"><td>'+who(u)+'</td><td><div class="agpills">'+pills+'</div></td>'+
-      '<td class="num">'+fmt(u.secs)+'</td><td class="num">'+u.views+'</td><td class="num">'+(u.runs||'—')+'</td><td class="muted">'+esc(u.last||'—')+'</td></tr>';
-  }).join(''):'<tr><td colspan="6" class="empty">Nobody matches</td></tr>';
+      '<td class="num">'+fmt(u.secs)+'</td><td class="num">'+u.views+'</td><td class="num">'+(u.runs||'—')+'</td><td class="muted" style="white-space:nowrap">'+day(u.first)+'</td><td class="muted">'+esc(u.last||'—')+'</td></tr>';
+  }).join(''):'<tr><td colspan="7" class="empty">Nobody matches</td></tr>';
 }
 function openD(head,body){
   document.getElementById('drawerHead').innerHTML=head;document.getElementById('drawerTline').innerHTML=body;
@@ -242,17 +253,17 @@ function resTag(r){if(!r)return '';var c=r==='Answered'?'ok':(r==='Running'?'':'
 function agentRow(title,a,sub){
   var ran=(a.ran||[]).length?'<ul class="ran">'+a.ran.slice(0,30).map(function(r){return '<li><div>'+esc(r.title)+(r.result&&r.result!=='Answered'?resTag(r.result):'')+'</div><span>'+esc((r.at||'').slice(0,16))+'</span></li>';}).join('')+'</ul>':'';
   return '<div class="dagrow"><div class="top2"><b>'+title+'</b><span>'+fmt(a.secs)+'</span></div>'+(sub||'')+
-    '<div class="meta"><span>'+a.views+' session'+(a.views===1?'':'s')+'</span><span>'+(a.runs?a.runs+' run'+(a.runs===1?'':'s'):'no runs reported')+'</span><span>last '+esc(a.last||'—')+'</span></div>'+ran+'</div>';
+    '<div class="meta"><span>'+a.views+' session'+(a.views===1?'':'s')+'</span><span>'+(a.runs?a.runs+' run'+(a.runs===1?'':'s'):'no runs reported')+'</span><span>since '+day(a.first)+'</span><span>last '+esc(a.last||'—')+'</span></div>'+ran+'</div>';
 }
 function openUser(i){
   var u=USERS[i];if(!u)return;
-  openD('<div class="top">'+avatar(u)+'<div><h3>'+esc(u.name)+'</h3><div class="em">'+esc(u.email)+' · '+fmt(u.secs)+' in agents</div></div></div>',
+  openD('<div class="top">'+avatar(u)+'<div><h3>'+esc(u.name)+'</h3><div class="em">'+esc(u.email)+' · '+fmt(u.secs)+' in agents · using since '+day(u.first)+(u.joined?' · first signed in '+day(u.joined):'')+'</div></div></div>',
     u.agents.map(function(a){return agentRow(esc(a.name),a,'<div class="where">'+esc((a.where||[]).join(' · '))+'</div>');}).join('')||'<div class="empty">Nothing recorded</div>');
 }
 function openAgent(i){
   var t=AGENTS[i];if(!t)return;
   var ps=t.people.slice().sort(function(x,y){return y.a.secs-x.a.secs;});
-  openD('<h3>'+esc(t.name)+'</h3><div class="em">'+ps.length+' people · '+fmt(t.secs)+' · '+t.views+' sessions · '+t.runs+' runs</div>',
+  openD('<h3>'+esc(t.name)+'</h3><div class="em">'+ps.length+' people · '+fmt(t.secs)+' · '+t.views+' sessions · '+t.runs+' runs · used since '+day(t.first)+'</div>',
     ps.map(function(p){return agentRow(esc(p.u.name),p.a,'<div class="where">'+esc(p.u.email)+'</div>');}).join(''));
 }
 function closeDrawer(){document.getElementById('overlay').classList.remove('open');document.getElementById('drawer').classList.remove('open');}
@@ -265,7 +276,7 @@ function load(force){
   var btn=document.getElementById('refreshBtn');if(btn)btn.textContent='…';
   fetch('/p2/admin/agent-usage/data'+(force?'?fresh=1':''),{cache:'no-store'}).then(function(r){return r.json();}).then(function(d){
     if(btn)btn.textContent='↻ Refresh';
-    DATA=d;
+    DATA=d;since();
     var note=document.getElementById('emptyNote');
     if(!d.configured){note.style.display='block';note.textContent='Sheets are not configured on this server (GOOGLE_SA_JSON or LOGIN_LOG_SHEET_ID is missing).';}
     else{note.style.display='none';}

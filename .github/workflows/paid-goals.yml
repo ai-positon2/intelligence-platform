@@ -1,0 +1,34 @@
+name: Goals check (1st of the month)
+
+# The back-up for the check of the team's goals doc. The platform's own timer runs it on the 1st from 10:00 IST (04:30 UTC) and posts one Slack reminder naming the clients whose
+# goals are not updated; this only calls the secret-guarded address on the 1st to the 3rd, and the platform ignores the call once the month was checked. Needs the same GitHub Actions
+# secret as the other monitors, MONITOR_ALERT_SECRET. The platform's address is the repository variable PLATFORM_BASE_URL (default https://intelligence.position2.com).
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 6,10 1-3 * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: paid-goals
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Start the goals check
+        env:
+          BASE_URL: ${{ vars.PLATFORM_BASE_URL || 'https://intelligence.position2.com' }}
+          SECRET: ${{ secrets.MONITOR_ALERT_SECRET }}
+        run: |
+          if [ -z "$SECRET" ]; then
+            echo "::error::The MONITOR_ALERT_SECRET secret is not set on this repository."
+            exit 1
+          fi
+          curl --fail-with-body --silent --show-error --max-time 60 --retry 3 --retry-delay 20 --retry-all-errors \
+            -X POST "${BASE_URL%/}/p2/paid-marketing/api/goals/scheduled" -H "X-Monitor-Secret: $SECRET"
+          echo

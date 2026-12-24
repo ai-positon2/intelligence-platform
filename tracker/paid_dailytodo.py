@@ -88,6 +88,7 @@ def prompt_for(am, accounts, done_texts, today, *, window="the last three days",
         "naming who did it, for example \"Monster Transmission: Review: Todd changed the daily budget, please check it\". "
         "Put the tasks first and the reviews after them, and never use a review for work this person must do themselves.\n\n"
         "Each item is ONE short sentence of at most 110 characters that starts with the account name, then a colon, and says what to do; "
+        "when it mentions a CPL or CPA, give the current value and the target (\"CPL $52 vs $45 target\"); "
         "leave out the dates, amounts and background unless they are the point, and never end a sentence with an ellipsis. Reply with ONLY this JSON and nothing else: "
         '{"items": ["...", "..."]}%s' % (today, am, "; ".join(accounts), window, MAX_PER_AM + 1, am, am, done + on_list)
     )
