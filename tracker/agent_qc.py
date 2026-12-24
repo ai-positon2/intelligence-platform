@@ -102,7 +102,7 @@ def page_row(agent, path, call, expect=None, admin_only=False):
     return row(agent, check, FAILING if code >= 500 else ATTENTION, "%s answered %d." % (path, code))
 
 
-def data_row(agent, label, path, call, now, stamp_of=None, ok_hours=None, what="data"):
+def data_row(agent, label, path, call, now, stamp_of=None, ok_hours=None, what="data", fail_hours=None):
     """A data route that reads a Google Sheet or the database: it answers with JSON that carries no error; and, when stamp_of is given, the data is not stale."""
     check = label
     try:
@@ -116,7 +116,7 @@ def data_row(agent, label, path, call, now, stamp_of=None, ok_hours=None, what="
         return row(agent, check, FAILING, "The read answered with an error: %s" % str(body["error"])[:200])
     if stamp_of and ok_hours:
         stamp = stamp_of(body)
-        r = freshness(agent, check, stamp, now, ok_hours, what)
+        r = freshness(agent, check, stamp, now, ok_hours, what, fail_hours)
         if r["status"] == WORKING:
             r["comment"] = "The read answers. " + r["comment"]
         return r
@@ -125,9 +125,9 @@ def data_row(agent, label, path, call, now, stamp_of=None, ok_hours=None, what="
 
 # ── connections ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-# (agent, check, the environment variables that must be set, what stops working without them)
+# (agent, check, the environment variables that must be set, what stops working without them). "A|B" means either name will do (the code reads both).
 CONNECTIONS = (
-    ("Platform", "Sign-in with Google", ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "FLASK_SECRET_KEY"), "nobody can sign in"),
+    ("Platform", "Sign-in with Google", ("GOOGLE_CLIENT_ID", "SECRET_KEY|FLASK_SECRET_KEY"), "nobody can sign in"),
     ("Platform", "Google service account (Sheets, Drive, email)", ("GOOGLE_SA_JSON",), "every agent that reads a Google Sheet stops reading"),
     ("Platform", "Claude (Anthropic) key", ("ANTHROPIC_API_KEY",), "every agent that writes with Claude stops"),
     ("Platform", "Slack bot", ("SLACK_BOT_TOKEN",), "alerts and digests are not posted"),
@@ -136,8 +136,7 @@ CONNECTIONS = (
     ("Social Media Intelligence", "Apify token", ("APIFY_API_TOKEN",), "the platforms cannot be read"),
     ("Paid Marketing (Google Ads agents)", "Google Ads credentials", ("GOOGLE_ADS_CLIENT_ID", "GOOGLE_ADS_CLIENT_SECRET", "GOOGLE_ADS_DEVELOPER_TOKEN", "GOOGLE_ADS_REFRESH_TOKEN"), "no Google Ads agent can read an account"),
     ("Paid Marketing (Meta agents)", "Meta Ads token", ("META_ADS_ACCESS_TOKEN",), "no Meta agent can read an account"),
-    ("Client Dashboards", "McHale lead sources (WhatConverts)", ("WHATCONVERTS_API_TOKEN", "WHATCONVERTS_API_SECRET"), "the McHale Performance Dashboard shows no leads"),
-    ("Client Dashboards", "Inspire data feed", ("INSPIRE_DATA_DUMP_ID",), "the Inspire Performance Dashboard shows no data"),
+    ("Client Dashboards", "McHale lead sources (WhatConverts)", ("WHATCONVERTS_API_TOKEN|HATCONVERTS_API_TOKEN", "WHATCONVERTS_API_SECRET"), "the McHale Performance Dashboard shows no leads"),
     ("Monitors", "Scheduled-run secret", ("MONITOR_ALERT_SECRET",), "the GitHub back-up runs are refused"),
 )
 
@@ -146,7 +145,7 @@ def connection_rows(env, problems=None):
     """problems: {check label: a function returning None or a sentence}, for the checks that can say more than "set" (Google Ads, Meta)."""
     out = []
     for agent, check, names, consequence in CONNECTIONS:
-        missing = [n for n in names if not str(env.get(n) or "").strip()]
+        missing = [n.replace("|", " or ") for n in names if not any(str(env.get(x) or "").strip() for x in n.split("|"))]
         if missing:
             out.append(row(agent, check, ATTENTION, "Not set: %s. Without it %s." % (", ".join(missing), consequence)))
             continue

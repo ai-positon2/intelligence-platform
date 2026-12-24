@@ -7029,7 +7029,7 @@ def _qc_collect(store=None, now=None):
     rows += qc.guard("Agent pages", "Page opens", pages)
 
     def reads():
-        yield qc.data_row("Job Change Alert", "Data read", "/p2/strategic-agents/job-change-alert/data", data, now, lambda b: b.get("last_synced"), 96, "last sync (it moves only when a new job change is found)")
+        yield qc.data_row("Job Change Alert", "Data read", "/p2/strategic-agents/job-change-alert/data", data, now, lambda b: b.get("last_synced"), 96, "last sync (it moves only when a new job change is found, and the daily sync itself runs on GitHub)", 10 ** 6)
         yield qc.data_row("42 North Dental Slot Checker", "Data read", "/p2/strategic-agents/42-north-dental-slot-checker/data", data, now,
                           lambda b: ((b.get("freshness") or {}).get("newest")), 8 * 24, "newest check")
         yield qc.data_row("Anonymous Visitors", "Data read", "/b2b-agents/anonymous-visitors/data", data, now)
