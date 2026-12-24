@@ -6933,12 +6933,272 @@ def _ccw_timer():
         time.sleep(60)
 
 
+# ── QC agent: every other day it checks that every agent is working and emails an Excel sheet (tracker/agent_qc.py) ──────────────────────
+# Agent Name, Check, Status, Comment. It opens each agent's page in-process (as a staff member would, like Vimi's route reader), reads the saved state of
+# the scheduled jobs, checks the keys and the database, and asks each client's Ad Previews service how old its page is. Read-only: it starts no run, spends no
+# API credits and posts nowhere but its own email. The platform's own timer starts it; agent-qc.yml is the back-up. Recipients are saved on the admin page
+# (/p2/admin/qc-agent), or QC_AGENT_RECIPIENTS.
+
+_QC_USER = {"email": "agent-qc@position2.com", "name": "QC agent"}
+_QC_EXPECT = {"/p2/strategic-agents/sentiment-pulse": 404}                          # withdrawn on purpose: its page answers 404
+_QC_NAMES = {"gsc-agent": "GSC Agent", "seo-aeo": "SEO & GEO Suite"}
+
+
+_QC_WORDS = {"Qa": "QA", "Linkedin": "LinkedIn", "Pr": "PR", "Gsc": "GSC", "Abm": "ABM", "Seo": "SEO", "Is": "IS", "Ai": "AI", "Gtm": "GTM"}
+
+
+def _qc_title(slug):
+    return _QC_NAMES.get(slug) or " ".join(_QC_WORDS.get(w, w) for w in slug.replace("-", " ").title().split())
+
+
+def _qc_pages():
+    """[(agent name, path, admin only)]: every agent page the platform serves, found from the routes themselves so a new agent is checked without touching this."""
+    from tracker import paid_monitors
+    out, seen = [], set()
+
+    def add(agent, path, admin=False):
+        if path not in seen:
+            seen.add(path)
+            out.append((agent, path, admin))
+    monitor_names = {m["page"]: m["label"] for m in paid_monitors.AGENTS.values()}
+    for rule in sorted(app.url_map.iter_rules(), key=lambda r: r.rule):
+        if "GET" not in rule.methods or rule.arguments:
+            continue
+        path = rule.rule
+        m = re.fullmatch(r"/p2/paid-marketing/([a-z0-9-]+)", path)
+        if m and m.group(1) != "api":
+            add(monitor_names.get(path) or "Paid Marketing · " + _qc_title(m.group(1)), path, m.group(1) in ADMIN_ONLY_PAID_AGENTS)
+            continue
+        m = re.fullmatch(r"/p2/strategic-agents/([a-z0-9-]+)", path)
+        if m:
+            add("Strategic Agents · " + _qc_title(m.group(1)), path)
+    for path, name in (("/p2/hub", "Hub"), ("/p2/paid-marketing", "Paid Marketing hub"), ("/p2/strategic-agents", "Strategic Agents hub"), ("/p2/seo-aeo", "SEO & GEO Suite")):
+        add(name, path)
+    add("Member app", "/app")
+    for a in _visible_app_agents():
+        if a.get("seo_slug") or a.get("external_url"):                                  # the connected ones: the rest are request-access cards, and each of those reads the sign-in sheets
+            add("Member app · " + a["name"], "/app/" + a["slug"])
+    for cslug, client in CLIENTS.items():
+        add("Client portal · " + client.get("name", cslug), "/" + cslug)
+        for a in _client_agents(client):
+            if a.get("connected"):
+                add("Client portal · %s · %s" % (client.get("name", cslug), a["name"]), "/%s/agents/%s" % (cslug, a["slug"]))
+    return out
+
+
+def _qc_callers():
+    c = app.test_client()
+    with c.session_transaction() as sess:
+        sess["google_user"] = dict(_QC_USER)
+
+    def page(path):
+        r = c.get(path)
+        return r.status_code, r.headers.get("Location", "")
+
+    def data(path):
+        r = c.get(path)
+        try:
+            return r.status_code, json.loads(r.get_data(as_text=True))
+        except ValueError:
+            return r.status_code, {}
+    return page, data
+
+
+def _qc_fetch_factory():
+    def fetch(url, client_env=""):
+        headers = {"User-Agent": "Position2 agent QC"}
+        pw = os.environ.get(client_env or "", "")
+        if pw:
+            headers["Authorization"] = "Basic " + base64.b64encode(("portal:" + pw).encode()).decode()
+        r = requests.get(url, headers=headers, timeout=25, allow_redirects=False)
+        return r.status_code, r.text if r.status_code == 200 else ""
+    return fetch
+
+
+def _qc_collect(store=None, now=None):
+    """Every check, as rows. A group of checks that crashes is one 'Not checked' row; it never ends the run."""
+    from tracker import agent_qc as qc, paid_monitors
+    store = store or _mon_store()
+    now = now or datetime.now(timezone.utc)
+    page, data = _qc_callers()
+    rows = []
+
+    def pages():
+        for agent, path, admin in _qc_pages():
+            yield qc.page_row(agent, path, page, expect=_QC_EXPECT.get(path), admin_only=admin)
+    rows += qc.guard("Agent pages", "Page opens", pages)
+
+    def reads():
+        yield qc.data_row("Job Change Alert", "Data read", "/p2/strategic-agents/job-change-alert/data", data, now, lambda b: b.get("last_synced"), 96, "last sync (it moves only when a new job change is found)")
+        yield qc.data_row("42 North Dental Slot Checker", "Data read", "/p2/strategic-agents/42-north-dental-slot-checker/data", data, now,
+                          lambda b: ((b.get("freshness") or {}).get("newest")), 8 * 24, "newest check")
+        yield qc.data_row("Anonymous Visitors", "Data read", "/b2b-agents/anonymous-visitors/data", data, now)
+        yield qc.data_row("LinkedIn Intelligence", "Data read", "/p2/strategic-agents/linkedin-intelligence/data", data, now)
+    rows += qc.guard("Agent data", "Data read", reads)
+
+    def conns():
+        from tracker import paid_gads, paid_meta
+        yield from qc.connection_rows(os.environ, {"Google Ads credentials": paid_gads.config_problem, "Meta Ads token": paid_meta.config_problem})
+        yield qc.database_row(lambda: store.state_get("qc:ping"))
+    rows += qc.guard("Platform", "Connections", conns)
+
+    def serp():
+        code, _body = _qc_fetch_factory()(_SERP_BASE + "/tools.json")
+        yield qc.row("SEO & GEO Suite", "SEO tools service answers", qc.WORKING if code == 200 else qc.FAILING, "%s/tools.json answered %d." % (_SERP_BASE, code))
+    rows += qc.guard("SEO & GEO Suite", "SEO tools service answers", serp)
+
+    rows += qc.guard("Monitors", "Last scheduled run", lambda: qc.monitor_rows(store.state_get, paid_monitors.AGENTS, now))
+    rows += qc.guard("Scheduled jobs", "Last scheduled run", lambda: qc.job_rows(store.state_get, now))
+
+    def worker():
+        from tracker import event_intel_jobs as ej
+        with ej.db() as conn, conn.cursor() as cur:
+            cur.execute("SELECT max(seen_at) FROM evi_workers")
+            seen = cur.fetchone()[0]
+        yield qc.worker_row(seen, now)
+    rows += qc.guard("Event & Conference Intelligence", "Worker running", worker)
+
+    def abm():
+        stats = json.loads((Path(__file__).parent / "data" / "weekly-stats.json").read_text(encoding="utf-8"))
+        yield qc.freshness("ABM Signal Tracker", "Weekly data refreshed", stats.get("generated_at"), now, 8 * 24, "weekly data")
+    rows += qc.guard("ABM Signal Tracker", "Weekly data refreshed", abm)
+
+    def previews():
+        fetch = _qc_fetch_factory()
+        clients = [(c.get("name", k), c["ad_preview_url"], c.get("ad_preview_password_env") or "") for k, c in CLIENTS.items() if c.get("ad_preview_url")]
+        yield from qc.ad_preview_rows([(n, u) for n, u, _e in clients], lambda url: fetch(url, next(e for _n, u, e in clients if u == url)), now)
+    rows += qc.guard("Ad Previews", "Service answers", previews)
+    return rows
+
+
+def _qc_run(trigger, base, force=False):
+    from tracker import agent_qc as qc, market_radar_deliver
+    store = _mon_store()
+    if not store.claim(qc.LOCK_KEY, 20 * 60):
+        return None
+    try:
+        now = datetime.now(timezone.utc)
+        rows = _qc_collect(store, now)
+        summary = qc.save(store, rows, now)
+        try:
+            summary["email"] = qc.send_report(market_radar_deliver, qc.recipients(store, os.environ), rows, now, base.rstrip("/") + "/p2/admin/qc-agent")
+        except Exception as e:                                                      # noqa: BLE001 (a mail failure is shown on the page, the run stays saved)
+            summary["email"] = "The email could not be sent: %s" % str(e)[:200]
+            log.warning("agent QC email (%s): %s", trigger, e)
+        last = store.state_get(qc.KEY) or {}
+        store.state_set(qc.KEY, dict(last, email=summary["email"], trigger=trigger))
+        return summary
+    except Exception as e:                                                          # noqa: BLE001
+        log.warning("agent QC failed (%s): %s", trigger, e)
+        return None
+    finally:
+        store.release(qc.LOCK_KEY)
+
+
+@app.route("/api/qc-agent/scheduled", methods=["POST"])
+def admin_qc_agent_scheduled():
+    """The scheduled run. No session: the monitors' shared secret in X-Monitor-Secret, and with MONITOR_ALERT_SECRET unset every call is refused. {"force": true} runs it now."""
+    import hmac
+    secret = os.environ.get("MONITOR_ALERT_SECRET", "")
+    given = request.headers.get("X-Monitor-Secret", "")
+    if not secret or not hmac.compare_digest(given.encode("utf-8"), secret.encode("utf-8")):
+        return jsonify(error="Forbidden."), 403
+    from tracker import agent_qc as qc
+    force = bool((request.get_json(silent=True) or {}).get("force"))
+    if not force and not qc.due(_mon_store(), datetime.now(timezone.utc)):
+        return jsonify(started=False, reason="Not due: it runs every other day, from 09:00 IST."), 200
+    base = _mon_base()
+    _mon_spawn(lambda: _qc_run("schedule", base, force))
+    return jsonify(started=True), 202
+
+
+@app.route("/p2/admin/qc-agent")
+@admin_required
+def admin_qc_agent():
+    return render_template("admin_qc_agent.html", user=_get_user())
+
+
+@app.route("/p2/admin/qc-agent/data")
+@admin_required
+def admin_qc_agent_data():
+    from tracker import agent_qc as qc
+    store = _mon_store()
+    try:
+        last = store.state_get(qc.KEY) or {}
+        runs = store.state_get(qc.RUNS_KEY) or []
+        saved = (store.state_get(qc.SETTINGS_KEY) or {}).get("emails") or []
+    except store.StoreUnavailable as e:
+        return jsonify(error=str(e)), 503
+    return jsonify(last={k: v for k, v in last.items() if k != "rows"}, rows=qc.ordered(last.get("rows") or []), runs=runs, emails=saved,
+                   envEmails=[e.strip() for e in os.environ.get("QC_AGENT_RECIPIENTS", "").split(",") if e.strip()], columns=list(qc.COLUMNS))
+
+
+@app.route("/p2/admin/qc-agent/run", methods=["POST"])
+@admin_required
+def admin_qc_agent_run():
+    if not request.is_json:
+        return jsonify(error="Send JSON."), 400
+    base = _mon_base()
+    _mon_spawn(lambda: _qc_run("admin", base, True))
+    return jsonify(started=True), 202
+
+
+@app.route("/p2/admin/qc-agent/settings", methods=["POST"])
+@admin_required
+def admin_qc_agent_settings():
+    from tracker import agent_qc as qc
+    if not request.is_json:
+        return jsonify(error="Send JSON."), 400
+    raw = (request.get_json(silent=True) or {}).get("emails") or []
+    emails = []
+    for e in raw if isinstance(raw, list) else str(raw).replace(";", ",").split(","):
+        e = str(e).strip().lower()
+        if e and e not in emails:
+            if not re.fullmatch(r"[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+", e):
+                return jsonify(error="%s is not an email address." % e[:80]), 400
+            emails.append(e)
+    if len(emails) > 20:
+        return jsonify(error="At most 20 recipients."), 400
+    _mon_store().state_set(qc.SETTINGS_KEY, {"emails": emails})
+    return jsonify(emails=emails)
+
+
+@app.route("/p2/admin/qc-agent/export")
+@admin_required
+def admin_qc_agent_export():
+    from tracker import agent_qc as qc
+    last = _mon_store().state_get(qc.KEY) or {}
+    if not last.get("rows"):
+        return jsonify(error="No run yet."), 404
+    at = qc.parse_ts(last.get("at")) or datetime.now(timezone.utc)
+    data = qc.build_xlsx(last["rows"], at)
+    resp = make_response(data)
+    resp.headers["Content-Type"] = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    resp.headers["Content-Disposition"] = 'attachment; filename="agent-qc-%s.xlsx"' % at.strftime("%Y-%m-%d")
+    resp.headers["Content-Length"] = str(len(data))
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+def _qc_timer():
+    from tracker import agent_qc as qc
+    time.sleep(75)
+    while True:
+        try:
+            if qc.due(_mon_store(), datetime.now(timezone.utc)):
+                _qc_run("platform timer", os.environ.get("PLATFORM_BASE_URL", "").strip() or "https://intelligence.position2.com")
+        except Exception as e:                                                      # noqa: BLE001 (the timer never stops)
+            log.warning("agent QC timer: %s", e)
+        time.sleep(60)
+
+
 def _start_timers():
     if "pytest" in __import__("sys").modules or os.environ.get("PLATFORM_SCHEDULER", "1") == "0":
         return
     threading.Thread(target=_ch_timer, daemon=True, name="change-history-timer").start()
     threading.Thread(target=_todo_timer, daemon=True, name="daily-todo-timer").start()
     threading.Thread(target=_ccw_timer, daemon=True, name="copycheck-weekly-timer").start()
+    threading.Thread(target=_qc_timer, daemon=True, name="agent-qc-timer").start()
 
 
 # ── Daily to-do list for the account managers (tracker/paid_dailytodo.py) ───────────────────────────────────────────────
