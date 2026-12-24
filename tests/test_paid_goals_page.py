@@ -51,6 +51,16 @@ def test_the_page_and_the_report(store):
     assert {r["client"]: r["state"] for r in d["review"]} == {"OIA": "ok", "McHale": "missing"} and "groups" not in d
 
 
+def test_a_month_nobody_saved_uses_the_allocations_of_the_last_pacing_run(monkeypatch):
+    from tracker import paid_pacing_budget_store as bstore, paid_refresh
+    monkeypatch.setattr(bstore, "list_month", lambda m: [])
+    monkeypatch.setattr(bstore, "months", lambda: [])
+    clients = [{"name": "OIA", "accounts": [{"name": "OIA - Tampa", "allocated": 3000, "targetCpa": 40}]}]
+    monkeypatch.setattr(paid_refresh, "latest_run", lambda store: ("2026-12-24", clients))
+    rows = appmod._goals_allocations("2026-12")
+    assert [(r["client"], r["account"], r["allocated"], r["targetCpa"]) for r in rows] == [("OIA", "OIA - Tampa", 3000, 40)]
+
+
 def test_the_strip_answers_for_an_account_a_group_and_both(store):
     c = client()
     f = lambda a: c.get(API + "account", query_string={"account": a}).get_json()  # noqa: E731

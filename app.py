@@ -7195,9 +7195,10 @@ _GOALS_LOCK = threading.Lock()
 
 
 def _goals_allocations(month):
-    from tracker import paid_pacing_budget_store as bstore, paid_pacing_budgets as pb
+    """The Pacing Desk's rows for the month, as its own Allocations list shows them: saved, else carried over, else those of its last run."""
+    from tracker import paid_pacing_budget_store as bstore, paid_pacing_budgets as pb, paid_refresh, paid_store
     try:
-        return pb.book_for(month, store=bstore)["rows"]
+        return pb.book_for(month, store=bstore, run_fn=lambda: paid_refresh.latest_run(paid_store))["rows"]
     except Exception as e:                                                          # noqa: BLE001 (the doc's goals stand without them)
         log.warning("goals: the allocations could not be read: %s", e)
         return []

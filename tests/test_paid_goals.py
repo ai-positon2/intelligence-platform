@@ -98,6 +98,36 @@ def test_the_month_used_is_this_one_then_undated_then_the_newest_before():
     assert f(g("2026-11", 1), g("2026-12", 2), g("2027-02", 9)) == [(2, "carried")]
 
 
+# ── the way the team writes it ──────────────────────────────────────────────
+
+REAL = dict(
+    General=[], Beta_Bionics=[],
+    OIA=[para("Each account for OIA, the CPL/CPA should be under $10."), para("Also, the modalities like Mammogram, MRI, CT Scan, ultrasound, etc. should be under $10.")],
+    Tealium=[para("Tealium", "TITLE"), para("Goals", "HEADING_1"), para("Secondary Goals: Form fills, MQLs, SALs, etc. No specific targets are set."),
+             para("Notification Thresholds", "HEADING_1"), table(["Metric", "Notification Condition"], ["Form Fills", "Notify if below 8 in any week"])],
+    Soteri=[para("Soteri Skin", "TITLE"), para("Performance Target", "HEADING_1"), para("Combined Ad ROAS: Maintain a combined Ad ROAS of 1.0 across both platforms (Meta and Google Ads)."),
+            para("Seasonal Relevance: Flag seasonal mismatches (e.g., Black Friday messaging running after November).")])
+
+
+def test_sentences_are_understood():
+    out = pg.parse(pg.blocks_of(doc(**REAL)), TODAY)
+    assert [(g["tab"], g["account"], g["each"], g["month"], g["metrics"]) for g in out["goals"]] == [("OIA", "", True, None, {"cpl": 10}), ("Soteri", "", False, None, {"roas": 1.0})]
+    assert {"tab": "Tealium", "text": "Form Fills: Notify if below 8 in any week"} in out["notes"] and any("modalities" in n["text"] for n in out["notes"])
+
+
+def test_a_goal_for_each_account_is_one_row_per_account():
+    rows = pg.report(the_book(doc(**REAL)), ACCOUNTS, today=TODAY, read=read)["rows"]
+    assert [(r["account"], r["metrics"]["cpl"]["goal"], r["metrics"]["cpl"]["actual"]) for r in rows if r["client"] == "OIA"] == [("OIA - Nashville", 10, 90.0), ("OIA - Tampa", 10, 30.0)]
+
+
+def test_a_tab_that_says_no_targets_are_set_is_not_missing_but_is_confirmed_monthly():
+    store = MemStore()
+    assert send(store, doc(**REAL))[0]["clients"] == ["Beta Bionics"]
+    assert send(store, doc(**REAL), NOW.replace(month=2))[0]["clients"] == ["Beta Bionics", "OIA", "Tealium", "Soteri"]
+    ok = dict(REAL, Tealium=[para("Month: March 2027")] + REAL["Tealium"])
+    assert "Tealium" not in send(store, doc(**ok), NOW.replace(month=3))[0]["clients"]
+
+
 # ── accounts ────────────────────────────────────────────────────────────────
 
 def goal(tab, account="", channel="", **m):

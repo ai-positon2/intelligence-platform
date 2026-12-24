@@ -104,7 +104,7 @@ def _blocks(content):
             style = ((c["paragraph"].get("paragraphStyle") or {}).get("namedStyleType") or "")
             for line in _para(c["paragraph"]).split("\x0b"):              # a soft line break is a line
                 if line.strip():
-                    out.append({"kind": "head" if style.startswith("HEADING") or style in ("TITLE", "SUBTITLE") else "text", "text": line.strip()})
+                    out.append({"kind": "title" if style == "TITLE" else "head" if style.startswith("HEADING") or style == "SUBTITLE" else "text", "text": line.strip()})
         elif "table" in c:
             out.append({"kind": "table", "rows": [[" ".join(b["text"] for b in _blocks(cell.get("content")) if "text" in b) for cell in r.get("tableCells") or []]
                                                   for r in c["table"].get("tableRows") or []]})
@@ -135,10 +135,13 @@ _MONTH_NUM = re.compile(r"\b(20\d\d)-(0[1-9]|1[0-2])\b(?!-?\d{3})")
 _MONTH_ALONE = re.compile(r"^(?:month\s*[:\-]?\s*)?" + _MONTH_WORD + r"\.?(?:\s+goals?)?\s*:?$", re.I)
 _NUM = r"[$€£₹]?\s*(\d[\d,]*(?:\.\d+)?)\s*([kK]\b)?"
 _METRIC = re.compile(r"\b(?P<m>cost\s+per\s+(?:lead|conversion|acquisition|booking)|cp[la]\s*/\s*cp[la]|cp[la]|roas|leads?|conversions?|budget|spend)\b"
-                     r"(?:\s+(?:goals?|targets?))?\s*(?:[:=\-–—]|is|of|under|below|up\s+to|at\s+least|max(?:imum)?|min(?:imum)?|<=?|>=?|≤|≥|\s)*\s*"
+                     r"(?:\s+(?:goals?|targets?))?\s*(?:[:=\-–—]|(?:should|must|needs?\s+to|has\s+to|to)\s+(?:be|stay)|is|of|at|under|below|less\s+than|up\s+to|at\s+least|max(?:imum)?|min(?:imum)?|<=?|>=?|≤|≥|\s)*\s*"
                      + _NUM + r"(?:\s*(?:-|–|to)\s*" + _NUM + r")?(?!\s*%|[\d.,]*\d)", re.I)
 _CHANNEL = re.compile(r"\b(google(?:\s+ads)?|adwords|meta(?:\s+ads)?|facebook(?:\s+ads)?|fb|instagram)\b", re.I)
 _FILLER = re.compile(r"\b((?:each|every|all)\s+(?:the\s+)?accounts?|month(?:ly)?|goals?|targets?|kpis?|our|the|for|total|overall)\b", re.I)
+_EACH = re.compile(r"\b(?:each|every|per)\s+(?:the\s+)?account\b", re.I)
+_SECTION = re.compile(r"\b(performance|monitor\w*|report\w*|requirements?|notifications?|thresholds?|tracking|set\s?up|guidelines?|creatives?|copy|notes?|overview|summary|budgets?|alerts?|objectives?)\b", re.I)
+_SENTENCE = re.compile(r":|\b(maintain|keep|should|must|achieve|reach|combined|also|report|notify|ensure|across)\b", re.I)
 _PAST = re.compile(r"\b(actual|current|last|previous|prior|achieved|so far|mtd)\b", re.I)
 
 
@@ -208,6 +211,12 @@ def _name(text):
     return "" if _MONTH_ALONE.match(t) else t
 
 
+def _who(text, tab):
+    """The account the words before a goal name; "" when they name the client itself or are part of a sentence."""
+    who = _name(text)
+    return "" if match_name(who, tab) or _SENTENCE.search(who) or metric_of(who) else who
+
+
 def _table(rows, ctx, add, today):
     """Reads one table; True when it held at least one goal."""
     rows = [[re.sub(r"\s+", " ", c or "").strip() for c in r] for r in rows if any((c or "").strip() for c in r)]
@@ -245,25 +254,31 @@ def _table(rows, ctx, add, today):
 
 
 def parse(tabs, today):
-    """{"goals": [{tab, account, channel, month, metrics}], "notes": [{tab, text}], "tabs": [names]}. `notes` are the lines and tables no goal was found in,
-    so the page can show what was not understood."""
-    goals, notes = {}, []
+    """{"goals": [{tab, account, each, channel, month, metrics}], "notes": [{tab, text}], "months": {tab: [months it names]}, "tabs": [names]}. `each` is a goal every account of the
+    client has on its own. `notes` are the lines and table rows with no goal in them: the page shows them beside the goals."""
+    goals, notes, months = {}, [], {}
     for t in tabs:
         ctx = {"account": "", "channel": "", "month": None}
 
-        def add(account, channel, month, metrics, tab=t["tab"]):
-            g = goals.setdefault((tab, account.lower(), channel, month), {"tab": tab, "account": account, "channel": channel, "month": month, "metrics": {}})
+        def add(account, channel, month, metrics, each=False, tab=t["tab"]):
+            if month:
+                months.setdefault(tab, set()).add(month)
+            g = goals.setdefault((tab, account.lower(), each, channel, month), {"tab": tab, "account": account, "each": each, "channel": channel, "month": month, "metrics": {}})
             g["metrics"].update(metrics)
         for b in t["blocks"]:
             if b["kind"] == "table":
                 if not _table(b["rows"], ctx, add, today):
-                    notes.append({"tab": t["tab"], "text": "A table with no goal in it: %s" % " | ".join((b["rows"] or [[]])[0])[:120]})
+                    notes += [{"tab": t["tab"], "text": ": ".join(c for c in r if c)[:300]} for r in b["rows"][1:] if any(r)]
                 continue
             line = b["text"]
+            if b["kind"] == "title":                                                                 # the tab's own title: the client again
+                ctx.update(account="", channel="")
+                continue
             hits = [] if _PAST.search(line) else list(_METRIC.finditer(line))
-            month = month_in(line, today) or (month_in(line[:hits[0].start()].strip(" :-–—,"), today) if hits else None)
+            month = (month_in(line, today) if hits or b["kind"] == "head" or len(line) <= 40 else None) or (month_in(line[:hits[0].start()].strip(" :-–—,"), today) if hits else None)
             if month:
                 ctx["month"] = month
+                months.setdefault(t["tab"], set()).add(month)
             if hits:
                 got = {}
                 for h in hits:
@@ -272,11 +287,11 @@ def parse(tabs, today):
                     if m and vals:
                         got[m] = max(vals) if m in ("cpl", "spend") else min(vals)
                 lead = line[:hits[0].start()]
-                who = _name(lead)
+                who, each = _who(lead, t["tab"]), bool(_EACH.search(line))
                 if len(who) > 60:                                                                   # a sentence, not an account's name
-                    notes.append({"tab": t["tab"], "text": line[:160]})
+                    notes.append({"tab": t["tab"], "text": line[:300]})
                 elif got:
-                    add(who or ctx["account"], channel_in(lead) or ctx["channel"], ctx["month"], got)
+                    add(who or ("" if each else ctx["account"]), channel_in(lead) or ctx["channel"], ctx["month"], got, each and not who)
                 continue
             named = re.match(r"^\s*account(?:\s+name)?\s*[:\-]\s*(.+)$", line, re.I)
             if b["kind"] == "head" or named:                                                         # a heading (or "Account: X") names what follows it
@@ -284,13 +299,13 @@ def parse(tabs, today):
                 if channel_in(line) and not who:
                     ctx["channel"] = channel_in(line)
                 elif who and not month:
-                    ctx.update(account="" if match_name(who, t["tab"]) else who, channel=channel_in(line))
+                    ctx.update(account="" if match_name(who, t["tab"]) or (not named and _SECTION.search(who)) else who, channel=channel_in(line))
                 elif month and who:
-                    ctx.update(account="" if match_name(who, t["tab"]) else who)
+                    ctx.update(account="" if match_name(who, t["tab"]) or (not named and _SECTION.search(who)) else who)
                 continue
             if not month:
-                notes.append({"tab": t["tab"], "text": line[:160]})
-    return {"goals": list(goals.values()), "notes": notes, "tabs": [t["tab"] for t in tabs]}
+                notes.append({"tab": t["tab"], "text": line[:300]})
+    return {"goals": list(goals.values()), "notes": notes, "months": {k: sorted(v) for k, v in months.items()}, "tabs": [t["tab"] for t in tabs]}
 
 
 def load(store, *, today=None, force=False, fetch=None):
@@ -307,7 +322,7 @@ def load(store, *, today=None, force=False, fetch=None):
             why = str(e) if isinstance(e, GoalsError) else "The goals doc could not be read (%s)." % type(e).__name__
             log.warning("goals doc: %s", e)
             if saved.get("tabs") is None:
-                return {"goals": [], "notes": [], "tabs": [], "readAt": None, "problem": why}
+                return {"goals": [], "notes": [], "months": {}, "tabs": [], "readAt": None, "problem": why}
             return dict(parse(saved["tabs"], today), readAt=_iso(saved["at"]), problem=why + " The last copy read is used.")
     return dict(parse(saved["tabs"], today), readAt=_iso(saved["at"]), problem="")
 
@@ -320,7 +335,7 @@ def pick(goals, month):
     """The goals `month` uses, one per tab, account and channel, each with "basis": "month", "undated", or "carried" (from an earlier month)."""
     by = {}
     for g in goals:
-        by.setdefault((g["tab"], g["account"].lower(), g["channel"]), []).append(g)
+        by.setdefault((g["tab"], g["account"].lower(), bool(g.get("each")), g["channel"]), []).append(g)
     out = []
     for rows in by.values():
         now = next((g for g in rows if g["month"] == month), None)
@@ -469,6 +484,15 @@ def _sum(ids, got):
     return {k: sum(r[k] for r in rows) for k in ("cost", "conv", "value")} if rows else None
 
 
+def _each(goals, accounts):
+    """A goal every account has on its own ("each account's CPL under $10") as one goal per account."""
+    names = {a["id"]: a["name"] for a in accounts}
+    out = []
+    for g in goals:
+        out += [dict(g, account=names.get(i, i), ids=[i]) for i in g["ids"]] if g.get("each") and g["ids"] else [g]
+    return out
+
+
 def _merge(doc_goals, pacing):
     """The doc's goals, then the Pacing Desk's for what the doc leaves out about the same accounts."""
     out = [g for g in doc_goals if g["ids"]]
@@ -489,7 +513,7 @@ def book(store, *, accounts, groups, allocations, today=None, force=False, fetch
     doc = load(store, today=today, force=force, fetch=fetch)
     mine = [dict(g, ids=resolve(g, accounts, groups, allocations)) for g in pick(doc["goals"], month)]
     pace = [dict(g, ids=resolve(g, accounts, groups, allocations)) for g in pacing_goals(allocations, month)]
-    return {"month": month, "monthLabel": month_label(month), "goals": _merge(mine, pace), "unmatched": [g for g in mine if not g["ids"]], "notes": doc["notes"],
+    return {"month": month, "monthLabel": month_label(month), "goals": _merge(_each(mine, accounts), pace), "unmatched": [g for g in mine if not g["ids"]], "notes": doc["notes"],
             "tabs": doc["tabs"], "groups": {g["id"]: g.get("accountIds") or [] for g in groups or []}, "problem": doc["problem"], "readAt": doc["readAt"], "docUrl": doc_url(), "review": review(doc, month, store.state_get(KEY_CHECK) or {})}
 
 
@@ -610,13 +634,15 @@ def prompt_block():
 
 # ── The check on the 1st, and the reminder ──────────────────────────────────
 
-def _print(goals):
-    return hashlib.sha256(json.dumps(sorted([g["account"].lower(), g["channel"], sorted(g["metrics"].items())] for g in goals)).encode()).hexdigest()[:16]
+def _print(doc, tab):
+    """What a tab says with no month on it, as a short fingerprint."""
+    goals = sorted([g["account"].lower(), bool(g.get("each")), g["channel"], sorted(g["metrics"].items())] for g in doc["goals"] if g["tab"] == tab and g["month"] is None)
+    return hashlib.sha256(json.dumps([goals, [n["text"] for n in doc["notes"] if n["tab"] == tab]]).encode()).hexdigest()[:16]
 
 
 def review(doc, month, last):
-    """[{client, state, month}] for each client tab: "ok", "missing" (no goal at all), "old" (the newest goals are an earlier month's) or "same" (no month written, and nothing changed
-    since the check of an earlier month)."""
+    """[{client, state, month}] for each client tab: "ok", "missing" (an empty tab), "old" (the newest month it names is an earlier one) or "same" (no month written, and nothing
+    changed since the check of an earlier month). A tab that only says things in words ("no specific targets are set") is not missing."""
     out = []
     seen = last.get("prints") or {}
     for tab in dict.fromkeys(doc["tabs"]):
@@ -624,15 +650,15 @@ def review(doc, month, last):
             continue
         mine = [g for g in doc["goals"] if g["tab"] == tab]
         state, frm = "ok", None
-        if not mine:
+        said = doc["months"].get(tab) or []
+        if not mine and not any(n["tab"] == tab for n in doc["notes"]):
             state = "missing"
-        elif not any(g["month"] == month for g in mine):
-            undated = [g for g in mine if g["month"] is None]
-            if undated:
+        elif month not in said:
+            if not said or any(g["month"] is None for g in mine):
                 was = seen.get(tab) or {}
-                state = "same" if was.get("month", month) < month and was.get("print") == _print(undated) else "ok"
+                state = "same" if was.get("month", month) < month and was.get("print") == _print(doc, tab) else "ok"
             else:
-                frm = max((g["month"] for g in mine if g["month"] < month), default=None)
+                frm = max((m for m in said if m < month), default=None)
                 state = "old" if frm else "missing"
         out.append({"client": tab, "state": state, "month": frm})
     return out
@@ -686,7 +712,7 @@ def remind(store, deliver, now, *, link, channel=CHANNEL, fetch=None, force=Fals
                 store.state_set(KEY_CHECK, dict(last, triedAt=now.timestamp(), error=sent.get("error") or "Slack refused the message"))
                 return {"status": "failed", "error": sent.get("error")}
         same = {r["client"] for r in rows if r["state"] == "same"}                                   # keeps its old print, so it is still "same" until somebody changes it
-        prints = {tab: last["prints"][tab] if tab in same else {"month": month, "print": _print([g for g in doc["goals"] if g["tab"] == tab and g["month"] is None])} for tab in doc["tabs"]}
+        prints = {tab: last["prints"][tab] if tab in same else {"month": month, "print": _print(doc, tab)} for tab in doc["tabs"]}
         store.state_set(KEY_CHECK, {"month": month, "at": now.isoformat(), "prints": prints, "reminded": [r["client"] for r in rows], "triedAt": now.timestamp()})
         return {"status": "reminded" if rows else "all updated", "clients": [r["client"] for r in rows]}
     finally:
