@@ -25,6 +25,7 @@ from datetime import date, datetime, timezone
 from . import master_files as mf
 from . import master_verify as mv
 from . import master_tools as mt
+from . import paid_goals
 
 log = logging.getLogger(__name__)
 
@@ -109,7 +110,7 @@ SANDBOX_GUIDE = """THE CODE SANDBOX (code_execution)
 - Make a file when the person asks for one, or when the answer is a table too long to read in chat (over about 40 rows); then show the key rows in chat and say the full table is in the file."""
 
 
-def instructions(*, roster, today=None, is_admin=False, email="", name="", notes=(), accounts=""):
+def instructions(*, roster, today=None, is_admin=False, email="", name="", notes=(), accounts="", goals=""):
     today = today or date.today().isoformat()
     return "\n\n".join(p for p in [
         "You are the Master Agent of Position2's Paid Marketing platform: the one place the agency's PPC and paid social team ask anything about the accounts they run, "
@@ -173,6 +174,8 @@ def instructions(*, roster, today=None, is_admin=False, email="", name="", notes
            if notes else "There are no team notes yet."),
 
         ("ACCOUNTS THE PERSON CAN READ (platform | account id | name | currency). Use these ids as they are; a Meta id starts act_\n" + accounts) if accounts else "",
+
+        goals,
 
         "THE AGENTS YOU CAN READ (id | title | what it holds)\n" + roster,
     ] + (["The person asking is %s%s." % (name or email, (" (" + email + ")") if name and email else "")] if (email or name) else []) if p)
@@ -775,7 +778,7 @@ def start(*, store, convo, turn_id, question, parts, by, tools_factory, roster, 
             except Exception as e:                                           # noqa: BLE001 (find_account still works without the list)
                 log.warning("master: the account list could not be made: %s", e)
                 accounts = ""
-            system = instructions(roster=roster, notes=notes, accounts=accounts, **ctx)
+            system = instructions(roster=roster, notes=notes, accounts=accounts, goals=paid_goals.prompt_block(), **ctx)
             setup_s = time.monotonic() - t_setup
             out = run_turn(messages, client=client, tools=tools, system=system, files_sink=sink, container=convo.get("containerId"),
                            on_step=lambda s: store.add_step(turn_id, dict(s, t=time.time())),

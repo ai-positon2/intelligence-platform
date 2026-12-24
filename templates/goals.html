@@ -1,0 +1,40 @@
+{% extends "_paid_base.html" %}
+{% block title %}Goals vs Actual{% endblock %}
+{% block content %}
+<div class="pm pm-gc pm-th pm-qa" id="gl">
+  <section class="pm-hero">
+    <div class="pm-hero-l">
+      <span class="pm-eyebrow"><span class="d"></span>Paid Marketing · Goals</span>
+      <h1 class="pm-title">Each account's goal, <span class="pm-grad">against where it stands.</span></h1>
+      <p class="pm-sub">The goals come from the team's <a href="{{ doc_url }}" target="_blank" rel="noopener">goals doc</a>, one tab per client. Actuals are this month up to yesterday,
+        from Google Ads and Meta. Leads and budget are held against the share of the month that has passed. On the 1st of each month the doc is checked, and a reminder goes to
+        <b>#ppc-account-managers</b> for any client whose goals are not updated.</p>
+    </div>
+  </section>
+
+  <div id="msg"></div>
+
+  <section class="pm-panel">
+    <div class="pm-panel-h"><span class="pm-panel-t" id="mon">This month</span><span class="pm-panel-s" id="asof"></span></div>
+    <div class="mp-btns" style="margin:0 0 14px"><input type="search" id="q" class="gl-q" placeholder="Find a client or account" autocomplete="off">
+      <a class="pm-btn-ghost" href="{{ doc_url }}" target="_blank" rel="noopener">Open the goals doc</a>
+      <button type="button" class="pm-btn-ghost" id="again">Read the doc again</button></div>
+    <div id="rows"><p class="pm-panel-s">Reading the goals and this month's numbers...</p></div>
+  </section>
+
+  <section class="pm-panel">
+    <div class="pm-panel-h"><span class="pm-panel-t">Is the doc up to date?</span><span class="pm-panel-s">Checked on the 1st of every month</span></div>
+    <div id="review"></div>
+  </section>
+
+  <section class="pm-panel">
+    <div class="pm-panel-h"><span class="pm-panel-t">How to write the goals</span></div>
+    <p class="pm-panel-s">In the client's own tab, write the month and then the goals. A line without an account name is for the whole client; start a line with an account's name for that account only.
+      A table with the columns Account, Channel, CPL, Leads and Budget works too.</p>
+    <pre class="gl-pre">{{ template }}</pre>
+    <p class="pm-panel-s">If a goal does not change, still write the new month above it, so the check on the 1st counts it as confirmed. Where the doc has no goal, the Pacing Desk's target CPA and
+      allocation are used and marked so. {% if sa_email %}The doc is read as {{ sa_email }}.{% endif %}</p>
+  </section>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/goals.js') }}?v=1"></script>{% endblock %}

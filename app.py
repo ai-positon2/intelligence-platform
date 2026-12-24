@@ -7186,6 +7186,130 @@ def _qc_timer():
         time.sleep(60)
 
 
+# ── Goals vs Actual (tracker/paid_goals.py) ─────────────────────────────────────────────────────────────────────────────
+# The team's goals doc (one tab per client) against the month so far, on its own page and in a strip above every Paid Marketing agent (static/js/pm_goals.js). On the 1st of the month
+# from 10:00 IST the doc is checked and one reminder names the clients whose goals are not updated in #ppc-account-managers (GOALS_CHANNEL to change it). The platform's timer starts it;
+# paid-goals.yml is the back-up.
+_GOALS_CACHE = {"at": 0.0, "book": None, "accounts": []}
+_GOALS_LOCK = threading.Lock()
+
+
+def _goals_allocations(month):
+    from tracker import paid_pacing_budget_store as bstore, paid_pacing_budgets as pb
+    try:
+        return pb.book_for(month, store=bstore)["rows"]
+    except Exception as e:                                                          # noqa: BLE001 (the doc's goals stand without them)
+        log.warning("goals: the allocations could not be read: %s", e)
+        return []
+
+
+def _goals_book(force=False):
+    """(the month's goals matched to accounts, the accounts), kept for five minutes."""
+    from tracker import paid_goals as pgo, paid_pacing_budgets as pb
+    with _GOALS_LOCK:
+        c = _GOALS_CACHE
+        today = datetime.now(timezone.utc).date()
+        if force or c["book"] is None or time.time() - c["at"] > 300 or c["book"]["month"] != pb.month_of(today):
+            accounts, groups, problems = _mon_inventory()
+            bk = pgo.book(_mon_store(), accounts=accounts, groups=groups, allocations=_goals_allocations(pb.month_of(today)), today=today, force=force)
+            c.update(book=dict(bk, problems=problems), accounts=accounts, at=time.time())
+        return c["book"], c["accounts"]
+
+
+def _goals_for_prompts():
+    """The month's goals for the agents that write. The copy already held is used at once, however old, and renewed behind the answer; the first read waits up to eight seconds."""
+    c = _GOALS_CACHE
+    if c["book"] is None or time.time() - c["at"] > 300:
+        t = threading.Thread(target=lambda: _goals_quiet(), daemon=True, name="goals-read")
+        t.start()
+        if c["book"] is None:
+            t.join(8)
+    return c["book"]["goals"] if c["book"] else []
+
+
+def _goals_quiet():
+    try:
+        _goals_book()
+    except Exception as e:                                                          # noqa: BLE001 (an answer without its goals is still an answer)
+        log.warning("goals: could not be read: %s", e)
+
+
+def _goals_source():
+    from tracker import paid_goals
+    paid_goals.SOURCE = _goals_for_prompts
+
+
+_goals_source()
+
+
+@app.route("/p2/paid-marketing/goals")
+@position2_required
+def paid_goals_page():
+    from tracker import paid_goals as pgo
+    return render_template("goals.html", user=_get_user(), doc_url=pgo.doc_url(), template=pgo.TEMPLATE, sa_email=_sa_email())
+
+
+@app.route("/p2/paid-marketing/api/goals/report")
+@position2_required
+def paid_goals_report():
+    """Every goal of the month against the month so far. ?refresh=1 reads the doc again."""
+    from tracker import paid_goals as pgo
+    try:
+        bk, accounts = _goals_book(force=request.args.get("refresh") == "1")
+        return jsonify(pgo.report(bk, accounts, today=datetime.now(timezone.utc).date()))
+    except _mon_store().StoreUnavailable as e:
+        return _pm_store_error(e)
+
+
+@app.route("/p2/paid-marketing/api/goals/account")
+@position2_required
+def paid_goals_account():
+    """The goals of the account a page has open (?account=, the same string the agents take), for the strip above every agent."""
+    from tracker import paid_goals as pgo
+    account = (request.args.get("account") or "").strip()
+    if not re.fullmatch(r"(\d{10}|mcc-\d+(-[A-Z]{3})?)(\+act_\d{4,20})?|act_\d{4,20}", account):
+        return jsonify(error="account should be a Google Ads id, an MCC group, a Meta ad account id (act_...) or both joined by +"), 400
+    try:
+        bk, accounts = _goals_book()
+        return jsonify(pgo.for_account(bk, account, accounts, today=datetime.now(timezone.utc).date()))
+    except _mon_store().StoreUnavailable as e:
+        return _pm_store_error(e)
+
+
+def _goals_remind(base, force=False):
+    from tracker import paid_goals as pgo
+    out = pgo.remind(_mon_store(), _mon_deliver(), datetime.now(timezone.utc), link=base.rstrip("/") + pgo.PAGE,
+                     channel=os.environ.get("GOALS_CHANNEL", "").strip() or pgo.CHANNEL, force=force)
+    if out["status"] == "failed":
+        log.warning("goals reminder: %s", out.get("error"))
+    return out
+
+
+@app.route("/p2/paid-marketing/api/goals/scheduled", methods=["POST"])
+def paid_goals_scheduled():
+    """The check on the 1st. No session: the monitors' shared secret in X-Monitor-Secret, and with MONITOR_ALERT_SECRET unset every call is refused."""
+    import hmac
+    secret = os.environ.get("MONITOR_ALERT_SECRET", "")
+    given = request.headers.get("X-Monitor-Secret", "")
+    if not secret or not hmac.compare_digest(given.encode("utf-8"), secret.encode("utf-8")):
+        return jsonify(error="Forbidden."), 403
+    base = _mon_base()
+    _mon_spawn(lambda: _goals_remind(base))
+    return jsonify(started=True), 202
+
+
+def _goals_timer():
+    from tracker import paid_goals as pgo
+    time.sleep(50)
+    while True:
+        try:
+            if pgo.due(_mon_store(), datetime.now(timezone.utc)):
+                _goals_remind(os.environ.get("PLATFORM_BASE_URL", "").strip() or "https://intelligence.position2.com")
+        except Exception as e:                                                      # noqa: BLE001 (the timer never stops)
+            log.warning("goals timer: %s", e)
+        time.sleep(300)
+
+
 def _start_timers():
     if "pytest" in __import__("sys").modules or os.environ.get("PLATFORM_SCHEDULER", "1") == "0":
         return
@@ -7193,6 +7317,7 @@ def _start_timers():
     threading.Thread(target=_todo_timer, daemon=True, name="daily-todo-timer").start()
     threading.Thread(target=_ccw_timer, daemon=True, name="copycheck-weekly-timer").start()
     threading.Thread(target=_qc_timer, daemon=True, name="agent-qc-timer").start()
+    threading.Thread(target=_goals_timer, daemon=True, name="goals-timer").start()
 
 
 # ── Daily to-do list for the account managers (tracker/paid_dailytodo.py) ───────────────────────────────────────────────
@@ -14123,19 +14248,21 @@ def _agent_usage_from_rows(page_rows, run_rows, run_titles, names=None, people=N
     users, agents, titles_seen = {}, {}, {}
     def user(email, name=""):
         u = users.setdefault(email, {"email": email, "name": "", "staff": _is_staff_email(email),
-                                     "secs": 0, "views": 0, "runs": 0, "last": "", "agents": {}})
+                                     "secs": 0, "views": 0, "runs": 0, "first": "", "last": "", "agents": {}})
         if name and not u["name"]:
             u["name"] = name
         return u
     def use(u, slug):
-        a = u["agents"].setdefault(slug, {"slug": slug, "secs": 0, "views": 0, "runs": 0, "last": "", "where": set(), "ran": []})
-        t = agents.setdefault(slug, {"slug": slug, "secs": 0, "views": 0, "runs": 0, "users": set(), "where": set(), "last": ""})
+        a = u["agents"].setdefault(slug, {"slug": slug, "secs": 0, "views": 0, "runs": 0, "first": "", "last": "", "where": set(), "ran": []})
+        t = agents.setdefault(slug, {"slug": slug, "secs": 0, "views": 0, "runs": 0, "users": set(), "where": set(), "first": "", "last": ""})
         t["users"].add(u["email"])
         return a, t
     def seen(*objs, ts=""):
         for o in objs:
             if ts > o["last"]:
                 o["last"] = ts
+            if ts[:2] == "20" and (not o["first"] or ts < o["first"]):
+                o["first"] = ts
 
     for r in (page_rows or [])[1:]:
         hit = _agent_usage_page(g(r, PV["Page URL"]))
@@ -14206,15 +14333,15 @@ def _agent_usage_from_rows(page_rows, run_rows, run_titles, names=None, people=N
     for u in users.values():
         al = sorted(u["agents"].values(), key=lambda a: (-a["secs"], -a["runs"]))
         users_out.append({"email": u["email"], "name": people.get(u["email"]) or u["name"] or u["email"], "staff": u["staff"],
-                          "secs": u["secs"], "time": _fmt_secs(u["secs"]), "views": u["views"], "runs": u["runs"], "last": u["last"],
+                          "secs": u["secs"], "time": _fmt_secs(u["secs"]), "views": u["views"], "runs": u["runs"], "first": u["first"], "last": u["last"],
                           "agents": [{"slug": a["slug"], "name": name(a["slug"]), "secs": a["secs"], "time": _fmt_secs(a["secs"]),
-                                      "views": a["views"], "runs": a["runs"], "last": a["last"],
+                                      "views": a["views"], "runs": a["runs"], "first": a["first"], "last": a["last"],
                                       "where": sorted(a["where"]), "ran": a["ran"]} for a in al]})
     users_out.sort(key=lambda u: u["last"], reverse=True)
     agents_out = sorted(({"slug": t["slug"], "name": name(t["slug"]), "secs": t["secs"], "time": _fmt_secs(t["secs"]),
                           "views": t["views"], "runs": t["runs"], "users": len(t["users"]),
                           "staff_users": sum(1 for e in t["users"] if _is_staff_email(e)),
-                          "where": sorted(t["where"]), "last": t["last"]} for t in agents.values()),
+                          "where": sorted(t["where"]), "first": t["first"], "last": t["last"]} for t in agents.values()),
                         key=lambda t: (-t["secs"], -t["runs"]))
     return {"users": users_out, "agents": agents_out}
 
@@ -14266,12 +14393,15 @@ def _fetch_agent_usage(force: bool = False) -> dict:
             log.warning("agent usage read of %s failed: %s", rng, e)
             return []
     page_rows = _pv_latest_snapshots(read("Page Views!A:P"))
-    people = {}
+    people, joined = {}, {}
     # Staff sign in to the Login Log (email F, name G), everyone else to Member Signins (email C, name D).
     for rows, ei, ni in ((read("A:G"), 5, 6), (read("%s!A:D" % _MEMBER_TAB), 2, 3)):
         for r in rows[1:]:
             if len(r) > ni and r[ei] and r[ni]:
                 people[r[ei].strip().lower()] = r[ni]
+            if len(r) > ei and r[ei] and str(r[0])[:2] == "20":
+                e = r[ei].strip().lower()
+                joined[e] = min(joined.get(e) or r[0][:10], r[0][:10])
     names = {a["slug"]: a["name"] for a in APP_AGENTS}
     names.update({t.get("slug"): t.get("name") for t in _SEO_TOOLS_FALLBACK if t.get("slug") and t.get("name")})
     try:
@@ -14281,6 +14411,10 @@ def _fetch_agent_usage(force: bool = False) -> dict:
         log.warning("agent usage: Master Agent questions not read: %s", e)
         asked, asked_ok = [], False
     data = _agent_usage_from_rows(page_rows, _agent_run_rows(force=force), _list_agent_run_titles(), names, people, asked=asked)
+    for u in data["users"]:
+        u["joined"] = joined.get(u["email"], "")
+    # When the platform began to record page views and runs: nobody's first use can be shown as earlier than this.
+    data["trackedSince"] = min((str(r[0])[:10] for r in page_rows[1:] + _agent_run_rows()[1:] if r and str(r[0])[:2] == "20"), default="")
     data["questions"] = [dict(q, name=people.get(q["email"]) or q["email"], staff=_is_staff_email(q["email"])) for q in asked[:500]]
     data["questionsRead"] = asked_ok
     data.update(configured=bool(svc), built=datetime.now(IST).strftime("%Y-%m-%d %H:%M"))
@@ -14298,7 +14432,7 @@ def admin_agent_usage():
 @app.route("/p2/admin/agent-usage/data")
 @admin_required
 def admin_agent_usage_data():
-    return jsonify(_fetch_agent_usage(force=request.args.get("fresh") in ("1", "true", "yes")))
+    return jsonify(dict(_fetch_agent_usage(force=request.args.get("fresh") in ("1", "true", "yes")), me=((_get_user() or {}).get("email") or "").lower()))
 
 # ── AI spend (tracker/ai_spend.py) ──────────────────────────────────────────────────────────────────────────────────────
 # What every Claude call cost, which agent made it and who asked. The hook that records the calls is installed near the
@@ -24848,6 +24982,8 @@ Creative Analysis (/p2/paid-marketing/creative-analysis): which creatives to sca
 Account Watch (/p2/paid-marketing/account-watch): did anything happen to the account that nobody meant. Pick a Google Ads account, an MCC to check every account in one go, or a Meta ad account, and it reads, read only, for Google the manager account's list of every client with its status (the platform's own account list leaves out suspended, canceled and closed accounts, so a suspension would otherwise just look like a missing account), each account's account budget orders, its change history of the last 3 days (budgets with their old and new amounts, bid strategy changes and who made each change), its conversion actions and who can open it; for Meta the ad account's status and spend cap, the Pages it can promote and its activity history of the last 3 days. A suspended, canceled, closed, disabled, unsettled (a failed payment), in-grace-period or risk-review account is high; so is an account that was in the manager account at an earlier reading and is not now. An account budget order or Meta spend cap 85 to 90 percent used is medium and 95 to 98 percent high. A budget that moved by 30 percent or more is medium, and high when it doubled or fell to under a third; a bid strategy change and a changed conversion goal are medium (a primary goal that was hidden, removed or stopped counting is high). Who can open the account, the conversion goals and the Pages are held against the monitor's own earlier daily readings, so they are judged from the second day: a new administrator is high, a new user or a removed one medium, a Page that is gone or unpublished high. Someone whose address is not on position2.com who changed the account is named with what they did. The page also says what it cannot see: a declined card (a failed payment shows as a status that is not active), changes older than 3 days and edits the platforms make on their own. A daily monitor alerts once on each new problem and the first read of an account is its quiet baseline. Nothing is changed in an ad account.
 
 Liine Lead Analysis (/p2/paid-marketing/liine-lead-analysis): what happens to the new patient leads Liine tracks for the Inspire Aesthetics practices (eight plastic surgery practices). Liine has no key the platform can use, so Claude pulls the data through its own Liine connector and saves it as Google Sheets in one Drive folder that is shared with the platform, and the page reads the newest pull; it shows when the data was pulled and says so when it is older than three days. It shows the last 90 days against the 90 days before: new leads, booked leads and the booking rate, the share of form leads marked Not Called, the share of inbound calls that went to voicemail in business hours, paid spend and the cost per booked paid lead, and per practice, per month, per channel and per paid campaign. Findings are plain rules, each with its numbers: most leads never called (a quarter or more), the booking rate down 8 points or more, a paid campaign that spent $500 or more and booked nobody (and the practice total of such spend), voicemail at 15% or more, leads lost in how calls were handled, and a channel with 100 leads or more booking at under half the practice's rate. Liine hides any count under 10, so a cell can be empty: it is never counted as zero and totals can fall a little short. Leads are counted by when their outcome was decided, so the latest weeks fill in later. There is no patient name, phone number or email in the data. It only reads: nothing is changed in Liine or in any ad account.
+Goals vs Actual (/p2/paid-marketing/goals): each account against its goals for the month. The goals are written by the team in one Google Doc with a tab per client (a line such as "CPL: $45, Leads: 120, Budget: $10,000" is for the whole client, a line that starts with an account's name is for that account, and a table with the columns Account, Channel, CPL, Leads and Budget works too, under the month they are for). The page reads the doc, read only, matches each goal to the client's Google Ads and Meta accounts and shows the month up to yesterday against it: CPL and ROAS against the goal itself, leads and spend against the share of the month that has passed. Green is on goal, amber is up to 10 percent off, red is further off. Where the doc has no goal the Pacing Desk's target CPA and allocation are used and marked so; goals of an earlier month are carried over and marked so. The same goals show in a strip under the title of every Paid Marketing agent for the account picked, beside every CPL and CPA label ("target $45"), and in the answers of the Master Agent, Vimi, the Client Feedback Agent and the daily to-do list. On the 1st of each month from 10:00 IST the doc is checked and one reminder goes to #ppc-account-managers naming the clients whose goals are not updated; writing the new month above an unchanged goal confirms it.
+
 Change History (/p2/paid-marketing/change-history): who changed the Google Ads accounts, when they are not the account managers. Every two hours it reads, read only, each Google Ads account's change history of the last two days (Google's own record of every change: who made it, when, through which tool, and what changed) and keeps what it has not seen before. A change made by an address on the allowed list saved on the page (the account managers, and a whole domain can be allowed as @domain.com) is left alone. Any other change is flagged: a person not on the list, a script or automated rule run by someone else, a recommendation Google applied on its own, or a change with no address. Each account with flagged changes gets one line per person in one Slack message (the channel saved on the page, #adcopyqc unless changed), saying what was done in counts and names, for example a budget raised from one amount to another, keywords paused, negative keywords added or an ad edited, and the account manager of the account is tagged. The first run only sets the baseline and sends nothing, and so does the first read of an account. What was seen is remembered only once Slack took the message, so a message Slack refused goes again at the next run. The page lists the allowed addresses, the channel, the changes flagged lately and the last runs, and has Run now. Meta is not read yet. Nothing is changed in an ad account.
 
 Conversion Goal Alert (/p2/paid-marketing/conversion-goal-alert): is each conversion goal of every Google Ads account still capturing conversions. Every day it holds each enabled goal's last 7 whole days against the 7 before (on Monday 30 Nov, 23 to 29 Nov against 16 to 22 Nov). A goal with no conversions in the last 7 days and some in the 7 before is stopped (high when the earlier week had 5 or more, else medium), a goal with none in either week but some in the 14 days before that is silent (medium), and a goal at least half down on a week with 10 or more conversions is a drop (high at 80 percent or more), the last two only while the account kept spending. If every goal of an account stopped at once it is one high alert for the account. Alerts go to their own Slack channel (C0B322RN6SG), once per new problem; the first run is a quiet baseline. Google Ads only, nothing is changed in an account. It overlaps the stopped-conversions rules of Tracking & Data Health, which alerts in the default channel. Two accounts are not checked goal by goal but on their total conversions: Tealium (the last 7 days against the average of the 2 weeks before; an alert at 30% more or less, for the account and for each campaign) and Soteri Skin (yesterday against the average of the 3 days before; an alert at 40% more or less). An alert needs at least 5 conversions in one of the two figures; twice the threshold is high.
@@ -25481,7 +25617,8 @@ def _vimi_prepare(body, email):
 
     user_msg = vimi_agent.user_turn(message, file_name=str(body.get("file_name") or "")[:120], file_content=str(body.get("file_content") or "") if not image else "",
                                     file_truncated=bool(body.get("file_truncated")), image=image)
-    ctx = dict(page=page, account_view=acct_view, memories=memories, export_format=export_text, is_admin=admin, email=email)
+    from tracker import paid_goals
+    ctx = dict(page=page, account_view=acct_view, memories=memories, export_format=export_text, is_admin=admin, email=email, goals=paid_goals.prompt_block())
     return {"message": message, "user_msg": user_msg, "ctx": ctx, "tools_factory": tools_factory, "hidden": hidden, "export": export}
 
 
