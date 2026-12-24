@@ -59,6 +59,13 @@ def test_a_data_read_that_answers_but_is_stale_needs_attention():
     assert stale["status"] == A and fresh["status"] == W and fresh["comment"].startswith("The read answers.")
 
 
+def test_a_stale_read_can_be_capped_at_needs_attention():
+    stale = {"last_synced": iso(24 * 131)}
+    capped = qc.data_row("Job Change Alert", "Data read", "/d", lambda p: (200, stale), NOW, lambda b: b["last_synced"], 96, "last sync", 10 ** 6)
+    uncapped = qc.data_row("Job Change Alert", "Data read", "/d", lambda p: (200, stale), NOW, lambda b: b["last_synced"], 96, "last sync")
+    assert capped["status"] == A and uncapped["status"] == F
+
+
 # ── freshness ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 def test_freshness_has_three_bands():
@@ -74,51 +81,6 @@ def test_timestamps_in_the_shapes_the_platform_saves():
     assert qc.parse_ts("2026-12-23 04:00") == dt.datetime(2026, 12, 23, 4, tzinfo=UTC)
     assert qc.parse_ts("2026-12-23T04:00:00") == dt.datetime(2026, 12, 23, 4, tzinfo=UTC)
     assert qc.parse_ts("") is None and qc.parse_ts("soon") is None and qc.parse_ts(None) is None
-
-
-# ── connections ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-
-def test_a_missing_key_is_named_and_a_set_one_is_working_and_no_value_is_printed():
-    env = {x: "SECRET-VALUE-123" for _a, _c, names, _x in qc.CONNECTIONS for n in names for x in n.split("|")}
-    del env["APOLLO_API_KEY"]
-    rows = qc.connection_rows(env)
-    apollo = next(r for r in rows if r["agent"] == "Contact Finder")
-    assert apollo["status"] == A and "APOLLO_API_KEY" in apollo["comment"]
-    assert sum(r["status"] == W for r in rows) == len(rows) - 1
-    assert all("SECRET-VALUE-123" not in r["comment"] for r in rows)
-
-
-def test_either_of_two_names_will_do_and_a_missing_pair_is_named_with_or():
-    base = {"GOOGLE_CLIENT_ID": "x", "SECRET_KEY": "x", "WHATCONVERTS_API_SECRET": "x", "HATCONVERTS_API_TOKEN": "x"}
-    rows = {r["check"]: r for r in qc.connection_rows(base)}
-    assert rows["Sign-in with Google"]["status"] == W                                  # SECRET_KEY, not FLASK_SECRET_KEY
-    assert rows["McHale lead sources (WhatConverts)"]["status"] == W                   # the older spelling of the token name
-    none = {r["check"]: r for r in qc.connection_rows({"GOOGLE_CLIENT_ID": "x"})}
-    assert "SECRET_KEY or FLASK_SECRET_KEY" in none["Sign-in with Google"]["comment"]
-
-
-def test_a_stale_read_can_be_capped_at_needs_attention():
-    stale = {"last_synced": iso(24 * 131)}
-    capped = qc.data_row("Job Change Alert", "Data read", "/d", lambda p: (200, stale), NOW, lambda b: b["last_synced"], 96, "last sync", 10 ** 6)
-    uncapped = qc.data_row("Job Change Alert", "Data read", "/d", lambda p: (200, stale), NOW, lambda b: b["last_synced"], 96, "last sync")
-    assert capped["status"] == A and uncapped["status"] == F
-
-
-def test_a_credential_check_that_knows_more_overrides_set():
-    env = {x: "x" for _a, _c, names, _x in qc.CONNECTIONS for n in names for x in n.split("|")}
-    rows = qc.connection_rows(env, {"Meta Ads token": lambda: "the token has expired"})
-    meta = next(r for r in rows if r["check"] == "Meta Ads token")
-    assert meta["status"] == A and "expired" in meta["comment"]
-    rows = qc.connection_rows(env, {"Meta Ads token": lambda: 1 / 0})
-    assert next(r for r in rows if r["check"] == "Meta Ads token")["status"] == A
-
-
-def test_the_database_row():
-    assert qc.database_row(lambda: None)["status"] == W
-
-    def down():
-        raise RuntimeError("Postgres connection failed")
-    assert qc.database_row(down)["status"] == F
 
 
 # ── scheduled jobs ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -360,7 +322,7 @@ def test_a_whole_run_checks_the_real_pages_saves_and_emails(world, monkeypatch):
     assert summary and summary["checks"] > 40
     last = world.store.state_get(qc.KEY)
     agents = {r["agent"] for r in last["rows"]}
-    assert "Platform" in agents and any(a.startswith("Paid Marketing") or a == "Brand Spend Alert" for a in agents)
+    assert "Brand Spend Alert" in agents and any(a.startswith("Paid Marketing") for a in agents)
     assert any(a.startswith("Client portal") for a in agents) and any(a.startswith("Ad Previews") for a in agents)
     assert [r for r in last["rows"] if r["check"] == "Page opens" and r["status"] == F] == []         # no agent page errors in the app as shipped
     assert d.emails and d.emails[0]["to"] == ["ops@position2.com"] and d.emails[0]["attachments"][0][1][:2] == b"PK"

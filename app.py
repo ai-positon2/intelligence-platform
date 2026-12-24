@@ -7036,12 +7036,6 @@ def _qc_collect(store=None, now=None):
         yield qc.data_row("LinkedIn Intelligence", "Data read", "/p2/strategic-agents/linkedin-intelligence/data", data, now)
     rows += qc.guard("Agent data", "Data read", reads)
 
-    def conns():
-        from tracker import paid_gads, paid_meta
-        yield from qc.connection_rows(os.environ, {"Google Ads credentials": paid_gads.config_problem, "Meta Ads token": paid_meta.config_problem})
-        yield qc.database_row(lambda: store.state_get("qc:ping"))
-    rows += qc.guard("Platform", "Connections", conns)
-
     def serp():
         code, _body = _qc_fetch_factory()(_SERP_BASE + "/tools.json")
         yield qc.row("SEO & GEO Suite", "SEO tools service answers", qc.WORKING if code == 200 else qc.FAILING, "%s/tools.json answered %d." % (_SERP_BASE, code))
