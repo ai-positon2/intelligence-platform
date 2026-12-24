@@ -44,12 +44,15 @@
       if (d.problem) notes.push(d.problem);
       (d.problems || []).forEach(function (p) { notes.push(p); });
       d.unmatched.forEach(function (u) { notes.push("No ad account matches " + [u.client, u.account, u.channel].filter(Boolean).join(", ") + " in the goals doc."); });
-      d.notes.slice(0, 8).forEach(function (n) { notes.push(n.tab + ": no goal was found in \u201c" + n.text + "\u201d"); });
       $("msg").innerHTML = notes.length ? '<div class="pm-err">' + notes.map(esc).join("<br>") + "</div>" : "";
       $("review").innerHTML = d.review.length ? d.review.map(function (r) {
         var s = STATE[r.state];
         return '<span class="gl-rev"><i class="gl-dot ' + s[0] + '"></i><b>' + esc(r.client) + "</b> " + s[1] + "</span>";
       }).join("") : '<p class="pm-panel-s">The doc has not been read yet.</p>';
+      var said = {}, tabs = [];
+      d.notes.forEach(function (n) { if (!said[n.tab]) { said[n.tab] = []; tabs.push(n.tab); } said[n.tab].push(n.text); });
+      $("said").innerHTML = tabs.map(function (t) { return '<p class="gl-said"><b>' + esc(t) + "</b></p><ul class=\"gl-said\">" + said[t].map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + "</ul>"; }).join("");
+      $("saidBox").hidden = !tabs.length;
       paint();
     }).catch(function (e) { $("msg").innerHTML = '<div class="pm-err">' + esc(e.message) + "</div>"; $("rows").innerHTML = ""; })
       .then(function () { $("again").disabled = false; });

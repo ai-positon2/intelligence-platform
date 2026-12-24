@@ -22,6 +22,11 @@
     <div id="rows"><p class="pm-panel-s">Reading the goals and this month's numbers...</p></div>
   </section>
 
+  <section class="pm-panel" id="saidBox" hidden>
+    <div class="pm-panel-h"><span class="pm-panel-t">Also in the goals doc</span><span class="pm-panel-s">Not a CPL, leads, budget or ROAS number, so not measured here</span></div>
+    <div id="said"></div>
+  </section>
+
   <section class="pm-panel">
     <div class="pm-panel-h"><span class="pm-panel-t">Is the doc up to date?</span><span class="pm-panel-s">Checked on the 1st of every month</span></div>
     <div id="review"></div>
@@ -37,4 +42,4 @@
   </section>
 </div>
 {% endblock %}
-{% block scripts %}<script src="{{ url_for('static', filename='js/goals.js') }}?v=1"></script>{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/goals.js') }}?v=2"></script>{% endblock %}

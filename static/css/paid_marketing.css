@@ -2050,3 +2050,4 @@ video.ca-ad-m{background:#000}
 .gl-rev{display:inline-flex;align-items:center;gap:7px;margin:0 22px 10px 0;font-size:13px;color:var(--pm-muted)}.gl-rev b{color:var(--pm-ink2)}
 .gl-pre{margin:10px 0;padding:12px 14px;border-radius:10px;border:1px solid var(--pm-line);background:var(--pm-panel2);font:13px/1.6 ui-monospace,Consolas,monospace;color:var(--pm-ink2);white-space:pre-wrap}
 #gl .pm-sub a{color:var(--pm-a)}
+.gl-said{margin:0 0 6px;font-size:13px;line-height:1.55;color:var(--pm-muted)}.gl-said b{color:var(--pm-ink2)}ul.gl-said{margin:0 0 14px;padding-left:18px}
