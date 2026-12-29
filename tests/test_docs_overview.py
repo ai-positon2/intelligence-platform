@@ -62,7 +62,7 @@ def test_every_strategic_agent_on_the_hub_has_a_line_in_the_guide():
 
 
 def test_every_seo_tool_has_a_line_in_the_guide():
-    slugs = {t["slug"] for t in appmod._SEO_TOOLS_FALLBACK} | {appmod._GSC_TOOL["slug"]}
+    slugs = {t["slug"] for t in appmod._SEO_TOOLS_FALLBACK} | {appmod._GSC_TOOL["slug"], appmod._GA4_TOOL["slug"]}
     have = {h.rsplit("/", 1)[1] for h in hrefs() if h.startswith("/p2/seo-aeo/")}
     assert slugs == have, (sorted(slugs - have), sorted(have - slugs))
 

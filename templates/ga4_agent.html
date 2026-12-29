@@ -1,0 +1,58 @@
+{% extends "_paid_base.html" %}
+{% block title %}Google Analytics Agent{% endblock %}
+{% block head %}
+<style>
+  .pm-cfa .cf-src-pop{left:0;right:auto}
+  #connectError{margin:0 0 16px;max-width:none}
+  .cf-src-acts{display:flex;gap:8px;padding:4px 0 12px}
+  .cf-src-acts a,.cf-src-acts button{font-size:12px;padding:7px 12px}
+  .cf-src-list{max-height:220px;overflow:auto;padding:8px 0;border-top:1px solid var(--pm-line);font-size:11.5px;line-height:1.7;color:var(--pm-muted)}
+</style>
+{% endblock %}
+{% block content %}
+<div class="pm pm-cfa" id="ga4">
+  <section class="pm-hero">
+    <div class="pm-hero-l">
+      <span class="pm-eyebrow"><span class="d"></span>SEO + AEO · Website traffic, live</span>
+      <h1 class="pm-title">What are people doing <span class="pm-grad">on the site?</span></h1>
+      <p class="pm-sub">Ask in plain words. The agent reads <b>live Google Analytics data</b>: sessions, users, engagement, key events and
+        revenue by channel, source, campaign, landing page, device and place, and compares any two date ranges. It shows every read as it happens.</p>
+    </div>
+  </section>
+
+  <p class="cf-error" id="connectError" role="alert" hidden></p>
+
+  <section class="pm-panel pd-cmd cf-cmd" id="cmd">
+    <div class="cf-cmd-grid">
+      <div class="cf-srcs-wrap">
+        <span class="pd-dd-k">Reads from</span>
+        <div class="cf-srcs" id="sources"><span class="cf-src-chip"><span class="b"></span>Checking…</span></div>
+        <div class="cf-src-pop" id="srcPop" hidden></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="pm-panel cf-chat">
+    <div class="cf-stream" id="stream">
+      <div class="cf-welcome" id="welcome">
+        <div class="cf-hello"><span class="cf-orb" id="helloOrb"></span>
+          <div><h2>Ask about traffic, channels, pages or conversions.</h2>
+          <p>Name the client or website and the dates you mean, or just say "last 28 days". Each answer takes a few reads.</p></div>
+        </div>
+        <div class="cf-starters" id="starters"></div>
+      </div>
+    </div>
+    <div class="cf-composer">
+      <div class="cf-input">
+        <textarea id="input" rows="1" placeholder="Ask about sessions, channels, landing pages, key events or a change over time…" aria-label="Your question"></textarea>
+      </div>
+      <button class="pm-btn cf-send" id="sendBtn" aria-label="Send"><svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+    </div>
+    <p class="cf-foot">Enter to send · Shift+Enter for a new line · Google Analytics can take 1 to 2 days to finish a day, so the newest days can be incomplete.</p>
+  </section>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/ga4_agent.js') }}?v=1"></script>
+<script src="{{ url_for('static', filename='js/gsc_agent.js') }}?v=2"></script>
+{% endblock %}

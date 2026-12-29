@@ -51,11 +51,11 @@ def test_no_environment_variable_picks_the_claude_model():
 
 
 def test_the_named_model_settings_are_sonnet_except_the_call_log():
-    from tracker import (master_chat, vimi_agent, paid_feedback, paid_gsc, paid_compete_brief, paid_compete_search,
+    from tracker import (master_chat, vimi_agent, paid_feedback, paid_ga4, paid_gsc, paid_compete_brief, paid_compete_search,
                          liine_calls_job, market_radar_pulse, market_radar_report, market_radar_rivals,
                          market_radar_signals, market_radar_profile, market_radar_digest)
     assert master_chat.MODEL == MODEL and vimi_agent.MODELS == (MODEL,)
-    assert paid_feedback.MODEL == paid_feedback.SCREEN_MODEL == paid_gsc.MODEL == MODEL
+    assert paid_feedback.MODEL == paid_feedback.SCREEN_MODEL == paid_gsc.MODEL == paid_ga4.MODEL == MODEL
     assert paid_compete_brief.MODEL == paid_compete_search._MODEL == MODEL
     assert liine_calls_job.MODELS == [SCHEDULED] and liine_calls_job.DEFAULT_MODEL == SCHEDULED
     for v in (market_radar_pulse.PLAN_MODEL, market_radar_pulse.THEME_MODEL, market_radar_report.WRITER_MODEL,

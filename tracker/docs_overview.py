@@ -201,6 +201,8 @@ SEO = {
              "line": "Checks every day that important pages are not accidentally hidden from search."},
             {"name": "Google Search Console Agent", "href": "/p2/seo-aeo/gsc-agent",
              "line": "Ask about clicks, searches and pages, and get reports in Excel or CSV."},
+            {"name": "Google Analytics Agent", "href": "/p2/seo-aeo/ga4-agent",
+             "line": "Ask about website traffic, where it comes from and what converts, and get reports in Excel or CSV."},
             {"name": "GBP QC Agent", "href": "/p2/seo-aeo/gbp-qc-agent",
              "line": "Quality checks and content for Google Business Profiles."},
             {"name": "Team Insights", "href": "/p2/seo-aeo/team-insights",
@@ -213,7 +215,7 @@ AREAS = [STRATEGIC, PAID, SEO]
 
 STEPS = [
     {"n": "1", "t": "Pick what to look at", "d": "Choose a company, a client account, a website or a date range."},
-    {"n": "2", "t": "The agent reads live data", "d": "It gathers the facts from Google Ads, Meta, LinkedIn, Search Console, the web and our own records."},
+    {"n": "2", "t": "The agent reads live data", "d": "It gathers the facts from Google Ads, Meta, LinkedIn, Search Console, Google Analytics, the web and our own records."},
     {"n": "3", "t": "You get something to act on", "d": "A clear answer, a report, a list of fixes or an alert, in minutes instead of hours."},
 ]
 
@@ -325,7 +327,7 @@ SERVICES = [
     {"t": "Advertising", "items": ["Google Ads", "Meta Ads"]},
     {"t": "Leads and calls", "items": ["CallRail", "WhatConverts", "Liine"]},
     {"t": "People and companies", "items": ["Apollo", "LinkedIn, through Arena and Unipile"]},
-    {"t": "SEO and the web", "items": ["Semrush", "Google Search Console", "PageSpeed"]},
+    {"t": "SEO and the web", "items": ["Semrush", "Google Search Console", "Google Analytics", "PageSpeed"]},
     {"t": "Work tools", "items": ["Slack", "Gmail", "Google Drive and Sheets"]},
     {"t": "AI", "items": ["OpenAI", "Anthropic Claude"]},
 ]
