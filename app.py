@@ -4692,7 +4692,7 @@ def _pm_state_change_guard():
     """Every state-changing request a signed-in Position2 user sends under
     Paid Marketing Agents goes through _pm_refuse_cross_site. Two exceptions:
     the engine's seed push carries no session and has its own secret, and the
-    admin-only disconnect (and the Liine Call Log's three admin routes) run the
+    admin-only disconnects (and the Liine Call Log's three admin routes) run the
     check themselves AFTER admin_required, so a non-admin is told "forbidden",
     not "send JSON"."""
     if request.method not in ("POST", "PUT", "DELETE") or not (
@@ -4707,7 +4707,7 @@ def _pm_state_change_guard():
 
 
 _PM_ADMIN_CHECKS_ITSELF = {_PM_PREFIX + "/api/liine/calls/agent", _PM_PREFIX + "/api/liine/calls/eval",
-                           _PM_PREFIX + "/api/liine/calls/sheet-write"}
+                           _PM_PREFIX + "/api/liine/calls/sheet-write", _PM_PREFIX + "/api/ga4/disconnect"}
 
 
 def _pm_user_email():
@@ -5602,6 +5602,9 @@ def paid_ga4_connect():
 @admin_required
 def paid_ga4_disconnect():
     from tracker import paid_ga4, paid_store
+    refused = _pm_refuse_cross_site()
+    if refused:
+        return refused
     try:
         paid_store.delete_token(paid_ga4.PROVIDER)
     except paid_store.StoreUnavailable as e:

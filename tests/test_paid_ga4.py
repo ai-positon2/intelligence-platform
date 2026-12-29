@@ -398,4 +398,5 @@ def test_the_sign_in_comes_back_through_the_shared_callback_to_its_own_page(clie
     assert "/client-feedback-agent?error=" in c.get(back + "?code=abc&state=" + q["state"][0]).headers["Location"] and len(got) == 1       # a state works once
     c.get(API + "/connect")
     assert c.get(back + "?code=abc&state=forged").headers["Location"].startswith(PAGE + "?error=") and len(got) == 1
+    assert c.post(API + "/disconnect", data="{}", content_type="application/json", headers={"Origin": "https://evil.test"}).status_code == 403 and not gone
     assert post(c, "/disconnect", {}).status_code == 200 and gone == ["google_analytics"]
