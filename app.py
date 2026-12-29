@@ -4794,6 +4794,14 @@ def paid_gsc_agent_moved():
     return redirect("/p2/seo-aeo/gsc-agent", code=301)
 
 
+@app.route("/p2/seo-aeo/ga4-agent")
+@position2_required
+def paid_ga4_agent():
+    """The Google Analytics Agent, beside the Search Console one in the SEO + AEO hub. Its API routes are at /p2/paid-marketing/api/ga4/, where
+    the cross-site guard and the spend report already look."""
+    return render_template("ga4_agent.html", user=_get_user(), crumb=("SEO + AEO", "/p2/seo-aeo"), accent="#34d399")
+
+
 # Dental Capacity Demo (2026-11-12): an anonymized, frozen copy of the 42 North
 # Dental Slot Checker (Aug 12 to 25 snapshot) for showing the dashboard without
 # naming the client. Every practice, brand, city, office number and booking URL
@@ -5531,6 +5539,76 @@ def paid_gsc_job(job_id):
     return jsonify(job)
 
 
+# Google Analytics Agent (tracker/paid_ga4.py): the Search Console Agent's chat over the Analytics Data API. An admin connects one Google
+# account for everyone; that sign-in comes back to the Client Feedback Agent's Google callback, the address registered with Google.
+# Its report files are downloaded from the Search Console Agent's route above.
+
+_GA4_PAGE = "/p2/seo-aeo/ga4-agent"
+
+
+@app.route("/p2/paid-marketing/api/ga4/status")
+@position2_required
+def paid_ga4_status():
+    from tracker import paid_ga4
+    return jsonify(dict(paid_ga4.status(), isAdmin=_pm_is_admin()))
+
+
+@app.route("/p2/paid-marketing/api/ga4/chat", methods=["POST"])
+@position2_required
+def paid_ga4_chat():
+    from tracker import paid_ga4, paid_store
+    body = request.get_json(silent=True) or {}
+    question = body.get("message")
+    if not isinstance(question, str) or not question.strip():
+        return jsonify(error="Ask a question first."), 400
+    if len(question) > paid_ga4.MAX_QUESTION_CHARS:
+        return jsonify(error="That question is over %d characters." % paid_ga4.MAX_QUESTION_CHARS), 400
+    if not os.environ.get("ANTHROPIC_API_KEY"):
+        return jsonify(error="ANTHROPIC_API_KEY is not set on this server."), 503
+    email = _pm_user_email()
+    try:
+        if not paid_store.token_status(paid_ga4.PROVIDER):
+            return jsonify(error="Google Analytics is not connected yet. An admin can connect it from the Reads from box above."), 503
+        running, today = paid_store.job_counts(email, paid_ga4.JOB_STALE_S)
+        if running:
+            return jsonify(error="Your previous question is still being answered."), 429
+        if today >= FEEDBACK_DAILY_CAP:
+            return jsonify(error="That is %d questions in a day, the most this allows." % today), 429
+        job_id = paid_ga4.start(question.strip(), body.get("history"), email)
+    except paid_store.StoreUnavailable as e:
+        return _pm_store_error(e)
+    return jsonify(job_id=job_id), 202
+
+
+@app.route("/p2/paid-marketing/api/ga4/jobs/<job_id>")
+@position2_required
+def paid_ga4_job(job_id):
+    return paid_gsc_job(job_id)                    # one job table, one rule: only the person who asked (or an admin) reads it
+
+
+@app.route("/p2/paid-marketing/api/ga4/connect")
+@admin_required
+def paid_ga4_connect():
+    from urllib.parse import quote
+    from tracker import paid_feedback, paid_ga4
+    if not paid_ga4.configured()["google"]:
+        return redirect(_GA4_PAGE + "?error=" + quote("The Google sign-in client is not set on the server (FEEDBACK_GOOGLE_CLIENT_ID and _SECRET)."))
+    state = paid_feedback.new_state()
+    session["pm_oauth_state"] = {"provider": paid_ga4.PROVIDER, "state": state, "ts": time.time()}
+    return redirect(paid_ga4.authorize_url(_pm_callback_url("google"), state))
+
+
+@app.route("/p2/paid-marketing/api/ga4/disconnect", methods=["POST"])
+@admin_required
+def paid_ga4_disconnect():
+    from tracker import paid_ga4, paid_store
+    try:
+        paid_store.delete_token(paid_ga4.PROVIDER)
+    except paid_store.StoreUnavailable as e:
+        return _pm_store_error(e)
+    return jsonify(ok=True)
+
+
 def _pm_callback_url(provider):
     """The redirect URI registered with Slack/Google: https, this host."""
     return "https://%s%s/auth/%s/callback" % (request.host, _PM_PREFIX, provider)
@@ -5554,13 +5632,14 @@ def paid_feedback_connect(provider):
 @admin_required
 def paid_feedback_callback(provider):
     from urllib.parse import quote
-    from tracker import paid_feedback, paid_store
+    from tracker import paid_feedback, paid_ga4, paid_store
     if provider not in paid_feedback.PROVIDERS:
         abort(404)
-    page = _PM_PREFIX + "/client-feedback-agent"
     expected = session.pop("pm_oauth_state", None) or {}
+    analytics = provider == "google" and expected.get("provider") == paid_ga4.PROVIDER         # the Google Analytics Agent's sign-in shares this address
+    page = _GA4_PAGE if analytics else _PM_PREFIX + "/client-feedback-agent"
     state = request.args.get("state", "")
-    if (expected.get("provider") != provider or not state
+    if (not (analytics or expected.get("provider") == provider) or not state
             or not _pm_same_secret(state, expected.get("state") or "")
             or time.time() - float(expected.get("ts") or 0) > 900):
         return redirect(page + "?error=" + quote("That sign-in link expired or did not start here. Try Connect again."))
@@ -5570,7 +5649,10 @@ def paid_feedback_callback(provider):
     if not code:
         return redirect(page + "?error=" + quote("%s sent no authorisation code." % provider.title()))
     try:
-        paid_feedback.exchange_code(provider, code, _pm_callback_url(provider), by=_pm_user_email())
+        if analytics:
+            paid_ga4.exchange_code(code, _pm_callback_url(provider), by=_pm_user_email())
+        else:
+            paid_feedback.exchange_code(provider, code, _pm_callback_url(provider), by=_pm_user_email())
     except paid_feedback.OAuthFailed as e:
         return redirect(page + "?error=" + quote(str(e)[:300]))
     except (paid_store.StoreUnavailable, requests.RequestException, ValueError) as e:
@@ -6941,7 +7023,7 @@ def _ccw_timer():
 
 _QC_USER = {"email": "agent-qc@position2.com", "name": "QC agent"}
 _QC_EXPECT = {"/p2/strategic-agents/sentiment-pulse": 404}                          # withdrawn on purpose: its page answers 404
-_QC_NAMES = {"gsc-agent": "GSC Agent", "seo-aeo": "SEO & GEO Suite"}
+_QC_NAMES = {"gsc-agent": "GSC Agent", "ga4-agent": "GA4 Agent", "seo-aeo": "SEO & GEO Suite"}
 
 
 _QC_WORDS = {"Qa": "QA", "Linkedin": "LinkedIn", "Pr": "PR", "Gsc": "GSC", "Abm": "ABM", "Seo": "SEO", "Is": "IS", "Ai": "AI", "Gtm": "GTM"}
@@ -10975,8 +11057,9 @@ _SEO_TOOLS_FALLBACK = [
     {"slug": "gbp-qc-agent",           "path": "", "url": "https://gbp-qc-agent-production.up.railway.app", "name": "GBP QC Agent", "desc": "Quality control & content generation for GBP posts", "icon": "🏪", "tags": ["Local SEO", "GBP"]},
 ]
 
-# The Google Search Console Agent is served by this app (/p2/seo-aeo/gsc-agent, tracker/paid_gsc.py), not embedded from the SERP app.
+# The Search Console and Google Analytics Agents are served by this app (tracker/paid_gsc.py and paid_ga4.py), not embedded from the SERP app.
 _GSC_TOOL = {"slug": "gsc-agent", "path": "", "name": "Google Search Console Agent", "desc": "Ask about clicks, queries & pages · Excel/CSV reports", "icon": "📈", "tags": ["Chat", "Search Console"]}
+_GA4_TOOL = {"slug": "ga4-agent", "path": "", "name": "Google Analytics Agent", "desc": "Ask about traffic, sources, pages & key events · Excel/CSV reports", "icon": "🧭", "tags": ["Chat", "Google Analytics"]}
 
 # Live SEO tool list is fetched from the SERP app's /tools.json manifest (cached).
 # Add a tool on the SERP side -> it appears here automatically, no redeploy needed.
@@ -11001,8 +11084,8 @@ def _seo_tools():
         logging.warning("SEO manifest fetch failed, using fallback: %s", e)
     if tools is None:
         tools = _SEO_TOOLS_FALLBACK
-    if not any(x.get("slug") == _GSC_TOOL["slug"] for x in tools):          # a tool of this platform's own, not the SERP app's: added to whatever the manifest says
-        tools = list(tools) + [_GSC_TOOL]
+    have = {x.get("slug") for x in tools}
+    tools = list(tools) + [t for t in (_GSC_TOOL, _GA4_TOOL) if t["slug"] not in have]          # this platform's own, not the SERP app's: added to whatever the manifest says
     _SEO_MANIFEST.update(ts=now, tools=tools)
     return tools
 
@@ -24972,6 +25055,7 @@ KPI Monitoring (/p2/paid-marketing/kpi-monitoring): are the campaigns hitting th
 Master Agent (/p2/paid-marketing/master-agent): a chat that answers anything about the paid accounts in plain English. It reads every Paid Marketing agent as the person asking, runs read-only Google Ads (GAQL) and Meta (Graph API) queries for anything no agent shows, reads files people attach (CSV, Excel, JSON, XML, text, PDF, Word, PowerPoint, images, or a zip or folder of them), does every sum in Python in a code sandbox, and answers with the evidence and sources, or hands back Excel, CSV, Word, PDF, PowerPoint or charts. Conversations are kept per person; the sandbox keeps files and variables for the whole conversation. It only reads: it changes nothing in an ad account. It only answers questions: the Clients page it used to have was taken off on 2026-11-27. The clients the team saved there earlier (each client's accounts, budgets, KPI targets, phone numbers, places, brand terms and domains) are still kept, and Brand Spend Alert, KPI Monitoring, the Ad Copy Checker, Location Conflicts and Unknown Domains still read them where they have nothing saved of their own, but they can no longer be changed from a page. It reads and changes nothing in an ad account.
 
 Google Search Console Agent (/p2/seo-aeo/gsc-agent, in the SEO + AEO hub): a chat over live Google Search Console data (clicks, impressions, click-through rate and average position of a website in Google organic search, by date, query, page, country and device, and any two date ranges compared). It reads with one shared read-only Google account set on the server, answers with the exact dates and property it used, and shows each read as it happens. Search Console runs 1 to 3 days behind, keeps about 16 months, counts web search unless asked for images, video or news, and leaves anonymized queries out of query tables. It has no revenue or conversions and cannot say why a ranking moved. Vimi does not read it: send the person to this page for organic search questions.
+Google Analytics Agent (/p2/seo-aeo/ga4-agent, in the SEO + AEO hub): a chat over live Google Analytics 4 data (sessions, users, engagement, key events and revenue of a website, by date, channel, source, campaign, landing page, event, device and place, traffic from AI assistants such as ChatGPT included, and any two date ranges compared), with Excel or CSV reports. It reads every Analytics property that the one Google account an admin connected on the page can view, read only, and shows each read as it happens. It has no search queries (that is the Google Search Console Agent) and no realtime view. Vimi does not read it: send the person to this page for website traffic questions.
 Alert Hub (/p2/paid-marketing/alert-hub): the one layer every monitor's alert goes through. Each issue a monitor raises is P1 (high), P2 (medium) or P3 (low). P1 and P2 are alerted; P3 stays on its page and in the Monday summary. A scheduled run sends one message per destination for all the monitors together, not one per monitor, and Mondays one summary of every monitor. The default destination is the email list and Slack channel every monitor page shows; a client written down in the Master Agent can have a Slack channel, emails and a floor (P1 only, or P1 and P2) of its own, and its accounts' alerts go there. An issue is held back, not sent and not marked as alerted, while another monitor's issue of the same or a higher level on the same account already says it: when an account itself is not serving (Account Watch), what follows from it (KPI Monitoring, Keyword Visibility, Creative and Asset Health, a spend drop, conversions that stopped or dropped, an ad group that cannot show) is held back, and two monitors saying the same thing (a stopped ad group, a campaign not delivering and a spend drop; or conversions that stopped in Tracking and in KPI Monitoring) are said once by the one that names the cause. When the issue that covers it is fixed, the held one is alerted at the next run. The page lists the destinations, every open issue of every monitor with its level, client and what covers it (filters and CSV), the last sends and the rules. It does not snooze, throttle an issue that keeps coming back or page a person. It reads and changes nothing in an ad account.
 
 Competitor Analysis (/p2/paid-marketing/competitor-analysis): what the competitors' ads say against what ours say, and ideas to improve ours. Pick a Google Ads account, a Meta ad account or both of a client, add its competitors by company name only (type a name, the page lists the companies with a similar name, and you pick the ones that are competitors, up to eight; a website address can be typed instead; each company's website and Facebook page are found for you, and a Facebook page that cannot be checked is left for you to paste; the list is kept for each ad account, and the Master Agent can hold the same list for a client), and press Refresh competitor ads: the ads are read from Meta's Ad Library (the page's active ads, up to 400 each) and Google's Ads Transparency Center (for one country, up to 150 each, with the text of text ads read from the picture, so descriptions can have mistakes and a big advertiser takes about a quarter of an hour) by scrapers that cost about half a cent an ad on Meta and two tenths of a cent on Google, so a refresh is never automatic and a read is kept for seven days. A competitor with more ads than the limit is marked as read to its limit, and a read stopped early as partial. Our own ads are the Ad Copy Checker's read of the text of the ads running now. The comparison is by line of copy, not by ad, over thirteen messages found by plain rules (a price, free, urgency, proof, credentials, a guarantee, convenience, insurance, local, a question, something new, a figure, a comparison): a message is a gap only when the competitors use it clearly more than we do, in at least three of their ads and, when two competitors were read, in two of them; short of enough copy on either side it says it could not judge. It lists the offers they state, the ads that have run longest (the best public sign that an ad works) and the newest, and gives ideas, each with its evidence and an example. It also compares the kinds of ads each side runs: the format on Google and Meta (text, image, video, carousel, dynamic), and on Meta the button and the placements, with which of their formats run longest and how many of their ads are new in the last 30 days; our own kinds of ads are read from the accounts once a day. When a platform's words cannot be compared, it says why for each competitor (no Facebook page set, not read yet, a failed read, ads that are only pictures). A button asks Claude to write creative ideas from their longest-running ads and pictures (format, placement, hook, first line and why, each naming the competitor ads it learned from); it costs a few cents, never runs on its own, and the ideas are kept until the ads are read again. It cannot see how their ads perform, ads that have stopped, the keywords they bid on, how fresh our own Google ads are, or LinkedIn, TikTok and Microsoft. It reads and changes nothing in an ad account.

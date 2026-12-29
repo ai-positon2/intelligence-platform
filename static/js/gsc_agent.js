@@ -1,20 +1,24 @@
-/* Google Search Console Agent (Paid Marketing Agents).
+/* Google Search Console Agent and Google Analytics Agent (SEO + AEO hub).
  *
  * The same chat as the Client Feedback Agent (static/js/client_feedback_agent.js): a question starts a background job (POST .../chat),
  * this page polls the job and shows each read as the server records it, then the answer. There is no client or timeframe picker:
  * the question carries its own dates, and the agent finds the newest day with data itself.
+ *
+ * What differs for the Analytics page comes from window.CHAT_AGENT (static/js/ga4_agent.js, loaded first); without it this is the
+ * Search Console page.
  */
 (function(){
 "use strict";
 
-var API = "/p2/paid-marketing/api/gsc";
+var CFG = window.CHAT_AGENT || {};
+var API = CFG.api || "/p2/paid-marketing/api/gsc", NAME = CFG.name || "Google Search Console Agent";
 var stream = document.getElementById("stream"), welcome = document.getElementById("welcome");
 var input = document.getElementById("input"), sendBtn = document.getElementById("sendBtn");
 var turns = [], busy = false;
 
 function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
 
-var STARTERS = [
+var STARTERS = CFG.starters || [
   "How many web clicks did the site get in the last 28 days?",
   "Show daily clicks for the last 28 days and point out any drop",
   "Which queries lost the most clicks in the last 14 days compared with the 14 before?",
@@ -22,7 +26,7 @@ var STARTERS = [
   "Give me an Excel report of the top 500 queries for the last 28 days"
 ];
 document.getElementById("starters").innerHTML = STARTERS.map(function(q,i){
-  return '<button type="button" class="cf-starter" style="animation-delay:'+(i*60)+'ms"><span class="src"><span class="ico cf-sheet">⌕</span>Search Console</span>'+
+  return '<button type="button" class="cf-starter" style="animation-delay:'+(i*60)+'ms"><span class="src"><span class="ico cf-sheet">⌕</span>'+esc(CFG.source||"Search Console")+'</span>'+
     '<span class="q">'+esc(q)+'</span><span class="go">Ask →</span></button>';
 }).join("");
 document.getElementById("starters").addEventListener("click",function(e){
@@ -97,7 +101,7 @@ function startTurn(){
       thinking.remove();
       trace.querySelectorAll(".cf-step:not(.warn)").forEach(function(e){e.insertAdjacentHTML("beforeend",'<span class="tick">✓</span>')});
       var row=document.createElement("div"); row.className="cf-msg bot";
-      row.innerHTML='<div class="cf-av">SC</div><div class="cf-bubble">'+md(answer||"(No answer came back.)")+
+      row.innerHTML='<div class="cf-av">'+(CFG.avatar||"SC")+'</div><div class="cf-bubble">'+md(answer||"(No answer came back.)")+
         '<div class="cf-actions"><button type="button" class="cf-copy">Copy</button>'+(secs?'<span>Answered in '+secs+'s</span>':'')+'</div></div>';
       row.querySelector(".cf-copy").addEventListener("click",function(ev){
         var b=ev.currentTarget;
@@ -144,7 +148,7 @@ function send(text){
           if(job.status==="failed") return reject(new Error(job.error||"The question failed."));
           resolve(job);
         }).catch(function(e){
-          console.warn("Google Search Console Agent: poll", e);
+          console.warn(NAME+": poll", e);
           if(++fails>=6) return reject(new Error("Lost touch with the server while the question was running. Reload the page and ask again."));
           setTimeout(poll, 4000);
         });
@@ -169,7 +173,8 @@ var STATE=null;
 function paintSources(st){
   STATE=st;
   var cls="off", label="Not set up";
-  if(st.state==="connected"){cls="on";label="Search Console";}
+  if(CFG.chip){ var c=CFG.chip(st); cls=c[0]; label=c[1]; }
+  else if(st.state==="connected"){cls="on";label="Search Console";}
   else if(st.state==="no_properties"){cls="bad";label="No properties";}
   else if(st.state==="error"){cls="bad";label="Unavailable";}
   document.getElementById("sources").innerHTML='<button type="button" class="cf-src-chip '+cls+'" title="'+esc(label)+'"><span class="b"></span>'+esc(label)+'</button>';
@@ -177,6 +182,7 @@ function paintSources(st){
 }
 function paintPop(){
   var s=STATE||{}, body;
+  if(CFG.popover){ document.getElementById("srcPop").innerHTML=CFG.popover(s,esc); return; }
   if(s.state==="connected"){
     body='<div class="cf-src"><span class="lg google">G</span><span><span class="nm">Search Console</span><br><span class="st ok">Connected</span><br>'+
       (s.sites||[]).map(function(x){return '<span class="st">'+esc(x.siteUrl)+' · '+esc(x.permissionLevel.replace("site","").replace("User"," user"))+'</span>'}).join("<br>")+'</span></div>';

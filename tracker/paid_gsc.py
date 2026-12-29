@@ -432,7 +432,6 @@ TOOL_SPECS = [
          "limit": {"type": "number", "description": "Rows to show, default 20, up to 60."}},
          "required": ["dimension", "start_a", "end_a", "start_b", "end_b"]}},
 ]
-TOOL_NAMES = tuple(t["name"] for t in TOOL_SPECS)
 
 
 def step_label(name, inp):
@@ -482,13 +481,14 @@ def _with_downloads(text, tools):
     return text
 
 
-def run_loop(messages, *, client, tools=None, on_step=lambda s: None):
-    """The tool-use loop. Returns (answer, tools_used)."""
+def run_loop(messages, *, client, tools=None, on_step=lambda s: None, system=None, specs=TOOL_SPECS, label=step_label):
+    """The tool-use loop. Returns (answer, tools_used). The Google Analytics Agent (tracker/paid_ga4.py) runs it with its own instructions and tools."""
     tools = tools or Tools()
     used = []
-    system = instructions()
+    system = system or instructions()
+    names = {t["name"] for t in specs}
     for _round in range(MAX_TOOL_ROUNDS):
-        resp = client.messages.create(model=MODEL, max_tokens=MAX_TOKENS, system=system, tools=TOOL_SPECS, messages=messages)
+        resp = client.messages.create(model=MODEL, max_tokens=MAX_TOKENS, system=system, tools=specs, messages=messages)
         if resp.stop_reason != "tool_use":
             text = pf._text(resp)
             if resp.stop_reason == "max_tokens":
@@ -497,16 +497,16 @@ def run_loop(messages, *, client, tools=None, on_step=lambda s: None):
         messages.append({"role": "assistant", "content": resp.content})
         calls = [b for b in resp.content if getattr(b, "type", None) == "tool_use"]
         for b in calls:
-            on_step({"kind": "tool", "tool": b.name, "label": step_label(b.name, b.input or {})})
+            on_step({"kind": "tool", "tool": b.name, "label": label(b.name, b.input or {})})
 
         def run_one(b):
-            fn = getattr(tools, b.name, None) if b.name in TOOL_NAMES else None
+            fn = getattr(tools, b.name, None) if b.name in names else None
             try:
                 content, ok = (fn(b.input or {}), True) if fn else ("Unknown tool " + b.name, False)
             except GscError as e:
                 content, ok = str(e), False
             except Exception as e:
-                log.warning("paid_gsc: %s failed: %s", b.name, e)
+                log.warning("search console / analytics agent: %s failed: %s", b.name, e)
                 content, ok = "Error: %s" % str(e)[:500], False
             return {"type": "tool_result", "tool_use_id": b.id, "content": pf.truncate(content, 12000)}, ok
 
@@ -516,16 +516,16 @@ def run_loop(messages, *, client, tools=None, on_step=lambda s: None):
         for b, (_res, ok) in zip(calls, results):
             used.append(b.name)
             if not ok:
-                on_step({"kind": "warn", "tool": b.name, "label": step_label(b.name, b.input or {}) + " failed"})
+                on_step({"kind": "warn", "tool": b.name, "label": label(b.name, b.input or {}) + " failed"})
         messages.append({"role": "user", "content": [r for r, _ok in results]})
     on_step({"kind": "note", "label": "Tool budget used up, writing the answer from what was found"})
-    resp = client.messages.create(
-        model=MODEL, max_tokens=MAX_TOKENS, tools=TOOL_SPECS, tool_choice={"type": "none"}, messages=messages,
-        system=system + "\n\nYour tool budget is used up. Answer NOW from what you have already read, and say plainly which parts you could not cover.")
+    # Said after the last results, not added to the system prompt: the thinking blocks sent back are tied to the prompt as it was.
+    messages[-1]["content"].append({"type": "text", "text": "Your tool budget is used up. Answer NOW from what you have already read, and say plainly which parts you could not cover."})
+    resp = client.messages.create(model=MODEL, max_tokens=MAX_TOKENS, system=system, tools=specs, tool_choice={"type": "none"}, messages=messages)
     return _with_downloads(pf._text(resp) or "Reached the tool-call limit for this question. Try breaking it into smaller parts.", tools), used
 
 
-def start(question, history, by, *, client_factory=pf.default_client, tools=None, spawn=True):
+def start(question, history, by, *, client_factory=pf.default_client, tools=None, spawn=True, loop=run_loop):
     """Create the job (a row in the Client Feedback Agent's job table) and run it in a thread. Returns the job id."""
     job_id = store.create_job(question, by)
     messages = pf.clean_history(history) + [{"role": "user", "content": question}]
@@ -533,10 +533,10 @@ def start(question, history, by, *, client_factory=pf.default_client, tools=None
 
     def work():
         try:
-            answer, used = run_loop(messages, client=client_factory(), tools=tools or Tools(by=by), on_step=step)
+            answer, used = loop(messages, client=client_factory(), tools=tools or Tools(by=by), on_step=step)
             store.finish_job(job_id, answer=answer, tools=sorted(set(used)))
         except Exception as e:
-            log.exception("paid_gsc: job %s failed", job_id)
+            log.exception("search console / analytics agent: job %s failed", job_id)
             store.finish_job(job_id, error="%s: %s" % (type(e).__name__, str(e)[:400]))
 
     if spawn:
