@@ -130,6 +130,12 @@ def properties(**kw):
             return out
 
 
+def check_data_api(**kw):
+    """Raises with Google's own words when the Data API cannot be read. The property list comes from the Admin API, a separate switch in the
+    Google Cloud project, so it can work while every report is refused. Property 0 is Google's own name for the fields every property has."""
+    _call("GET", DATA_API + "properties/0/metadata", **kw)
+
+
 def _squash(s):
     return re.sub(r"[^a-z0-9]", "", str(s).lower())
 
@@ -561,7 +567,7 @@ def start(question, history, by, *, client_factory=pf.default_client, tools=None
 read_job = pf.read_job
 
 
-def status(read=None):
+def status(read=None, check=None):
     """What the page's source pill shows: not_configured, not_connected, connected (with the properties), no_properties or error."""
     out = {"configured": configured(), "state": "not_configured", "properties": []}
     try:
@@ -571,6 +577,8 @@ def status(read=None):
             return out
         out["connectedBy"] = grant["connected_by"]
         out["properties"] = sorted((read or properties)(), key=lambda p: (p["account"].lower(), p["name"].lower()))
+        if out["properties"]:
+            (check or check_data_api)()
         out["state"] = "connected" if out["properties"] else "no_properties"
     except (AnalyticsError, store.StoreUnavailable, store.TokenUnreadable) as e:
         out["state"], out["detail"] = "error", str(e)
