@@ -472,22 +472,37 @@ def test_openai_asks_again_when_an_answer_is_full(monkeypatch):
     assert len(days) == 31 and len(camps) == 124 and sum(d[3] for d in days) == 124
 
 
-def test_meta_leads_are_metas_own_leads_and_other_clients_keep_their_count():
+def _results(event, value=None):
+    r = {"indicator": event}
+    return [dict(r, values=[{"value": str(value), "attribution_windows": ["default"]}]) if value is not None else r]
+
+
+def test_meta_leads_are_the_results_ads_manager_shows():
+    """21 to 27 December 2026: Ads Manager showed 9 leads and the dashboard 18, the 9 "lead" events plus the 9 "marketingqualifiedlead" events."""
     from tracker import paid_meta as m
-    lead_day = {"objective": "OUTCOME_LEADS", "actions": [{"action_type": "lead", "value": "1"}, {"action_type": "offsite_conversion.fb_pixel_custom", "value": "3"}]}
-    call_day = {"objective": "OUTCOME_LEADS", "actions": [{"action_type": "offsite_conversion.fb_pixel_custom", "value": "6"}]}
-    assert [m.numbers(r, True)[3] for r in (lead_day, call_day)] == [1, 0]
-    assert [m.numbers(r)[3] for r in (lead_day, call_day)] == [1, 6]
-    assert m.day_key("act_1") == "act_1@" + m.MAPPING and m.day_key("act_1", True) != m.day_key("act_1")       # never mixed in the store
+    lead = "conversions:offsite_conversion.fb_pixel_custom.lead"
+    row = {"objective": "OUTCOME_LEADS", "actions": [{"action_type": "offsite_conversion.fb_pixel_custom", "value": "18"}], "results": _results(lead, 9)}
+    assert m.numbers(row, True)[3] == 9 and m.numbers(row)[3] == 18                               # every other client keeps its count
+    assert m.numbers(dict(row, results=_results(lead)), True)[3] == 0                             # a day without a lead has no value at all
+    assert m.numbers({k: v for k, v in row.items() if k != "results"}, True)[3] == 0
+    assert m.numbers(dict(row, results=_results("actions:link_click", 40)), True)[3] == 0         # a result, but not a lead
+    assert m.numbers(dict(row, results=_results("actions:lead", 2)), True)[3] == 2
 
 
-def test_the_dashboard_asks_meta_for_strict_leads(monkeypatch):
+def test_the_results_field_is_asked_for_and_kept_apart_from_other_clients_days():
+    from tracker import paid_meta as m
+    assert "results" in m.q_insights("2026-12-01", "2026-12-02", True)["fields"].split(",")
+    assert "results" not in m.q_insights("2026-12-01", "2026-12-02")["fields"].split(",")
+    assert m.day_key("act_1") == "act_1@" + m.MAPPING and m.day_key("act_1", True) != m.day_key("act_1")
+
+
+def test_the_dashboard_asks_meta_for_its_own_results(monkeypatch):
     from tracker import paid_meta as m
     seen = {}
     monkeypatch.setattr(m, "config_problem", lambda: None)
     monkeypatch.setattr(mchale_dashboard, "meta_account", lambda cfg, store=None: {"id": "act_1", "currency": "USD"})
     monkeypatch.setattr(m, "campaign_days", lambda *a, **kw: seen.update(kw) or {"campaigns": [], "days": [], "rows": []})
-    assert REAL_META({}, "2026-12-01", "2026-12-02")["connected"] and seen["strict_leads"] is True
+    assert REAL_META({}, "2026-12-01", "2026-12-02")["connected"] and seen["own_results"] is True
 
 
 def _conv(action, n, campaign="P2_Pmax_Landscape_Set-A", day="2026-12-01", group=None):

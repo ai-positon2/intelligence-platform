@@ -78,7 +78,7 @@ def meta(cfg, start, end, force=False, store=None):
         acct = meta_account(cfg, store)
         if not acct:
             return _off(META_NONE)
-        return _slim(m.campaign_days(store or paid_store, acct["id"], start, end, currency=acct.get("currency") or "USD", force=force, strict_leads=True))
+        return _slim(m.campaign_days(store or paid_store, acct["id"], start, end, currency=acct.get("currency") or "USD", force=force, own_results=True))
     except Exception as e:
         log.warning("mchale: meta read failed (%s)", e)
         return _off(str(e) if isinstance(e, m.AdsError) else "Meta Ads could not be read right now. Try again in a minute.")

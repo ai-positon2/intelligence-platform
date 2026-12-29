@@ -454,7 +454,7 @@ function repMeta(a,b){
   var cb=Object.keys(camps).sort().map(function(n){
     var all=[0,0,0,0],inner=ws.map(function(k){var rr=camps[n].filter(function(r){return dayInWeek(k,r.day);});if(!rr.length)return "";var t=tot(rr);for(var i=0;i<4;i++)all[i]+=t[i];return '<tr><td>'+esc(n)+' · '+wk(k)+'</td>'+mcells(t)+'</tr>';}).join("");
     return inner+'<tr class="grand"><td>Totals for '+esc(n)+'</td>'+mcells(all)+'</tr>';}).join("");
-  return '<div class="grid"><div class="card c12"><h2>WoW Performance</h2><div class="hint">Clicks are link clicks. Leads are the leads Meta recorded.</div><div class="scroll"><table><thead><tr><th>Week</th>'+MH+'</tr></thead><tbody>'+wow+'<tr class="grand"><td>Grand totals</td>'+mcells(g)+'</tr></tbody></table></div></div>'+
+  return '<div class="grid"><div class="card c12"><h2>WoW Performance</h2><div class="hint">Clicks are link clicks. Leads are the results Ads Manager shows: MQLs are not added to them.</div><div class="scroll"><table><thead><tr><th>Week</th>'+MH+'</tr></thead><tbody>'+wow+'<tr class="grand"><td>Grand totals</td>'+mcells(g)+'</tr></tbody></table></div></div>'+
     '<div class="card c12"><h2>Campaign Performance WoW</h2><div class="scroll"><table><thead><tr><th>Campaign</th>'+MH+'</tr></thead><tbody>'+cb+'</tbody></table></div></div></div>';
 }
 function repSimple(key,title,a,b){
