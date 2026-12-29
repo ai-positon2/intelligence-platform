@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 {# McHale Landscaping performance dashboard (/mchale/agents/performance/dashboard, shown in the portal's frame). Google Ads and Meta Ads by day and
-   campaign, plus WhatConverts leads as counts only (no lead names, phones or emails ever reach this page). The page filters dates, platform, lead type and
+   campaign, Reddit Ads and OpenAI Ads, plus WhatConverts leads as counts only (no lead names, phones or emails ever reach this page). The page filters dates, platform, lead type and
    campaign itself from one payload (tracker/mchale_dashboard.py). A source that is not connected shows its own notice, never numbers. #}
 <html lang="en" data-theme="dark">
 <head>
@@ -52,18 +52,19 @@
     .chart.s{height:230px}
     table{width:100%;border-collapse:collapse;font-size:12.5px}
     th,td{padding:7px 8px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
-    th:first-child,td:first-child{text-align:left;white-space:normal;max-width:300px;overflow-wrap:anywhere}
+    th:first-child,td:first-child{text-align:left;white-space:normal;min-width:120px;max-width:300px;overflow-wrap:anywhere}
     th{color:var(--muted);font-weight:600;font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;cursor:pointer;user-select:none}
     tbody tr.pick{cursor:pointer}
     tbody tr.pick:hover td{background:#171c36}
     tr.sel td{background:#14301f}
+    .notice.info{border-color:#27406b;background:#0f1a33;color:#b9cdf5}
     .scroll{max-height:340px;overflow:auto;scrollbar-width:thin;scrollbar-color:#262c4d transparent}
     .scroll::-webkit-scrollbar{width:8px;height:8px}
     .scroll::-webkit-scrollbar-track,.scroll::-webkit-scrollbar-corner{background:transparent}
     .scroll::-webkit-scrollbar-thumb{background:#262c4d;border-radius:8px}
     .scroll::-webkit-scrollbar-thumb:hover{background:#3a4170}
     .pill{display:inline-block;font-size:11px;padding:1px 8px;border-radius:99px;border:1px solid var(--line);color:var(--muted)}
-    .pill.g{color:var(--b);border-color:#27406b}.pill.m{color:var(--p);border-color:#443a75}
+    .pill.g{color:var(--b);border-color:#27406b}.pill.m{color:var(--p);border-color:#443a75}.pill.r{color:var(--o)}.pill.o{color:var(--g)}
     .crumb{display:none;margin-bottom:10px;padding:8px 12px;border-radius:10px;background:#14301f;border:1px solid #1f6b3a;font-size:12.5px}
     .crumb.show{display:flex;gap:10px;align-items:center;justify-content:space-between}
     .empty{color:var(--muted);padding:26px 8px;text-align:center}
@@ -81,7 +82,7 @@
 <body>
 <div class="wrap">
   <div class="bar">
-    <div><h1>{{ client.name }} performance</h1><div class="seg" id="views" style="margin:8px 0"><button data-v="explore" id="chartBtn">Show charts</button></div><div class="sub" id="sub">Google Ads, Meta Ads and WhatConverts leads in one place.</div></div>
+    <div><h1>{{ client.name }} performance</h1><div class="seg" id="views" style="margin:8px 0"><button data-v="explore" id="chartBtn">Show charts</button></div><div class="sub" id="sub">Google, Meta, Reddit and OpenAI ads with WhatConverts leads, in one place.</div></div>
     <div class="ctl">
       <div class="seg" id="presets" role="group" aria-label="Date range">
         <button data-p="7">7D</button><button data-p="14">14D</button><button data-p="30" class="on">30D</button><button data-p="90">90D</button>
@@ -89,7 +90,7 @@
       </div>
       <label class="sub">From <input type="date" id="from"></label>
       <label class="sub">To <input type="date" id="to"></label>
-      <div class="seg" id="plat" role="group" aria-label="Platform"><button data-v="all" class="on">All ads</button><button data-v="google">Google</button><button data-v="meta">Meta</button></div>
+      <div class="seg" id="plat" role="group" aria-label="Platform"><button data-v="all" class="on">All ads</button><button data-v="google">Google</button><button data-v="meta">Meta</button><button data-v="reddit">Reddit</button><button data-v="openai">OpenAI</button></div>
       <button class="btn" id="refresh">Refresh</button>
     </div>
   </div>
@@ -99,8 +100,8 @@
   <div class="notice" id="err"></div>
   <div class="crumb" id="crumb"><span id="crumbTxt"></span><button class="btn" id="clear">Clear filters</button></div>
 
-  <div id="report"></div>
-  <div id="app" style="display:none"><div class="load">Loading the numbers...</div></div>
+  <div id="report"><div class="load" role="status">Loading the numbers. This can take up to half a minute.</div></div>
+  <div id="app" style="display:none"></div>
 </div>
 
 <script src="{{ url_for('static', filename='vendor/chart.umd.js') }}"></script>
@@ -109,12 +110,12 @@
 (function(){
 "use strict";
 var API = {{ data_url|tojson }};
-var COL = {google:"#5b9dff", meta:"#a78bfa", green:"#4ade80", orange:"#fb923c", yellow:"#facc15", red:"#f87171"};
+var COL = {google:"#5b9dff", meta:"#a78bfa", reddit:"#fb923c", openai:"#4ade80", green:"#4ade80", orange:"#fb923c", yellow:"#facc15", red:"#f87171"};
 var TYPE_COL = {phone_call:"#4ade80", web_form:"#5b9dff", chat:"#a78bfa", email:"#facc15", text_message:"#fb923c", appointment:"#22d3ee", transaction:"#f472b6", event:"#94a3b8", other:"#64748b"};
 var TYPE_LBL = {phone_call:"Calls", web_form:"Forms", chat:"Chats", email:"Emails", text_message:"Texts", appointment:"Appointments", transaction:"Transactions", event:"Events", other:"Other"};
 var METRICS = {
   cost:{label:"Ad spend", fmt:"$"}, impr:{label:"Impressions", fmt:"n"}, clicks:{label:"Clicks", fmt:"n"},
-  conv:{label:"Platform conversions", fmt:"n1"}, leads:{label:"WhatConverts leads", fmt:"n"}
+  conv:{label:"Ad leads", fmt:"n1"}, leads:{label:"WhatConverts leads", fmt:"n"}
 };
 var D = null, S = {from:null, to:null, plat:"all", type:null, camp:null, metric:"cost", sort:{k:"cost", d:-1}, grp:"campaign"}, charts = {};
 
@@ -131,10 +132,19 @@ function fmt(kind,v){return kind==="$"?money(v):kind==="n1"?num(v,1):num(v);}
 function pct(v){return (v*100).toFixed(2)+"%";}
 function connected(k){return D[k]&&D[k].connected;}
 function platOn(p){return connected(p)&&(S.plat==="all"||S.plat===p);}
+var ADS=[["google","Google Ads","Google","g"],["meta","Meta Ads","Meta","m"],["reddit","Reddit Ads","Reddit","r"],["openai","OpenAI Ads","OpenAI","o"]];
+function anyAdOn(){return ADS.some(function(x){return platOn(x[0]);});}
+function adName(p,i){return ADS.filter(function(x){return x[0]===p;})[0][i];}
+function tracksLeads(p){return D[p].leads_tracked!==false;}   /* false: the leads were never asked for or could not be read, so a 0 would be made up */
+function noLeadNames(){return ADS.filter(function(x){return platOn(x[0])&&!tracksLeads(x[0]);}).map(function(x){return x[2];});}
 
 /* ---- ads: rows are [campaign index, day index, impressions, clicks, cost, conversions, value] ---- */
 function adRows(p,a,b){
   var src=D[p],out=[];if(!platOn(p))return out;
+  if(p==="reddit"||p==="openai"){   /* rows there are [day, campaign name, impressions, clicks, spend, leads] */
+    (src.campaigns||[]).forEach(function(r){if(r[0]<a||r[0]>b||(S.camp&&S.camp!==p+":"+r[1]))return;out.push({p:p,c:{id:r[1],name:r[1],status:"",type:""},day:r[0],n:[r[2],r[3],r[4],r[5]||0,0]});});
+    return out;
+  }
   src.rows.forEach(function(r){
     var day=src.days[r[1]];if(day<a||day>b)return;
     var c=src.campaigns[r[0]];if(S.camp&&S.camp!==p+":"+c.id)return;
@@ -142,7 +152,8 @@ function adRows(p,a,b){
   });
   return out;
 }
-function allAds(a,b){return adRows("google",a,b).concat(adRows("meta",a,b));}
+function allAds(a,b){return ADS.reduce(function(o,x){return o.concat(adRows(x[0],a,b));},[]);}
+function leadSpend(rows){return rows.reduce(function(t,r){return t+(tracksLeads(r.p)?r.n[2]:0);},0);}   /* only spend whose leads are known belongs in a cost per lead */
 function sumN(rows){var t=[0,0,0,0,0];rows.forEach(function(r){for(var i=0;i<5;i++)t[i]+=r.n[i];});return t;}
 
 /* ---- WhatConverts cube: [day,type,source,medium,campaign,keyword,page,leads,quotable,quote,sales] ---- */
@@ -154,31 +165,34 @@ function wcTotal(rows){var t={leads:0,quotable:0,quote:0,sales:0};rows.forEach(f
 
 function period(){
   var n=span(S.from,S.to),pb=addDays(S.from,-1),pa=addDays(pb,-(n-1));
-  return {a:S.from,b:S.to,pa:pa,pb:pb};
+  return {a:S.from,b:S.to,pa:pa,pb:pb,ok:pa>=D.start};   /* ok: the whole earlier period is inside the data */
 }
 function metricsFor(a,b){
-  var ads=sumN(allAds(a,b)),w=wcTotal(wcRows(a,b));
+  var rows=allAds(a,b),ads=sumN(rows),w=wcTotal(wcRows(a,b));
   return {cost:ads[2],impr:ads[0],clicks:ads[1],conv:ads[3],leads:w.leads,quote:w.quote,
-          ctr:ads[0]?ads[1]/ads[0]:0,cpc:ads[1]?ads[2]/ads[1]:0,cpl:(connected("whatconverts")&&w.leads&&ads[2])?ads[2]/w.leads:null};
+          ctr:ads[0]?ads[1]/ads[0]:0,cpc:ads[1]?ads[2]/ads[1]:0,cpl:ads[3]?leadSpend(rows)/ads[3]:null};
 }
 
 /* ---- KPI cards ---- */
 function delta(cur,prev,lowerBetter){
+  if(!period().ok)return "No full earlier period to compare";
   if(cur==null||prev==null)return "";
   if(!prev)return cur?'<span class="up">new</span> vs previous period':"";
   var ch=(cur-prev)/prev,good=lowerBetter?ch<0:ch>0,cls=Math.abs(ch)<0.005?"":good?"up":"dn";
   return '<span class="'+cls+'">'+(ch>0?"+":"")+(ch*100).toFixed(1)+'%</span> vs previous period';
 }
 function renderKpis(){
-  var P=period(),cur=metricsFor(P.a,P.b),prv=metricsFor(P.pa,P.pb),wcOn=connected("whatconverts"),adOn=platOn("google")||platOn("meta");
+  var P=period(),cur=metricsFor(P.a,P.b),prv=metricsFor(P.pa,P.pb),wcOn=connected("whatconverts"),adOn=anyAdOn();
+  var no=noLeadNames(),ldOn=adOn&&ADS.some(function(x){return platOn(x[0])&&tracksLeads(x[0]);}),noTxt=no.length&&ldOn?" &middot; without "+no.join(" and "):"";
+  var narrowed=S.plat!=="all"||S.camp;
   var cards=[
     ["cost","Ad spend",adOn?money(cur.cost):"-",adOn?delta(cur.cost,prv.cost,false):"No ad source connected",!adOn],
     ["impr","Impressions",adOn?num(cur.impr):"-",adOn?delta(cur.impr,prv.impr):"",!adOn],
     ["clicks","Clicks",adOn?num(cur.clicks):"-",adOn?delta(cur.clicks,prv.clicks):"",!adOn],
     ["ctr","CTR",adOn?pct(cur.ctr):"-",adOn?delta(cur.ctr,prv.ctr):"",!adOn,true],
-    ["conv","Platform conversions",adOn?num(cur.conv,1):"-",adOn?delta(cur.conv,prv.conv):"",!adOn],
-    ["leads","WhatConverts leads",wcOn?num(cur.leads):"Not connected",wcOn?delta(cur.leads,prv.leads):"No lead numbers until it is",!wcOn],
-    ["cpl","Cost per lead",cur.cpl!=null?money(cur.cpl,2):"-",cur.cpl!=null?delta(cur.cpl,prv.cpl,true):(wcOn?"Needs spend and leads":"Needs WhatConverts"),cur.cpl==null,true],
+    ["conv","Ad leads",ldOn?num(cur.conv,1):adOn?"Not tracked":"-",ldOn?delta(cur.conv,prv.conv)+noTxt:"",!ldOn],
+    ["cpl","Cost per ad lead",cur.cpl!=null?money(cur.cpl,2):"-",cur.cpl!=null?delta(cur.cpl,prv.cpl,true)+noTxt:"Needs spend and ad leads",cur.cpl==null,true],
+    ["leads","WhatConverts leads",wcOn?num(cur.leads):"Not connected",wcOn?(narrowed?"All sources: the ad filter does not apply":delta(cur.leads,prv.leads)+" &middot; all sources"):"No lead numbers until it is",!wcOn],
     ["quote","Quoted value",wcOn?money(cur.quote):"-",wcOn?delta(cur.quote,prv.quote):"",!wcOn,true]
   ];
   $("kpis").innerHTML=cards.map(function(c){
@@ -219,13 +233,13 @@ function renderTrend(){
   }
   var idx={cost:2,impr:0,clicks:1,conv:3}[m];
   ensureCanvas("trend");
-  ["google","meta"].forEach(function(p){
-    if(!platOn(p))return;
+  ADS.forEach(function(x){
+    var p=x[0];if(!platOn(p)||(m==="conv"&&!tracksLeads(p)))return;
     var v={};bk.keys.forEach(function(k){v[k]=0;});
     adRows(p,P.a,P.b).forEach(function(r){v[bk.of(r.day)]+=r.n[idx];});
-    ds.push({label:p==="google"?"Google Ads":"Meta Ads",data:bk.keys.map(function(k){return v[k];}),borderColor:COL[p],backgroundColor:COL[p]+"33",fill:true,tension:.3,pointRadius:bk.keys.length>45?0:3});
+    ds.push({label:x[1],data:bk.keys.map(function(k){return v[k];}),borderColor:COL[p],backgroundColor:COL[p]+"33",fill:true,tension:.3,pointRadius:bk.keys.length>45?0:3});
   });
-  if(!ds.length){destroy("trend");$("trendWrap").innerHTML='<div class="empty">No ad platform is connected for this view.</div>';return;}
+  if(!ds.length){destroy("trend");$("trendWrap").innerHTML='<div class="empty">Nothing to chart: '+(m==="conv"&&anyAdOn()?"leads are not tracked for this platform.":"no ad platform is connected for this view.")+'</div>';return;}
   chart("trend",{type:"line",data:{labels:bk.keys.map(bk.lbl),datasets:ds},options:{scales:{y:{beginAtZero:true,ticks:{callback:function(v){return kind==="$"?"$"+v:v;}}}},
     plugins:{tooltip:{callbacks:{label:function(c){return c.dataset.label+": "+fmt(kind,c.parsed.y);}}}}}});
 }
@@ -235,14 +249,15 @@ function ensureCanvas(id){var w=$(id+"Wrap");if(!w.querySelector("canvas"))w.inn
 function renderEfficiency(){
   var P=period(),list=days(P.a,P.b),bk=bucket(list);
   var wrap=$("effWrap");
-  if(!connected("whatconverts")||!(platOn("google")||platOn("meta"))){destroy("eff");wrap.innerHTML='<div class="empty">'+(connected("whatconverts")?"No ad platform is connected for this view.":"Needs WhatConverts to show leads against spend.")+'</div>';return;}
+  var no=noLeadNames(),on=ADS.filter(function(x){return platOn(x[0])&&tracksLeads(x[0]);});
+  $("effHint").textContent="Ad spend against the leads the ad platforms recorded."+(no.length&&on.length?" "+no.join(" and ")+" spend is left out because its leads are not tracked.":"");
+  if(!on.length){destroy("eff");wrap.innerHTML='<div class="empty">'+(anyAdOn()?"Leads are not tracked for this platform.":"No ad platform is connected for this view.")+'</div>';return;}
   ensureCanvas("eff");
   var sp={},ld={};bk.keys.forEach(function(k){sp[k]=0;ld[k]=0;});
-  allAds(P.a,P.b).forEach(function(r){sp[bk.of(r.day)]+=r.n[2];});
-  wcRows(P.a,P.b).forEach(function(r){ld[bk.of(r[0])]+=r[7];});
+  allAds(P.a,P.b).forEach(function(r){if(!tracksLeads(r.p))return;var k=bk.of(r.day);sp[k]+=r.n[2];ld[k]+=r.n[3];});
   chart("eff",{data:{labels:bk.keys.map(bk.lbl),datasets:[
     {type:"bar",label:"Ad spend",data:bk.keys.map(function(k){return Math.round(sp[k]);}),backgroundColor:"#5b9dff66",yAxisID:"y"},
-    {type:"line",label:"Leads",data:bk.keys.map(function(k){return ld[k];}),borderColor:COL.green,backgroundColor:COL.green,tension:.3,yAxisID:"y1"},
+    {type:"line",label:"Ad leads",data:bk.keys.map(function(k){return ld[k];}),borderColor:COL.green,backgroundColor:COL.green,tension:.3,yAxisID:"y1"},
     {type:"line",label:"Cost per lead",data:bk.keys.map(function(k){return ld[k]?+(sp[k]/ld[k]).toFixed(2):null;}),borderColor:COL.orange,backgroundColor:COL.orange,borderDash:[5,4],spanGaps:true,yAxisID:"y2",pointRadius:2}]},
     options:{scales:{y:{beginAtZero:true,position:"left",ticks:{callback:function(v){return "$"+v;}}},y1:{beginAtZero:true,position:"right",grid:{drawOnChartArea:false}},y2:{display:false,beginAtZero:true}}}});
 }
@@ -264,20 +279,19 @@ function th(label,key,cur){return '<th data-k="'+key+'">'+label+(cur.k===key?(cu
 function sortRows(rows,cur){return rows.sort(function(x,y){var a=x[cur.k],b=y[cur.k];if(typeof a==="string")return cur.d*a.localeCompare(b);return cur.d*((a||0)-(b||0));});}
 function renderCampaigns(){
   var P=period(),by={};
-  allAds(P.a,P.b).forEach(function(r){
+  (S.grp==="service"?serviceAds(P.a,P.b):allAds(P.a,P.b)).forEach(function(r){
     var k,nm;
-    if(S.grp==="campaign"){k=r.p+":"+r.c.id;nm=r.c.name;}else{nm=S.grp==="type"?campType(r.c,r.p):serviceLine(r.c.name);k=r.p+"|"+nm;}
-    var o=by[k]||(by[k]={key:k,name:nm,p:r.p,status:r.c.status,impr:0,clicks:0,cost:0,conv:0});
+    if(S.grp==="campaign"){k=r.p+":"+r.c.id;nm=r.c.name;}else{nm=S.grp==="type"?campType(r.c,r.p):r.line;k=r.p+"|"+nm;}
+    var o=by[k]||(by[k]={key:k,name:nm,p:r.p,impr:0,clicks:0,cost:0,conv:0});
     o.impr+=r.n[0];o.clicks+=r.n[1];o.cost+=r.n[2];o.conv+=r.n[3];
   });
-  if(S.camp&&!by[S.camp]){/* the picked campaign is outside this view */}
   var rows=Object.keys(by).map(function(k){var o=by[k];o.ctr=o.impr?o.clicks/o.impr:0;o.cpc=o.clicks?o.cost/o.clicks:0;o.cpa=o.conv?o.cost/o.conv:0;return o;});
   sortRows(rows,S.sort);
   var wrap=$("campWrap");
   if(!rows.length){wrap.innerHTML='<div class="empty">No ad activity in these dates for the platforms shown.</div>';return;}
-  var head='<tr>'+th(S.grp==="campaign"?"Campaign":S.grp==="type"?"Campaign type":"Service line","name",S.sort)+th("Spend","cost",S.sort)+th("Impr.","impr",S.sort)+th("Clicks","clicks",S.sort)+th("CTR","ctr",S.sort)+th("CPC","cpc",S.sort)+th("Conv.","conv",S.sort)+th("Cost / conv.","cpa",S.sort)+'</tr>';
+  var head='<tr>'+th(S.grp==="campaign"?"Campaign":S.grp==="type"?"Campaign type":"Service line","name",S.sort)+th("Spend","cost",S.sort)+th("Impr.","impr",S.sort)+th("Clicks","clicks",S.sort)+th("CTR","ctr",S.sort)+th("CPC","cpc",S.sort)+th("Leads","conv",S.sort)+th("Cost / lead","cpa",S.sort)+'</tr>';
   wrap.innerHTML='<table><thead>'+head+'</thead><tbody>'+rows.map(function(o){
-    return '<tr class="pick'+(S.camp===o.key?" sel":"")+'" data-k="'+esc(o.key)+'"><td><span class="pill '+(o.p==="google"?"g":"m")+'">'+(o.p==="google"?"Google":"Meta")+'</span> '+esc(o.name)+'</td><td>'+money(o.cost)+'</td><td>'+num(o.impr)+'</td><td>'+num(o.clicks)+'</td><td>'+pct(o.ctr)+'</td><td>'+money(o.cpc,2)+'</td><td>'+num(o.conv,1)+'</td><td>'+(o.conv?money(o.cpa,2):"-")+'</td></tr>';
+    return '<tr class="pick'+(S.camp===o.key?" sel":"")+'" data-k="'+esc(o.key)+'"><td><span class="pill '+adName(o.p,3)+'">'+adName(o.p,2)+'</span> '+esc(o.name)+'</td><td>'+money(o.cost)+'</td><td>'+num(o.impr)+'</td><td>'+num(o.clicks)+'</td><td>'+pct(o.ctr)+'</td><td>'+money(o.cpc,2)+'</td><td>'+(tracksLeads(o.p)?num(o.conv,1):"Not tracked")+'</td><td>'+(o.conv?money(o.cpa,2):"-")+'</td></tr>';
   }).join("")+'</tbody></table>';
   Array.prototype.forEach.call(wrap.querySelectorAll("th"),function(h){h.onclick=function(){var k=h.getAttribute("data-k");S.sort=S.sort.k===k?{k:k,d:-S.sort.d}:{k:k,d:k==="name"?1:-1};renderCampaigns();};});
   Array.prototype.forEach.call(wrap.querySelectorAll("tr.pick"),function(tr){tr.onclick=function(){if(S.grp!=="campaign")return;var k=tr.getAttribute("data-k");S.camp=S.camp===k?null:k;renderAll();};});
@@ -303,43 +317,55 @@ function renderLeadTables(){
   wcTable("kwWrap","Keyword",rows.filter(function(r){return r[5];}),function(r){return r[5];},15);
   wcTable("pgWrap","Landing page",rows.filter(function(r){return r[6];}),function(r){return r[6];},12);
   var t=wcTotal(rows);
-  $("leadNote").textContent=connected("whatconverts")?(num(t.leads)+" leads"+(S.type?" of type "+(TYPE_LBL[S.type]||S.type):"")+". Spam ("+num(D.whatconverts.spam)+") and duplicates ("+num(D.whatconverts.duplicates)+") over the last "+span(D.start,D.end)+" days are left out. Counts only: no names, phone numbers or emails are shown."):"";
+  $("leadNote").textContent=connected("whatconverts")?(num(t.leads)+" leads"+(S.type?" of type "+(TYPE_LBL[S.type]||S.type):"")+". Spam ("+num(D.whatconverts.spam)+") and duplicates ("+num(D.whatconverts.duplicates)+") over the last "+span(D.start,D.end)+" days are left out"+(D.whatconverts.staff_forms?", and so are "+num(D.whatconverts.staff_forms)+" forms sent by McHale staff (fuel logs and vehicle checks)":"")+". Counts only: no names, phone numbers or emails are shown."):"";
 }
 
 /* ---- campaign grouping (from the names, as the weekly report does) ---- */
 function campType(c,p){
+  if(p!=="google")return "All campaigns";
   var n=c.name.toLowerCase(),t=String(c.type||"").toUpperCase();
   if(/non[\s_-]?brand/.test(n))return "Non-Brand";
   if(/brand/.test(n))return "Brand";
   if(t.indexOf("PERFORMANCE_MAX")>=0||/pmax|performance max/.test(n))return "Performance Max";
   if(t.indexOf("DEMAND_GEN")>=0||/demand gen|demandgen/.test(n))return "Demand Gen";
   if(t.indexOf("SEARCH")>=0)return "Search";
-  return p==="meta"?"Meta (all)":(t?t.charAt(0)+t.slice(1).toLowerCase().replace(/_/g," "):"Other");
+  return t?t.charAt(0)+t.slice(1).toLowerCase().replace(/_/g," "):"Other";
 }
 function serviceLine(name){
   var n=name.toLowerCase();
-  if(/design|build|hardscape|patio|outdoor living/.test(n))return "Design & Build";
-  if(/landscap|lawn|maintenance/.test(n))return "Landscaping";
+  if(/design|build|hardscape|patio|outdoor living|pool/.test(n))return "Design & Build";
+  if(/landscap|lawn|maintenance|garden|tree|irrigation/.test(n))return "Landscaping";
+  if(/evergreen/.test(n))return "Evergreen";
   return "Other";
+}
+function hasLines(r){var t=campType(r.c,"google");return t==="Non-Brand"||t==="Performance Max";}
+function serviceAds(a,b){   /* Google's Non-Brand and Performance Max by ad group and asset group, the same rows as the service line tables; the rest by campaign name */
+  var useLines=connected("google_lines")&&platOn("google"),out=[];
+  allAds(a,b).forEach(function(r){
+    if(r.p==="google"&&useLines){if(!hasLines(r))out.push({p:r.p,line:"Brand and Demand Gen (no service line)",n:r.n});return;}
+    out.push({p:r.p,line:serviceLine(r.c.name),n:r.n});
+  });
+  if(useLines)D.google_lines.rows.forEach(function(r){if(r[0]>=a&&r[0]<=b)out.push({p:"google",line:r[1],n:[r[2],r[3],r[4],r[5],0]});});
+  return out;
 }
 
 /* ---- week by week ---- */
 function weekStart(d){var t=new Date(U(d)),w=(t.getUTCDay()+6)%7;return iso(U(d)-w*864e5);}
-function weeklyTable(title,rowsFn,leads){
-  var P=period(),by={};
-  rowsFn().forEach(function(r){var k=weekStart(r.day),o=by[k]||(by[k]={w:k,i:0,c:0,s:0,v:0,l:0});o.i+=r.n[0];o.c+=r.n[1];o.s+=r.n[2];o.v+=r.n[3];});
-  if(leads)wcRows(P.a,P.b).forEach(function(r){var k=weekStart(r[0]),o=by[k]||(by[k]={w:k,i:0,c:0,s:0,v:0,l:0});o.l+=r[7];});
+function weeklyTable(title,rows,wcToo){
+  var P=period(),by={},known=rows.some(function(r){return tracksLeads(r.p);});
+  function at(d){var k=weekStart(d);return by[k]||(by[k]={i:0,c:0,s:0,ls:0,v:0,l:0});}
+  rows.forEach(function(r){var o=at(r.day);o.i+=r.n[0];o.c+=r.n[1];o.s+=r.n[2];if(tracksLeads(r.p)){o.ls+=r.n[2];o.v+=r.n[3];}});
+  if(wcToo)wcRows(P.a,P.b).forEach(function(r){at(r[0]).l+=r[7];});
   var ks=Object.keys(by).sort().reverse();if(!ks.length)return "";
-  var tot={i:0,c:0,s:0,v:0,l:0};
-  var body=ks.map(function(k){var o=by[k];tot.i+=o.i;tot.c+=o.c;tot.s+=o.s;tot.v+=o.v;tot.l+=o.l;return row(k,o);}).join("");
-  function row(k,o){return '<tr><td>'+k+'</td><td>'+money(o.s)+'</td><td>'+num(o.i)+'</td><td>'+num(o.c)+'</td><td>'+pct(o.i?o.c/o.i:0)+'</td><td>'+(o.c?money(o.s/o.c,2):"-")+'</td><td>'+num(o.v,1)+'</td>'+(leads?'<td>'+num(o.l)+'</td><td>'+(o.l&&o.s?money(o.s/o.l,2):"-")+'</td>':"")+'</tr>';}
-  return '<h2 style="margin:12px 0 6px">'+title+'</h2><table><thead><tr><th>Week</th><th>Spend</th><th>Impr.</th><th>Clicks</th><th>CTR</th><th>CPC</th><th>Conv.</th>'+(leads?'<th>Leads</th><th>Cost / lead</th>':"")+'</tr></thead><tbody>'+body+
-    '<tr style="font-weight:700"><td>Total</td><td>'+money(tot.s)+'</td><td>'+num(tot.i)+'</td><td>'+num(tot.c)+'</td><td>'+pct(tot.i?tot.c/tot.i:0)+'</td><td>'+(tot.c?money(tot.s/tot.c,2):"-")+'</td><td>'+num(tot.v,1)+'</td>'+(leads?'<td>'+num(tot.l)+'</td><td>'+(tot.l&&tot.s?money(tot.s/tot.l,2):"-")+'</td>':"")+'</tr></tbody></table>';
+  var sum={i:0,c:0,s:0,ls:0,v:0,l:0};
+  function row(k,o,cls){return '<tr'+(cls||"")+'><td>'+k+'</td><td>'+money(o.s)+'</td><td>'+num(o.i)+'</td><td>'+num(o.c)+'</td><td>'+pct(o.i?o.c/o.i:0)+'</td><td>'+(o.c?money(o.s/o.c,2):"-")+'</td><td>'+(known?num(o.v,1):"Not tracked")+'</td><td>'+(o.v?money(o.ls/o.v,2):"-")+'</td>'+(wcToo?'<td>'+num(o.l)+'</td>':"")+'</tr>';}
+  var body=ks.map(function(k){var o=by[k];Object.keys(sum).forEach(function(x){sum[x]+=o[x];});return row(k,o);}).join("");
+  return '<h2 style="margin:12px 0 6px">'+title+'</h2><table><thead><tr><th>Week</th><th>Spend</th><th>Impr.</th><th>Clicks</th><th>CTR</th><th>CPC</th><th>Ad leads</th><th>Cost / ad lead</th>'+(wcToo?'<th>WhatConverts leads</th>':"")+'</tr></thead><tbody>'+body+row("Total",sum,' style="font-weight:700"')+'</tbody></table>';
 }
 function renderWeekly(){
-  var P=period(),h="";
-  h+=weeklyTable("All ads and WhatConverts leads",function(){return allAds(P.a,P.b);},true);
-  ["google","meta"].forEach(function(p){if(platOn(p))h+=weeklyTable(p==="google"?"Google Ads":"Meta Ads",function(){return adRows(p,P.a,P.b);},false);});
+  var P=period(),no=noLeadNames(),h="";
+  if(S.plat==="all")h+=weeklyTable("All ads"+(no.length?" (cost per lead without "+no.join(" and ")+")":""),allAds(P.a,P.b),connected("whatconverts")&&!S.camp);
+  ADS.forEach(function(x){if(platOn(x[0]))h+=weeklyTable(x[1],adRows(x[0],P.a,P.b),false);});
   $("weeklyWrap").innerHTML=h||'<div class="empty">No data in these dates.</div>';
 }
 
@@ -352,14 +378,15 @@ function defaultSets(){
   ["A","B","C"].forEach(function(k){sets[k]=[from<D.start?D.start:from,D.end];});
   return sets;
 }
-function rRows(p,a,b,activeOnly){
+function rRows(p,a,b){
   var src=D[p],out=[];if(!connected(p))return out;
-  src.rows.forEach(function(r){var day=src.days[r[1]];if(day<a||day>b)return;var c=src.campaigns[r[0]];if(activeOnly&&String(c.status).toUpperCase()!=="ENABLED")return;out.push({p:p,c:c,day:day,n:r.slice(2)});});
+  src.rows.forEach(function(r){var day=src.days[r[1]];if(day<a||day>b)return;var c=src.campaigns[r[0]];out.push({p:p,c:c,day:day,n:r.slice(2)});});
   return out;
 }
 function tot(rows,get){var t=[0,0,0,0];rows.forEach(function(r){var n=get?get(r):r.n;t[0]+=n[0];t[1]+=n[1];t[2]+=n[2];t[3]+=n[3];});return t;}
-function mcells(t,extra){ /* t = [impr, clicks, spend, leads] */
-  return '<td>'+money(t[2],2)+'</td><td>'+num(t[1])+'</td><td>'+num(t[0])+'</td><td>'+pct(t[0]?t[1]/t[0]:0)+'</td><td>'+(t[1]?money(t[2]/t[1],2):"-")+'</td><td>'+num(t[3],1)+'</td><td>'+(t[1]?pct(t[3]/t[1]):"-")+'</td><td>'+(t[3]?money(t[2]/t[3],2):"-")+'</td>'+(extra||"");
+function mcells(t,extra,noLeads){ /* t = [impr, clicks, spend, leads]; noLeads: the platform's leads are not tracked */
+  var ld=noLeads?'<td>Not tracked</td><td>-</td><td>-</td>':'<td>'+num(t[3],1)+'</td><td>'+(t[1]?pct(t[3]/t[1]):"-")+'</td><td>'+(t[3]?money(t[2]/t[3],2):"-")+'</td>';
+  return '<td>'+money(t[2],2)+'</td><td>'+num(t[1])+'</td><td>'+num(t[0])+'</td><td>'+pct(t[0]?t[1]/t[0]:0)+'</td><td>'+(t[1]?money(t[2]/t[1],2):"-")+'</td>'+ld+(extra||"");
 }
 var MH='<th>Ad spend</th><th>Clicks</th><th>Impressions</th><th>CTR</th><th>CPC</th><th>Leads</th><th>Lead rate</th><th>Cost / lead</th>';
 var MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
@@ -369,10 +396,15 @@ function offCard(title,key){return '<div class="card c12"><h2>'+title+'</h2><div
 function weeksIn(a,b){var seen={},ks=[];days(a,b).forEach(function(d){var k=weekStart(d);if(!seen[k]){seen[k]=1;ks.push(k);}});return ks.reverse();}
 function dayInWeek(k,d){return weekStart(d)===k;}
 
+function quotableNote(a,b){   /* leads came in but none is marked quotable: say so, or the zeros read as a bad month */
+  if(!wcRows(a,b,true).length)return "";
+  var last=D.whatconverts.rows.reduce(function(m,r){return r[8]&&r[0]>m?r[0]:m;},"");
+  return '<div class="notice info" style="margin-top:8px">No lead in these weeks is marked quotable in WhatConverts'+(last?". The last one came in on "+wk(last):"")+', so the quotable column reads 0.</div>';
+}
 function repWeekly(a,b){
   if(!connected("google"))return offCard("Weekly Lead Metrics","google");
   var ws=weeksIn(a,b),wcOn=connected("whatconverts"),mqOn=connected("google_mql");
-  var rows=rRows("google",a,b,false),g=[0,0,0,0],T={wc:0,mql:0};
+  var rows=rRows("google",a,b),g=[0,0,0,0],T={wc:0,mql:0};
   var body=ws.map(function(k){
     var t=tot(rows.filter(function(r){return dayInWeek(k,r.day);}),function(r){return [r.n[0],r.n[1],r.n[2],r.n[3]];});
     var w=wcOn?wcRows(a,b,true).filter(function(r){return dayInWeek(k,r[0]);}).reduce(function(x,r){return x+r[8];},0):null;
@@ -380,9 +412,9 @@ function repWeekly(a,b){
     for(var i=0;i<4;i++)g[i]+=t[i];if(w!=null)T.wc+=w;if(m!=null)T.mql+=m;
     return '<tr><td>'+wk(k)+'</td>'+mcells(t,'<td>'+(w==null?"-":num(w))+'</td><td>'+(m==null?"-":num(m,1))+'</td><td>'+(m?money(t[2]/m,2):"-")+'</td>')+'</tr>';
   }).join("");
-  return '<div class="card c12"><h2>Weekly Lead Metrics (Google Ads, WhatConverts)</h2><div class="hint">Leads are Google conversions. Quotable leads are WhatConverts leads marked quotable: yes. MQLs are Google\'s own MQL conversion. Latest five weeks.</div><div class="scroll"><table><thead><tr><th>Week</th>'+MH+'<th>Quotable leads (WhatConverts)</th><th>MQLs</th><th>Cost / MQL</th></tr></thead><tbody>'+body+
+  return '<div class="card c12"><h2>Weekly Lead Metrics (Google Ads, WhatConverts)</h2><div class="hint">Leads are Google conversions'+(D.google_leads_only?", without MQLs and later sales stages, so a person counts once":"; MQLs could not be separated just now, so they are included")+'. Quotable leads are WhatConverts leads marked quotable: yes. MQLs are Google\'s own MQL conversion. Latest five weeks.</div><div class="scroll"><table><thead><tr><th>Week</th>'+MH+'<th>Quotable leads (WhatConverts)</th><th>MQLs</th><th>Cost / MQL</th></tr></thead><tbody>'+body+
     '<tr class="grand"><td>Grand totals</td>'+mcells(g,'<td>'+(wcOn?num(T.wc):"-")+'</td><td>'+(mqOn?num(T.mql,1):"-")+'</td><td>'+(mqOn&&T.mql?money(g[2]/T.mql,2):"-")+'</td>')+'</tr></tbody></table></div>'+
-    (wcOn?"":'<div class="notice" style="margin-top:8px">'+esc(D.whatconverts.problem||"")+'</div>')+(mqOn?"":'<div class="notice" style="margin-top:8px">'+esc((D.google_mql||{}).problem||"")+'</div>')+'</div>';
+    (wcOn&&!T.wc?quotableNote(a,b):"")+(wcOn?"":'<div class="notice" style="margin-top:8px">'+esc(D.whatconverts.problem||"")+'</div>')+(mqOn?"":'<div class="notice" style="margin-top:8px">'+esc((D.google_mql||{}).problem||"")+'</div>')+'</div>';
 }
 var MQH='<th>MQLs</th><th>Cost / MQL</th>';
 function mqlOf(f){return connected("google_mql")?D.google_mql.campaigns.filter(f).reduce(function(x,r){return x+r[4];},0):null;}
@@ -392,11 +424,11 @@ function setOf(name){var m=/set[\s_-]*([abc])(?![a-z])/i.exec(name||"");return m
 function typeCard(k){
   var order=["Brand","Demand Gen","Non-Brand","Performance Max","Search"];
   var a=SETS[k][0],b=SETS[k][1],by={};
-  rRows("google",a,b,true).forEach(function(r){if(setOf(r.c.name)!==k)return;var t=campType(r.c,"google");(by[t]=by[t]||[]).push(r);});
+  rRows("google",a,b).forEach(function(r){if(setOf(r.c.name)!==k)return;var t=campType(r.c,"google");(by[t]=by[t]||[]).push(r);});
   var names=Object.keys(by).sort(function(x,y){var i=order.indexOf(x),j=order.indexOf(y);return (i<0?9:i)-(j<0?9:j);});
   var all=[0,0,0,0],mqT=0;
-  var body=names.map(function(t){var v=tot(by[t],function(r){return [r.n[0],r.n[1],r.n[2],r.n[3]];});for(var i=0;i<4;i++)all[i]+=v[i];var mq=mqlOf(function(r){return r[0]>=a&&r[0]<=b&&String(r[2]).toUpperCase()==="ENABLED"&&setOf(r[1])===k&&campType({name:r[1]},"google")===t;});mqT+=mq||0;return '<tr><td>'+esc(t)+'</td>'+mcells(v,mqCells(v,mq))+'</tr>';}).join("")||'<tr><td colspan="8" class="empty">No active Set-'+k+' campaign spend in these dates.</td></tr>';
-  return '<h2>'+SET_NAMES[k]+'</h2><div class="hint">'+a+' to '+b+' &middot; campaigns named Set-'+k+'</div><div class="scroll"><table><thead><tr><th>Campaign type</th>'+MH+MQH+'</tr></thead><tbody>'+body+'<tr class="grand"><td>Grand totals</td>'+mcells(all,mqCells(all,connected("google_mql")?mqT:null))+'</tr></tbody></table></div>';
+  var body=names.map(function(t){var v=tot(by[t],function(r){return [r.n[0],r.n[1],r.n[2],r.n[3]];});for(var i=0;i<4;i++)all[i]+=v[i];var mq=mqlOf(function(r){return r[0]>=a&&r[0]<=b&&setOf(r[1])===k&&campType({name:r[1],type:r[3]},"google")===t;});mqT+=mq||0;return '<tr><td>'+esc(t)+'</td>'+mcells(v,mqCells(v,mq))+'</tr>';}).join("")||'<tr><td colspan="11" class="empty">No Set-'+k+' campaign activity in these dates.</td></tr>';
+  return '<h2>'+SET_NAMES[k]+'</h2><div class="hint">'+a+' to '+b+' &middot; campaigns named Set-'+k+', paused ones included</div><div class="scroll"><table><thead><tr><th>Campaign type</th>'+MH+MQH+'</tr></thead><tbody>'+body+'<tr class="grand"><td>Grand totals</td>'+mcells(all,mqCells(all,connected("google_mql")?mqT:null))+'</tr></tbody></table></div>';
 }
 function repTypes(){
   if(!connected("google"))return offCard("Performance by Campaign Type","google");
@@ -406,31 +438,32 @@ function repService(a,b){
   var L=D.google_lines;
   if(!connected("google_lines"))return offCard("Google Ads, service line performance","google_lines");
   var ws=weeksIn(a,b),html="";
-  ["Design & Build","Landscaping"].forEach(function(line){
+  var inUse={};L.rows.forEach(function(r){if(r[0]>=a&&r[0]<=b)inUse[r[1]]=1;});
+  ["Design & Build","Landscaping"].concat(["Evergreen","Other"].filter(function(x){return inUse[x];})).forEach(function(line){
     var rows=L.rows.filter(function(r){return r[0]>=a&&r[0]<=b&&r[1]===line;}),g=[0,0,0,0],mqT=0,mqRows=connected("google_mql")?D.google_mql.lines.filter(function(r){return r[0]>=a&&r[0]<=b&&r[1]===line;}):null;
     var body=ws.map(function(k){var t=tot(rows.filter(function(r){return dayInWeek(k,r[0]);}),function(r){return [r[2],r[3],r[4],r[5]];});for(var i=0;i<4;i++)g[i]+=t[i];var mq=mqRows?mqRows.filter(function(r){return dayInWeek(k,r[0]);}).reduce(function(x,r){return x+r[2];},0):null;mqT+=mq||0;return '<tr><td>'+wk(k)+'</td>'+mcells(t,mqCells(t,mq))+'</tr>';}).join("");
-    html+='<div class="card c12"><h2>'+esc(line)+'</h2><div class="scroll"><table><thead><tr><th>Week</th>'+MH+MQH+'</tr></thead><tbody>'+body+'<tr class="grand"><td>Totals for '+esc(line)+'</td>'+mcells(g,mqCells(g,mqRows?mqT:null))+'</tr></tbody></table></div></div>';
+    html+='<div class="card c12"><h2>'+esc(line)+'</h2>'+(line==="Evergreen"?'<div class="hint">Campaigns named Evergreen that are not tied to one service line.</div>':line==="Other"?'<div class="hint">Campaigns whose name gives no service line.</div>':"")+'<div class="scroll"><table><thead><tr><th>Week</th>'+MH+MQH+'</tr></thead><tbody>'+body+'<tr class="grand"><td>Totals for '+esc(line)+'</td>'+mcells(g,mqCells(g,mqRows?mqT:null))+'</tr></tbody></table></div></div>';
   });
-  return '<div class="grid">'+html+'</div>';
+  return '<div class="grid">'+html+'</div><div class="sub">Non-Brand and Performance Max campaigns. Brand and Demand Gen have no service line, so they are only in the campaign type tables above.</div>';
 }
 function repMeta(a,b){
   if(!connected("meta"))return offCard("Meta Ads Weekly Performance","meta");
-  var ws=weeksIn(a,b),rows=rRows("meta",a,b,false),g=[0,0,0,0];
+  var ws=weeksIn(a,b),rows=rRows("meta",a,b),g=[0,0,0,0];
   var wow=ws.map(function(k){var t=tot(rows.filter(function(r){return dayInWeek(k,r.day);}));for(var i=0;i<4;i++)g[i]+=t[i];return '<tr><td>'+wk(k)+'</td>'+mcells(t)+'</tr>';}).join("");
   var camps={};rows.forEach(function(r){(camps[r.c.name]=camps[r.c.name]||[]).push(r);});
   var cb=Object.keys(camps).sort().map(function(n){
     var all=[0,0,0,0],inner=ws.map(function(k){var rr=camps[n].filter(function(r){return dayInWeek(k,r.day);});if(!rr.length)return "";var t=tot(rr);for(var i=0;i<4;i++)all[i]+=t[i];return '<tr><td>'+esc(n)+' · '+wk(k)+'</td>'+mcells(t)+'</tr>';}).join("");
     return inner+'<tr class="grand"><td>Totals for '+esc(n)+'</td>'+mcells(all)+'</tr>';}).join("");
-  return '<div class="grid"><div class="card c12"><h2>WoW Performance</h2><div class="scroll"><table><thead><tr><th>Week</th>'+MH+'</tr></thead><tbody>'+wow+'<tr class="grand"><td>Grand totals</td>'+mcells(g)+'</tr></tbody></table></div></div>'+
+  return '<div class="grid"><div class="card c12"><h2>WoW Performance</h2><div class="hint">Clicks are link clicks. Leads are the leads Meta recorded.</div><div class="scroll"><table><thead><tr><th>Week</th>'+MH+'</tr></thead><tbody>'+wow+'<tr class="grand"><td>Grand totals</td>'+mcells(g)+'</tr></tbody></table></div></div>'+
     '<div class="card c12"><h2>Campaign Performance WoW</h2><div class="scroll"><table><thead><tr><th>Campaign</th>'+MH+'</tr></thead><tbody>'+cb+'</tbody></table></div></div></div>';
 }
 function repSimple(key,title,a,b){
   if(!connected(key))return offCard(title,key);
-  var ws=weeksIn(a,b),g=[0,0,0,0],rows=D[key].rows;
-  var body=ws.map(function(k){var t=tot(rows.filter(function(r){return r[0]>=a&&r[0]<=b&&dayInWeek(k,r[0]);}),function(r){return [r[1],r[2],r[3],r[4]];});for(var i=0;i<4;i++)g[i]+=t[i];return '<tr><td>'+wk(k)+'</td>'+mcells(t)+'</tr>';}).join("");
+  var ws=weeksIn(a,b),g=[0,0,0,0],rows=D[key].rows,no=!tracksLeads(key);
+  var body=ws.map(function(k){var t=tot(rows.filter(function(r){return r[0]>=a&&r[0]<=b&&dayInWeek(k,r[0]);}),function(r){return [r[1],r[2],r[3],r[4]];});for(var i=0;i<4;i++)g[i]+=t[i];return '<tr><td>'+wk(k)+'</td>'+mcells(t,"",no)+'</tr>';}).join("");
   var camps={},cr=(D[key].campaigns||[]).filter(function(r){return r[0]>=a&&r[0]<=b;});cr.forEach(function(r){(camps[r[1]]=camps[r[1]]||[]).push(r);});
-  var cb=Object.keys(camps).sort().map(function(n){var all=[0,0,0,0],inner=ws.map(function(k){var rr=camps[n].filter(function(r){return dayInWeek(k,r[0]);});if(!rr.length)return "";var t=tot(rr,function(r){return [r[2],r[3],r[4],r[5]];});for(var i=0;i<4;i++)all[i]+=t[i];return '<tr><td>'+esc(n)+' · '+wk(k)+'</td>'+mcells(t)+'</tr>';}).join("");return inner+'<tr class="grand"><td>Totals for '+esc(n)+'</td>'+mcells(all)+'</tr>';}).join("");
-  return '<div class="grid"><div class="card c12"><h2>'+title+' WoW Performance</h2><div class="scroll"><table><thead><tr><th>Week</th>'+MH+'</tr></thead><tbody>'+body+'<tr class="grand"><td>Grand totals</td>'+mcells(g)+'</tr></tbody></table></div></div>'+(cb?'<div class="card c12"><h2>'+title+' Campaign Performance WoW</h2><div class="scroll"><table><thead><tr><th>Campaign</th>'+MH+'</tr></thead><tbody>'+cb+'</tbody></table></div></div>':"")+'</div>';
+  var cb=Object.keys(camps).sort().map(function(n){var all=[0,0,0,0],inner=ws.map(function(k){var rr=camps[n].filter(function(r){return dayInWeek(k,r[0]);});if(!rr.length)return "";var t=tot(rr,function(r){return [r[2],r[3],r[4],r[5]];});for(var i=0;i<4;i++)all[i]+=t[i];return '<tr><td>'+esc(n)+' · '+wk(k)+'</td>'+mcells(t,"",no)+'</tr>';}).join("");return inner+'<tr class="grand"><td>Totals for '+esc(n)+'</td>'+mcells(all,"",no)+'</tr>';}).join("");
+  return '<div class="grid"><div class="card c12"><h2>'+title+' WoW Performance</h2><div class="scroll"><table><thead><tr><th>Week</th>'+MH+'</tr></thead><tbody>'+body+'<tr class="grand"><td>Grand totals</td>'+mcells(g,"",no)+'</tr></tbody></table></div></div>'+(cb?'<div class="card c12"><h2>'+title+' Campaign Performance WoW</h2><div class="scroll"><table><thead><tr><th>Campaign</th>'+MH+'</tr></thead><tbody>'+cb+'</tbody></table></div></div>':"")+'</div>';
 }
 function repReddit(a,b){return repSimple("reddit","Reddit Ads",a,b);}
 function repOpenAI(a,b){return repSimple("openai","OpenAI Ads",a,b);}
@@ -440,34 +473,35 @@ function chanTotals(a,b){ /* per channel, per week: [impr, clicks, spend, leads]
   CH.forEach(function(c){
     if(!connected(c[1]))return;
     var by={},rows=[];
-    if(c[1]==="google"||c[1]==="meta")rows=rRows(c[1],a,b,false).map(function(r){return [r.day,r.n[0],r.n[1],r.n[2],r.n[3]];});
+    if(c[1]==="google"||c[1]==="meta")rows=rRows(c[1],a,b).map(function(r){return [r.day,r.n[0],r.n[1],r.n[2],r.n[3]];});
     else rows=D[c[1]].rows.filter(function(r){return r[0]>=a&&r[0]<=b;});
     ws.forEach(function(k){by[k]=[0,0,0,0];});
     rows.forEach(function(r){var k=weekStart(r[0]);if(!by[k])return;by[k][0]+=r[1];by[k][1]+=r[2];by[k][2]+=r[3];by[k][3]+=r[4];});
     var t=[0,0,0,0];ws.forEach(function(k){for(var i=0;i<4;i++)t[i]+=by[k][i];});
-    out.push({name:c[0],col:c[2],by:by,t:t});
+    out.push({name:c[0],col:c[2],by:by,t:t,known:tracksLeads(c[1])});
   });
   return {ws:ws,ch:out};
 }
 function repVisuals(a,b){try{return repVisuals2(a,b);}catch(e){return "";}}
 function repVisuals2(a,b){
   var X=chanTotals(a,b);if(!X.ch.length)return "";
-  var cards=X.ch.map(function(c){var t=c.t;return '<div class="card c3" style="border-top:3px solid '+c.col+'"><h2>'+c.name+'</h2><div class="kv"><div><span>Ad spend</span><b>'+money(t[2],2)+'</b></div><div><span>Leads</span><b>'+num(t[3],1)+'</b></div><div><span>Cost / lead</span><b>'+(t[3]?money(t[2]/t[3],2):"-")+'</b></div><div><span>CTR</span><b>'+pct(t[0]?t[1]/t[0]:0)+'</b></div></div></div>';}).join("");
+  var cards=X.ch.map(function(c){var t=c.t;return '<div class="card c3" style="border-top:3px solid '+c.col+'"><h2>'+c.name+'</h2><div class="kv"><div><span>Ad spend</span><b>'+money(t[2],2)+'</b></div><div><span>Leads</span><b>'+(c.known?num(t[3],1):"Not tracked")+'</b></div><div><span>Cost / lead</span><b>'+(t[3]?money(t[2]/t[3],2):"-")+'</b></div><div><span>CTR</span><b>'+pct(t[0]?t[1]/t[0]:0)+'</b></div></div></div>';}).join("");
   return '<div class="grid">'+cards+'</div>'+
     '<div class="grid"><div class="card c6"><h2>Weekly ad spend by channel</h2><div class="chart s"><canvas id="rc1"></canvas></div></div>'+
     '<div class="card c6"><h2>Weekly leads by channel</h2><div class="chart s"><canvas id="rc2"></canvas></div></div></div>'+
     '<div class="grid"><div class="card c6"><h2>Share of ad spend</h2><div class="chart s"><canvas id="rc3"></canvas></div></div>'+
-    '<div class="card c6"><h2>Cost per lead by channel</h2><div class="chart s"><canvas id="rc4"></canvas></div></div></div>';
+    '<div class="card c6"><h2>Cost per lead by channel</h2><div class="hint">Only channels with at least one lead.</div><div class="chart s"><canvas id="rc4"></canvas></div></div></div>';
 }
 function drawVisuals(a,b){try{drawVisuals2(a,b);}catch(e){}}
 function drawVisuals2(a,b){
   var X=chanTotals(a,b);if(!X.ch.length)return;
   var lbl=X.ws.map(wk);
-  var ds=function(i){return X.ch.map(function(c){return {label:c.name,data:X.ws.map(function(k){return +c.by[k][i].toFixed(2);}),backgroundColor:c.col,borderRadius:4};});};
+  var ds=function(i){return X.ch.filter(function(c){return i!==3||c.known;}).map(function(c){return {label:c.name,data:X.ws.map(function(k){return +c.by[k][i].toFixed(2);}),backgroundColor:c.col,borderRadius:4};});};
   chart("rc1",{type:"bar",data:{labels:lbl,datasets:ds(2)},options:{scales:{x:{stacked:true,grid:{display:false}},y:{stacked:true,ticks:{callback:function(v){return "$"+v;}}}}}});
   chart("rc2",{type:"bar",data:{labels:lbl,datasets:ds(3)},options:{scales:{x:{grid:{display:false}},y:{beginAtZero:true}}}});
   chart("rc3",{type:"doughnut",data:{labels:X.ch.map(function(c){return c.name;}),datasets:[{data:X.ch.map(function(c){return +c.t[2].toFixed(2);}),backgroundColor:X.ch.map(function(c){return c.col;}),borderWidth:0}]},options:{cutout:"62%",plugins:{legend:{position:"right"}}}});
-  chart("rc4",{type:"bar",data:{labels:X.ch.map(function(c){return c.name;}),datasets:[{label:"Cost per lead",data:X.ch.map(function(c){return c.t[3]?+(c.t[2]/c.t[3]).toFixed(2):0;}),backgroundColor:X.ch.map(function(c){return c.col;}),borderRadius:6}]},options:{indexAxis:"y",plugins:{legend:{display:false}},scales:{x:{ticks:{callback:function(v){return "$"+v;}}},y:{grid:{display:false}}}}});
+  var wl=X.ch.filter(function(c){return c.known&&c.t[3];});   /* a channel with no lead has no cost per lead, not one of $0 */
+  chart("rc4",{type:"bar",data:{labels:wl.map(function(c){return c.name;}),datasets:[{label:"Cost per lead",data:wl.map(function(c){return +(c.t[2]/c.t[3]).toFixed(2);}),backgroundColor:wl.map(function(c){return c.col;}),borderRadius:6}]},options:{indexAxis:"y",plugins:{legend:{display:false}},scales:{x:{ticks:{callback:function(v){return "$"+v;}}},y:{grid:{display:false}}}}});
 }
 function renderReport(){
   if(!SETS)SETS=defaultSets();
@@ -512,9 +546,9 @@ function build(){
    '<div class="kpis" id="kpis"></div>'+
    '<div class="grid"><div class="card c8"><h2 id="trendT"></h2><div class="hint">Click a card above to change the metric. Click a campaign below to see only that one.</div><div class="chart" id="trendWrap"><canvas id="trend"></canvas></div></div>'+
    '<div class="card c4"><h2>Leads by type</h2><div class="hint">Click a slice to filter the leads views.</div><div class="chart" id="typesWrap"><canvas id="types"></canvas></div></div></div>'+
-   '<div class="grid"><div class="card c12"><h2>Spend, leads and cost per lead</h2><div class="hint">Ad spend from Google and Meta against WhatConverts leads.</div><div class="chart s" id="effWrap"><canvas id="eff"></canvas></div></div></div>'+
-   '<div class="grid"><div class="card c12"><h2>Week by week</h2><div class="hint">Weeks start on Monday; the first and last week may be part weeks. Cost per lead uses WhatConverts leads.</div><div class="scroll" id="weeklyWrap"></div></div></div>'+
-   '<div class="grid"><div class="card c12"><h2>Campaigns</h2><div class="hint">Click a row to drill into one campaign; click a heading to sort. Group by: <span class="seg" id="grp"><button data-g="campaign" class="on">Campaign</button><button data-g="type">Campaign type</button><button data-g="service">Service line</button></span> (types and service lines are read from the campaign names)</div><div class="scroll" id="campWrap"></div></div></div>'+
+   '<div class="grid"><div class="card c12"><h2>Spend, leads and cost per lead</h2><div class="hint" id="effHint"></div><div class="chart s" id="effWrap"><canvas id="eff"></canvas></div></div></div>'+
+   '<div class="grid"><div class="card c12"><h2>Week by week</h2><div class="hint">Weeks start on Monday; the first and last week may be part weeks. Ad leads are the ones the ad platforms recorded; WhatConverts leads come from every source, not only ads.</div><div class="scroll" id="weeklyWrap"></div></div></div>'+
+   '<div class="grid"><div class="card c12"><h2>Campaigns</h2><div class="hint">Click a row to drill into one campaign; click a heading to sort. Group by: <span class="seg" id="grp"><button data-g="campaign" class="on">Campaign</button><button data-g="type">Campaign type</button><button data-g="service">Service line</button></span> (campaign types are read from the campaign names)</div><div class="scroll" id="campWrap"></div></div></div>'+
    '<div class="grid"><div class="card c6"><h2>Lead sources</h2><div class="hint" id="leadNote"></div><div class="scroll" id="srcWrap"></div></div><div class="card c6"><h2>Lead campaigns</h2><div class="hint">As tagged in WhatConverts.</div><div class="scroll" id="lcWrap"></div></div></div>'+
    '<div class="grid"><div class="card c6"><h2>Keywords</h2><div class="scroll" id="kwWrap"></div></div><div class="card c6"><h2>Landing pages</h2><div class="scroll" id="pgWrap"></div></div></div>';
 }
@@ -533,15 +567,17 @@ function mark(boxId,attr,val){Array.prototype.forEach.call($(boxId).children,fun
 
 function load(force){
   $("err").style.display="none";
+  var rb=$("refresh");rb.disabled=true;rb.textContent=force?"Refreshing...":"Loading...";
   fetch(API+(force?"?fresh=1":""),{credentials:"same-origin"}).then(function(r){
     if(!r.ok)throw new Error(r.status===403?"You do not have access to this dashboard.":"The numbers could not be loaded ("+r.status+").");
     return r.json();
   }).then(function(j){
     var first=!D;D=j;build();
     if(first||!S.from){preset("30");}else setRange(S.from,S.to);
-    $("sub").textContent="Data to "+D.end+" (last "+span(D.start,D.end)+" days available). Leads are counted by the day they came in (UTC).";
+    $("sub").textContent="Data to "+D.end+" (last "+span(D.start,D.end)+" days available). Leads are counted by the day they came in (US Eastern).";
     chips();renderAll();showView(document.body.getAttribute("data-view")||"report");
-  }).catch(function(e){$("app").innerHTML="";$("err").style.display="block";$("err").textContent=e.message;});
+  }).catch(function(e){if(!D)$("report").innerHTML="";$("err").style.display="block";$("err").textContent=e.message+(D?" The numbers below are the ones loaded before.":"");})
+   .then(function(){rb.disabled=false;rb.textContent="Refresh";});
 }
 $("presets").onclick=function(e){var p=e.target.getAttribute&&e.target.getAttribute("data-p");if(!p||!D)return;mark("presets","data-p",p);preset(p);renderAll();};
 $("plat").onclick=function(e){var v=e.target.getAttribute&&e.target.getAttribute("data-v");if(!v||!D)return;S.plat=v;if(S.camp&&v!=="all"&&S.camp.indexOf(v+":")!==0)S.camp=null;mark("plat","data-v",v);renderAll();};

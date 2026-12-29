@@ -25,6 +25,7 @@ DASH = AG + "/dashboard"
 DATA = DASH + "/data"
 AP = HOME + "/agents/ad-previews"
 AP_DASH = AP + "/dashboard/"
+REAL_META, REAL_MQL = mchale_dashboard.meta, mchale_dashboard.google_mql          # the fixture below switches both off
 
 
 def _client(email=None):
@@ -375,3 +376,169 @@ def test_each_campaign_type_set_holds_only_the_campaigns_named_for_it():
     from pathlib import Path
     html = Path(__file__).resolve().parents[1].joinpath("templates", "mchale_performance.html").read_text(encoding="utf-8")
     assert "function setOf(name)" in html and "setOf(r.c.name)!==k" in html and "setOf(r[1])===k" in html   # tables and MQLs both
+
+
+# ── the 29 December 2026 QC: each number that was wrong, pinned ──────────────────────────────────────────────────────────────────────
+
+def _page():
+    from pathlib import Path
+    return Path(__file__).resolve().parents[1].joinpath("templates", "mchale_performance.html").read_text(encoding="utf-8")
+
+
+def test_forms_sent_by_mchale_staff_are_not_leads():
+    def form(path, kind="Web Form"):
+        return wc.clean(dict(LEAD, lead_type=kind, landing_url="https://www.mchalelandscape.com" + path))
+    staff = [form(p) for p in ("/um-gas/", "/um-diesel/", "/gg-gas/", "/dvir/", "/dvir-um/", "/confirmationd/", "/confirmationd2/", "/confirmationg/")]
+    real = [form(p) for p in ("/", "/contact/", "/confirmation/", "/services/gas-fire-pits/", "/gas-lines-and-lighting/")] + [form("/um-gas/", "Phone Call")]
+    agg = wc.aggregate(staff + real)
+    assert agg["staff_forms"] == 8 and sum(r[7] for r in agg["rows"]) == 6           # a call is a lead whatever page it came from
+
+
+def test_lead_types_sent_with_a_space_get_the_name_the_page_knows():
+    assert [wc.clean({"lead_type": t})["type"] for t in ("Phone Call", "Web Form", "text-message", "Chat", None)] == \
+        ["phone_call", "web_form", "text_message", "chat", "other"]
+
+
+def test_a_lead_counts_on_its_us_eastern_day():
+    day = lambda v: wc.clean({"date_created": v})["day"]                               # noqa: E731
+    assert day("2026-12-04T01:30:00Z") == "2026-12-03" and day("2026-12-04T05:00:00Z") == "2026-12-04"
+    assert day("2026-07-04T03:59:00Z") == "2026-07-03" and day("2026-12-04") == "2026-12-04" and day(None) == ""
+
+
+def _reddit_env(monkeypatch):
+    for k in ("REDDIT_CLIENT_ID", "REDDIT_CLIENT_SECRET", "REDDIT_REFRESH_TOKEN"):
+        monkeypatch.setenv(k, "x")
+
+
+class _J:
+    def __init__(self, js, code=200):
+        self.status_code, self._j, self.text = code, js, ""
+
+    def json(self):
+        return self._j
+
+
+def test_reddit_never_counts_a_day_twice_where_a_cut_off_range_was_split(monkeypatch):
+    import datetime as dt
+    from tracker import mchale_reddit as rd
+    _reddit_env(monkeypatch)
+    start = dt.date(2026, 11, 11)
+    everything = [{"date": (start + dt.timedelta(days=i)).isoformat(), "campaign_id": c, "impressions": 100, "clicks": 2, "spend": 10000000}
+                  for i in range(43) for c in ("a", "b", "c")]
+
+    class H:
+        def post(self, url, **kw):
+            if "access_token" in url:
+                return _J({"access_token": "t"})
+            d = kw["json"]["data"]
+            return _J({"data": {"metrics": [r for r in everything if d["starts_at"][:10] <= r["date"] <= d["ends_at"][:10]][:50]}})   # as Reddit does: the end day too
+
+        def get(self, url, **kw):
+            return _J({"data": [{"id": "acct"}]})
+
+    days, camps = rd.daily("2026-11-11", "2026-12-21", H())
+    assert len(days) == 41 and {(d[1], d[3]) for d in days} == {(300, 30.0)} and len(camps) == 123
+
+
+def test_reddit_spend_is_always_micros_and_its_leads_are_marked_not_tracked(monkeypatch):
+    from tracker import mchale_reddit as rd
+    _reddit_env(monkeypatch)
+
+    class H:
+        def post(self, url, **kw):
+            return _J({"access_token": "t"} if "access_token" in url else {"data": {"metrics": [{"date": "2026-12-01", "spend": 50000}]}})
+
+        def get(self, url, **kw):
+            return _J({"data": [{"id": "a"}]})
+
+    out = rd.report("2026-12-01", "2026-12-01", force=True, http=H())
+    assert out["rows"][0][3] == 0.05 and out["leads_tracked"] is False                  # five cents, not $50,000
+
+
+def test_openai_asks_again_when_an_answer_is_full(monkeypatch):
+    import datetime as dt
+    from tracker import mchale_openai as oa
+    monkeypatch.setenv("OPENAI_ADS_API_KEY", "k")
+    rows = [{"readable_time": (dt.date(2026, 12, 1) + dt.timedelta(days=i)).isoformat(), "campaign_name": c, "impressions": 1, "clicks": 1, "spend": 1}
+            for i in range(31) for c in "abcd"]
+
+    class H:
+        def get(self, url, params=None, **kw):
+            p = dict(params)
+            r = json.loads(p["time_ranges[]"])
+            return _J({"data": [x for x in rows if r["since"] <= x["readable_time"] <= r["until"]][:int(p["limit"])]})
+
+    days, camps = oa.daily("2026-12-01", "2026-12-31", H())
+    assert len(days) == 31 and len(camps) == 124 and sum(d[3] for d in days) == 124
+
+
+def test_meta_leads_are_metas_own_leads_and_other_clients_keep_their_count():
+    from tracker import paid_meta as m
+    lead_day = {"objective": "OUTCOME_LEADS", "actions": [{"action_type": "lead", "value": "1"}, {"action_type": "offsite_conversion.fb_pixel_custom", "value": "3"}]}
+    call_day = {"objective": "OUTCOME_LEADS", "actions": [{"action_type": "offsite_conversion.fb_pixel_custom", "value": "6"}]}
+    assert [m.numbers(r, True)[3] for r in (lead_day, call_day)] == [1, 0]
+    assert [m.numbers(r)[3] for r in (lead_day, call_day)] == [1, 6]
+    assert m.day_key("act_1") == "act_1@" + m.MAPPING and m.day_key("act_1", True) != m.day_key("act_1")       # never mixed in the store
+
+
+def test_the_dashboard_asks_meta_for_strict_leads(monkeypatch):
+    from tracker import paid_meta as m
+    seen = {}
+    monkeypatch.setattr(m, "config_problem", lambda: None)
+    monkeypatch.setattr(mchale_dashboard, "meta_account", lambda cfg, store=None: {"id": "act_1", "currency": "USD"})
+    monkeypatch.setattr(m, "campaign_days", lambda *a, **kw: seen.update(kw) or {"campaigns": [], "days": [], "rows": []})
+    assert REAL_META({}, "2026-12-01", "2026-12-02")["connected"] and seen["strict_leads"] is True
+
+
+def _conv(action, n, campaign="P2_Pmax_Landscape_Set-A", day="2026-12-01", group=None):
+    r = {"campaign": {"name": campaign, "status": "ENABLED", "advertisingChannelType": "PERFORMANCE_MAX"},
+         "segments": {"date": day, "conversionActionName": action}, "metrics": {"conversions": n}}
+    return dict(r, **({"assetGroup": {"name": group}} if group else {}))
+
+
+def test_a_person_counts_once_mqls_and_later_stages_come_out_of_the_google_leads():
+    d = mchale_dashboard
+    acts = [("HubSpot - Marketing Qualified Lead", 2), ("HubSpot - Sales Qualified Lead", 1), ("HubSpot - Opportunity", 1), ("HubSpot - Customer", 1),
+            ("Calls from ads", 3), ("Customer contact form", 1)]
+
+    def search(q):
+        if "FROM ad_group " in q:
+            return []
+        return [_conv(a, n, group="Landscaping" if "asset_group" in q else None) for a, n in acts]
+
+    mql = REAL_MQL({"google": "1"}, "2026-12-01", "2026-12-02", search=search)
+    goog = {"connected": True, "campaigns": [{"id": "1", "name": "P2_Pmax_Landscape_Set-A"}, {"id": "2", "name": "Other one"}], "days": ["2026-12-01"],
+            "rows": [[0, 0, 100, 10, 50.0, 9, 0], [1, 0, 100, 10, 50.0, 4, 0]]}
+    lines = {"connected": True, "rows": [["2026-12-01", "Landscaping", 100, 10, 50.0, 3], ["2026-12-01", "Landscaping", 100, 10, 50.0, 6]]}
+    assert d.leads_only(goog, lines, mql) is True
+    assert [r[5] for r in goog["rows"]] == [4, 4] and sum(r[5] for r in lines["rows"]) == 4      # calls and the form stay; the untouched campaign too
+    assert sum(r[4] for r in mql["campaigns"]) == 2 and "stages" not in mql                      # the MQL column itself does not change
+
+
+def test_when_the_mqls_cannot_be_read_the_leads_stay_and_the_page_is_told():
+    goog = {"connected": True, "campaigns": [{"id": "1", "name": "A"}], "days": ["2026-12-01"], "rows": [[0, 0, 1, 1, 1.0, 5, 0]]}
+    assert mchale_dashboard.leads_only(goog, {"connected": False}, {"connected": False, "problem": "x"}) is False and goog["rows"][0][5] == 5
+    assert "D.google_leads_only?" in _page()
+
+
+def test_evergreen_campaigns_have_their_own_service_line():
+    raw = lambda camp, group: [{"campaign": {"name": camp, "advertisingChannelType": "PERFORMANCE_MAX"}, "assetGroup": {"name": group},     # noqa: E731
+                                "segments": {"date": "2026-12-01"}, "metrics": {"impressions": 1}}]
+    line = lambda c, g: mchale_dashboard.service_rows(raw(c, g), "assetGroup")[0][1]                                                      # noqa: E731
+    assert line("P2_Pmax_Evergreen_Set-A", "Asset group 1") == "Evergreen" and line("P2_Pmax_Evergreen_Set-A", "Landscaping") == "Landscaping"
+    assert line("P2_Pmax_Landscape_Set-A", "Evergreen") == "Landscaping" and line("P2_Pmax_X", "Y") == "Other"
+    assert '["Evergreen","Other"].filter' in _page()
+
+
+def test_payload_asks_every_source_and_a_failing_one_does_not_stop_the_rest(monkeypatch):
+    d = mchale_dashboard
+    out = d.payload({"google": ""}, today=__import__("datetime").date(2026, 12, 29))
+    assert (out["start"], out["end"]) == ("2026-07-03", "2026-12-29") and out["google_leads_only"] is False
+    assert all(out[k]["connected"] is False and out[k]["problem"] for k in ("google", "meta", "google_lines", "google_mql", "whatconverts", "reddit", "openai"))
+
+
+def test_the_page_divides_ad_spend_by_ad_leads_and_keeps_paused_campaigns():
+    html = _page()
+    assert "cpl:ads[3]?leadSpend(rows)/ads[3]:null" in html and "ads[2]/w.leads" not in html
+    assert '==="ENABLED"' not in html and 'colspan="11"' in html
+    assert "Loading the numbers" in html.split('id="app"')[0].split('id="report"')[1]                     # visible while the data loads

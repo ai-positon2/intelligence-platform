@@ -70,9 +70,10 @@ MAPPING = "3"
 KEY = g.CACHE_V + "meta" + MAPPING + ":"
 
 
-def day_key(act):
-    """The id days are stored under (pm_gads_days.customer_id): the account and the mapping version."""
-    return "%s@%s" % (act, MAPPING)
+def day_key(act, strict_leads=False):
+    """The id days are stored under (pm_gads_days.customer_id): the account and the mapping version. Days counted with strict leads
+    (see result_of) are other numbers, so they are kept apart."""
+    return "%s@%s%s" % (act, MAPPING, ":strict" if strict_leads else "")
 
 # Meta has no such numbers; the page is told so instead of being shown zeros.
 MISSING = [7, 9, 11, 12, 13, 14, 15, 16]
@@ -368,25 +369,27 @@ def campaign_type(objective):
     return "META_" + objective_kind(objective)
 
 
-def result_of(kind, actions, values):
-    """(count, value) of what this campaign objective counts as a result."""
+def result_of(kind, actions, values, strict_leads=False):
+    """(count, value) of what this campaign objective counts as a result. With `strict_leads` only Meta's own lead events count: read one
+    day at a time, the custom event would otherwise stand in on every day without a lead, and be added to the leads of the other days."""
+    lead = STD_LEAD if strict_leads else LEAD
     if kind == "SALES":
         return purchases(actions, values)
     if kind == "LEADS":
-        return _first(actions, LEAD), 0.0            # a lead has no revenue: a custom event's "value" is only its count
+        return _first(actions, lead), 0.0            # a lead has no revenue: a custom event's "value" is only its count
     if kind == "APP":
         return _first(actions, INSTALL), 0.0
     if kind == "OTHER":                                  # an objective we do not know: purchases if any, else leads
         p, v = purchases(actions, values)
-        return (p, v) if p else (_first(actions, LEAD), 0.0)
+        return (p, v) if p else (_first(actions, lead), 0.0)
     return 0.0, 0.0
 
 
-def numbers(row):
+def numbers(row, strict_leads=False):
     """One value per column of the page (see the module docstring), from one insights row."""
     actions, values = row.get("actions"), row.get("action_values")
     kind = objective_kind(row.get("objective"))
-    conv, val = result_of(kind, actions, values)
+    conv, val = result_of(kind, actions, values, strict_leads)
     allc = _max(actions, PURCHASE) + sum(_first(actions, t) for t in ALL_EVENTS)
     allv = _max(values, PURCHASE)                        # only a purchase carries revenue; other events' "value" is their count
     video = _first(row.get("video_play_actions"), ("video_view",))
@@ -396,7 +399,7 @@ def numbers(row):
     return out
 
 
-def parse_campaign_days(rows, start, end, meta=None):
+def parse_campaign_days(rows, start, end, meta=None, strict_leads=False):
     """The compact shape the page charts from (see paid_gads.parse_campaign_days), from insights rows with one row per
     campaign per day."""
     meta = meta or {}
@@ -414,7 +417,7 @@ def parse_campaign_days(rows, start, end, meta=None):
             cidx[cid] = len(camps)
             camps.append({"id": cid, "name": r.get("campaign_name") or cid, "status": m.get("status") or "ENABLED",
                           "type": campaign_type(r.get("objective")), "budget": m.get("budget", 0.0)})
-        out.append([cidx[cid], didx[d]] + numbers(r))
+        out.append([cidx[cid], didx[d]] + numbers(r, strict_leads))
     return {"start": start, "end": end, "days": days, "campaigns": camps, "rows": out, "missing": list(MISSING)}
 
 
@@ -443,11 +446,12 @@ def _chunks(first, last):
 
 # ── Campaign numbers, one day at a time (the Google side's day store) ───────
 
-def campaign_days(store, act, start, end, *, currency="USD", force=False, notes=None, stamps=None, http=None):
+def campaign_days(store, act, start, end, *, currency="USD", force=False, notes=None, stamps=None, http=None, strict_leads=False):
+    key = day_key(act, strict_leads)
     d0, d1 = dt.date.fromisoformat(start), dt.date.fromisoformat(end)
     days = [(d0 + dt.timedelta(days=i)).isoformat() for i in range((d1 - d0).days + 1)]
     try:
-        stored = store.get_gads_days(day_key(act), start, end)
+        stored = store.get_gads_days(key, start, end)
     except Exception as e:
         log.warning("meta: stored days could not be read (%s)", e)
         stored = {}
@@ -479,9 +483,9 @@ def campaign_days(store, act, start, end, *, currency="USD", force=False, notes=
                 notes.append(g.oldest([stamp[d] for d in g._span(first, last)]))
             log.warning("meta: serving stored days %s to %s (%s)", first, last, e)
             continue
-        fresh = g.split_days(parse_campaign_days(rows, first, last, meta))
+        fresh = g.split_days(parse_campaign_days(rows, first, last, meta, strict_leads))
         try:
-            store.put_gads_days(day_key(act), fresh)
+            store.put_gads_days(key, fresh)
         except Exception as e:
             log.warning("meta: could not store days (%s)", e)
         now = g._now_iso()

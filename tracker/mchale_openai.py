@@ -16,6 +16,7 @@ import requests
 URL = "https://api.ads.openai.com/v1/ad_account/insights"
 TTL_S = 600
 CHUNK_DAYS = 31
+ROW_CAP = 100                      # rows asked for in one call
 NOT_CONNECTED = "OpenAI Ads is not connected yet: OPENAI_ADS_API_KEY is not set on the server."
 
 _cache, _lock = {}, threading.Lock()
@@ -42,7 +43,8 @@ def _chunks(start, end):
 
 
 def _fetch(a, b, fields, http):
-    params = [("aggregation_level", "campaign"), ("time_granularity", "daily"), ("limit", "100"),
+    """Every row for a..b. A full answer may have been cut off, so that range is split in two and asked again."""
+    params = [("aggregation_level", "campaign"), ("time_granularity", "daily"), ("limit", str(ROW_CAP)),
               ("time_ranges[]", json.dumps({"type": "date_range", "since": a, "until": b, "timezone": "America/New_York"}))]
     params += [("fields[]", f) for f in fields]
     try:
@@ -55,7 +57,12 @@ def _fetch(a, b, fields, http):
         except Exception:
             why = (r.text or "")[:220]
         raise OpenAIAdsError("OpenAI Ads answered with an error (%s): %s" % (r.status_code, why))
-    return (r.json() or {}).get("data") or []
+    data = (r.json() or {}).get("data") or []
+    if len(data) >= ROW_CAP and a < b:
+        d0, d1 = dt.date.fromisoformat(a), dt.date.fromisoformat(b)
+        mid = d0 + (d1 - d0) // 2
+        return _fetch(a, mid.isoformat(), fields, http) + _fetch((mid + dt.timedelta(days=1)).isoformat(), b, fields, http)
+    return data
 
 
 def daily(start, end, http=None):

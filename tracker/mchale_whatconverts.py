@@ -14,9 +14,11 @@ from __future__ import annotations
 
 import datetime as dt
 import os
+import re
 import threading
 import time
 from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
 
 import requests
 
@@ -32,6 +34,11 @@ NOT_CONNECTED = ("WhatConverts is not connected yet: WHATCONVERTS_API_TOKEN and 
 # recordings, transcripts, click ids) is dropped on arrival.
 SAFE = ("lead_type", "lead_status", "date_created", "quotable", "quote_value", "sales_value", "lead_source", "lead_medium",
         "lead_campaign", "lead_keyword", "landing_url", "spam", "duplicate")
+
+# McHale's crews send their fuel logs and vehicle checks (DVIR) through forms on the same website, and WhatConverts records each one as a web
+# form lead. A form sent from one of these pages, or from the "log submitted" page that follows, is staff work, not a lead.
+STAFF_PAGE = re.compile(r"^/(?:[a-z]+-)?(?:gas|diesel|dvir)(?:-[a-z]+)?/?$|^/confirmation[dg]\d*/?$", re.I)
+TZ = ZoneInfo("America/New_York")  # McHale's own day, the one Google Ads and Meta report in
 
 _cache = {}
 _lock = threading.Lock()
@@ -75,12 +82,28 @@ def _path(url):
         return ""
 
 
+def _day(v):
+    """The US Eastern day of a WhatConverts time (sent in UTC); a value with no time in it is taken as the day it says."""
+    s = str(v or "").strip()
+    if len(s) <= 10:
+        return s
+    try:
+        t = dt.datetime.fromisoformat(s.replace("Z", "+00:00"))
+    except ValueError:
+        return s[:10]
+    return (t if t.tzinfo else t.replace(tzinfo=dt.timezone.utc)).astimezone(TZ).date().isoformat()
+
+
+def is_staff_form(c):
+    return c["type"] == "web_form" and bool(STAFF_PAGE.match(c["page"]))
+
+
 def clean(lead):
-    """One lead reduced to non-personal fields, with the day it came in (UTC)."""
+    """One lead reduced to non-personal fields, with the day it came in (US Eastern)."""
     lead = lead or {}
     return {
-        "day": str(lead.get("date_created") or "")[:10],
-        "type": str(lead.get("lead_type") or "other").strip().lower() or "other",
+        "day": _day(lead.get("date_created")),
+        "type": re.sub(r"[\s-]+", "_", str(lead.get("lead_type") or "").strip().lower()) or "other",      # sent as "Phone Call", "Web Form"
         "status": str(lead.get("lead_status") or "").strip().lower(),
         "quotable": str(lead.get("quotable") or "").strip().lower(),
         "quote": _num(lead.get("quote_value")),
@@ -136,14 +159,17 @@ def fetch_clean(start, end, http=None):
 
 def aggregate(clean_leads):
     """The counts the page draws from: a cube of (day, type, source, medium, campaign, keyword) with how many leads, how many were
-    marked quotable and the quote and sales values. Spam and duplicates are counted apart and left out of everything else."""
-    cube, spam, dup = {}, 0, 0
+    marked quotable and the quote and sales values. Spam, duplicates and McHale's staff forms are counted apart and left out of everything else."""
+    cube, spam, dup, staff = {}, 0, 0, 0
     for c in clean_leads:
         if c["spam"]:
             spam += 1
             continue
         if c["duplicate"]:
             dup += 1
+            continue
+        if is_staff_form(c):
+            staff += 1
             continue
         if not c["day"]:
             continue
@@ -155,7 +181,7 @@ def aggregate(clean_leads):
         row[3] += c["sales"]
     rows = [list(k) + [v[0], v[1], round(v[2], 2), round(v[3], 2)] for k, v in sorted(cube.items())]
     return {"cols": ["day", "type", "source", "medium", "campaign", "keyword", "page", "leads", "quotable", "quote", "sales"],
-            "rows": rows, "spam": spam, "duplicates": dup}
+            "rows": rows, "spam": spam, "duplicates": dup, "staff_forms": staff}
 
 
 def report(start, end, force=False, http=None, now=None):
