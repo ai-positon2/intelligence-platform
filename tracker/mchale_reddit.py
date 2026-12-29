@@ -1,4 +1,5 @@
-"""Reddit Ads, read only, for McHale's weekly report (impressions, clicks, spend and conversions by day).
+"""Reddit Ads, read only, for McHale's weekly report (impressions, clicks and spend by day). Conversions are not asked for, so the answer says
+leads_tracked: False and the page shows "Not tracked", never a zero that was not measured.
 
 Credentials (set on the server, never in code): REDDIT_CLIENT_ID, REDDIT_CLIENT_SECRET, REDDIT_REFRESH_TOKEN. The refresh token must have been
 granted the ads read scope. REDDIT_AD_ACCOUNT_ID (or MCHALE_REDDIT_ACCOUNT_ID) names the ad account; without it the first account the token can see is used.
@@ -93,8 +94,13 @@ def _account(http, tok):
 PAGE_CAP = 50        # one report call hands back at most this many rows (the live page got exactly 50 and nothing after 15 Dec)
 
 
+def _day(m):
+    return str(m.get("date") or m.get("day") or "")[:10]
+
+
 def _metrics(http, tok, acct, start, end):
-    """Every report row for start..end. A call that comes back full may have been cut off, so that range is split in two and asked again."""
+    """Every report row for start..end. A call that comes back full may have been cut off, so that range is split in two and asked again.
+    Reddit also sends the day `ends_at` falls on, so rows outside start..end are dropped: kept, the first day after a split counted twice."""
     body = {"data": {"starts_at": start + "T00:00:00Z", "ends_at": (dt.date.fromisoformat(end) + dt.timedelta(days=1)).isoformat() + "T00:00:00Z",
                      "fields": ["IMPRESSIONS", "CLICKS", "SPEND"], "breakdowns": ["DATE", "CAMPAIGN_ID"]}}
     try:
@@ -110,7 +116,7 @@ def _metrics(http, tok, acct, start, end):
         mid = a + (b - a) // 2
         return (_metrics(http, tok, acct, start, mid.isoformat()) +
                 _metrics(http, tok, acct, (mid + dt.timedelta(days=1)).isoformat(), end))
-    return rows
+    return [m for m in rows if start <= _day(m) <= end]
 
 
 def daily(start, end, http=None):
@@ -126,14 +132,11 @@ def daily(start, end, http=None):
             names[str(x.get("id"))] = x.get("name")
     out, camps = {}, []
     for m in metrics:
-        day = str(m.get("date") or m.get("day") or "")[:10]
-        if not day:
-            continue
-        spend = float(m.get("spend") or 0)
+        day = _day(m)
         o = out.setdefault(day, [day, 0, 0, 0.0, 0])
         o[1] += int(float(m.get("impressions") or 0))
         o[2] += int(float(m.get("clicks") or 0))
-        sp = spend / 1e6 if spend > 1e5 else spend            # Reddit reports spend in micros
+        sp = float(m.get("spend") or 0) / 1e6                 # Reddit reports spend in micros
         o[3] += sp
         cid = str(m.get("campaign_id") or "")
         camps.append([day, names.get(cid) or cid or "Campaign", int(float(m.get("impressions") or 0)), int(float(m.get("clicks") or 0)), round(sp, 2), 0])
@@ -151,7 +154,7 @@ def report(start, end, force=False, http=None):
             return hit[1]
     try:
         rows, camps = daily(start, end, http)
-        res = {"connected": True, "problem": None, "rows": rows, "campaigns": camps}
+        res = {"connected": True, "problem": None, "rows": rows, "campaigns": camps, "leads_tracked": False}
     except RedditError as e:
         return {"connected": False, "problem": str(e), "rows": []}
     except Exception:

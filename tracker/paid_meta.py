@@ -70,9 +70,10 @@ MAPPING = "3"
 KEY = g.CACHE_V + "meta" + MAPPING + ":"
 
 
-def day_key(act):
-    """The id days are stored under (pm_gads_days.customer_id): the account and the mapping version."""
-    return "%s@%s" % (act, MAPPING)
+def day_key(act, own_results=False):
+    """The id days are stored under (pm_gads_days.customer_id): the account and the mapping version. Days whose leads are Meta's own
+    results (see lead_results) are other numbers, so they are kept apart."""
+    return "%s@%s%s" % (act, MAPPING, ":results" if own_results else "")
 
 # Meta has no such numbers; the page is told so instead of being shown zeros.
 MISSING = [7, 9, 11, 12, 13, 14, 15, 16]
@@ -368,6 +369,20 @@ def campaign_type(objective):
     return "META_" + objective_kind(objective)
 
 
+def lead_results(results):
+    """The leads in Meta's `results` field, the number Ads Manager shows under Results: the one event the ad sets are optimised for.
+    `actions` cannot tell custom events apart (offsite_conversion.fb_pixel_custom is all of them added up), so an account that sends a
+    "lead" and a "marketingqualifiedlead" event for the same person counts that person twice there. A result that is not a lead
+    (a link click, say) is not counted as one."""
+    n = 0.0
+    for r in results or []:
+        if isinstance(r, dict) and "lead" in str(r.get("indicator") or "").lower():
+            vals = [v for v in r.get("values") or [] if isinstance(v, dict)]
+            whole = [v for v in vals if "default" in (v.get("attribution_windows") or ["default"])]
+            n += _f(whole[0].get("value")) if whole else 0.0
+    return n
+
+
 def result_of(kind, actions, values):
     """(count, value) of what this campaign objective counts as a result."""
     if kind == "SALES":
@@ -382,11 +397,13 @@ def result_of(kind, actions, values):
     return 0.0, 0.0
 
 
-def numbers(row):
+def numbers(row, own_results=False):
     """One value per column of the page (see the module docstring), from one insights row."""
     actions, values = row.get("actions"), row.get("action_values")
     kind = objective_kind(row.get("objective"))
     conv, val = result_of(kind, actions, values)
+    if own_results and kind == "LEADS":
+        conv = lead_results(row.get("results"))
     allc = _max(actions, PURCHASE) + sum(_first(actions, t) for t in ALL_EVENTS)
     allv = _max(values, PURCHASE)                        # only a purchase carries revenue; other events' "value" is their count
     video = _first(row.get("video_play_actions"), ("video_view",))
@@ -396,7 +413,7 @@ def numbers(row):
     return out
 
 
-def parse_campaign_days(rows, start, end, meta=None):
+def parse_campaign_days(rows, start, end, meta=None, own_results=False):
     """The compact shape the page charts from (see paid_gads.parse_campaign_days), from insights rows with one row per
     campaign per day."""
     meta = meta or {}
@@ -414,20 +431,20 @@ def parse_campaign_days(rows, start, end, meta=None):
             cidx[cid] = len(camps)
             camps.append({"id": cid, "name": r.get("campaign_name") or cid, "status": m.get("status") or "ENABLED",
                           "type": campaign_type(r.get("objective")), "budget": m.get("budget", 0.0)})
-        out.append([cidx[cid], didx[d]] + numbers(r))
+        out.append([cidx[cid], didx[d]] + numbers(r, own_results))
     return {"start": start, "end": end, "days": days, "campaigns": camps, "rows": out, "missing": list(MISSING)}
 
 
-def q_insights(start, end):
+def q_insights(start, end, own_results=False):
     return {"level": "campaign", "time_increment": 1, "time_range": json.dumps({"since": start, "until": end}),
-            "fields": ",".join(INSIGHT_FIELDS), "limit": PAGE_LIMIT}
+            "fields": ",".join(INSIGHT_FIELDS + (["results"] if own_results else [])), "limit": PAGE_LIMIT}
 
 
-def fetch_days(store, act, first, last, *, http=None, meta=None):
+def fetch_days(store, act, first, last, *, http=None, meta=None, own_results=False):
     """Insights rows for first..last, in chunks of CHUNK_DAYS so no single answer is large."""
     rows = []
     for a, b in _chunks(first, last):
-        rows.extend(_pages(act + "/insights", q_insights(a, b), store, http=http))
+        rows.extend(_pages(act + "/insights", q_insights(a, b, own_results), store, http=http))
     return rows
 
 
@@ -443,11 +460,12 @@ def _chunks(first, last):
 
 # ── Campaign numbers, one day at a time (the Google side's day store) ───────
 
-def campaign_days(store, act, start, end, *, currency="USD", force=False, notes=None, stamps=None, http=None):
+def campaign_days(store, act, start, end, *, currency="USD", force=False, notes=None, stamps=None, http=None, own_results=False):
+    key = day_key(act, own_results)
     d0, d1 = dt.date.fromisoformat(start), dt.date.fromisoformat(end)
     days = [(d0 + dt.timedelta(days=i)).isoformat() for i in range((d1 - d0).days + 1)]
     try:
-        stored = store.get_gads_days(day_key(act), start, end)
+        stored = store.get_gads_days(key, start, end)
     except Exception as e:
         log.warning("meta: stored days could not be read (%s)", e)
         stored = {}
@@ -468,7 +486,7 @@ def campaign_days(store, act, start, end, *, currency="USD", force=False, notes=
                         raise
                     log.warning("meta: campaigns of %s unavailable (%s)", act, e)
                     meta = {}
-            rows = fetch_days(store, act, first, last, http=http)
+            rows = fetch_days(store, act, first, last, http=http, own_results=own_results)
         except AdsError as e:
             if not g._can_serve_stale(e):
                 raise
@@ -479,9 +497,9 @@ def campaign_days(store, act, start, end, *, currency="USD", force=False, notes=
                 notes.append(g.oldest([stamp[d] for d in g._span(first, last)]))
             log.warning("meta: serving stored days %s to %s (%s)", first, last, e)
             continue
-        fresh = g.split_days(parse_campaign_days(rows, first, last, meta))
+        fresh = g.split_days(parse_campaign_days(rows, first, last, meta, own_results))
         try:
-            store.put_gads_days(day_key(act), fresh)
+            store.put_gads_days(key, fresh)
         except Exception as e:
             log.warning("meta: could not store days (%s)", e)
         now = g._now_iso()

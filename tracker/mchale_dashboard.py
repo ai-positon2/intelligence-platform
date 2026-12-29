@@ -4,7 +4,8 @@ Each source answers on its own. One that is not connected or fails comes back as
 says so; no number is ever made up. The browser filters the dates, platform and campaign itself, so the payload carries daily rows:
 
   google / meta: {campaigns: [{id, name, status, type}], days: [...], rows: [[campaign index, day index, impressions, clicks, cost,
-                  conversions, conversion value], ...]}   (conversions on Meta are its lead results)
+                  conversions, conversion value], ...]}   (conversions are leads: on Meta its own lead events only, on Google without the
+                  MQLs and later sales stages, which are the same people counted again; google_leads_only says whether that could be done)
   whatconverts : tracker/mchale_whatconverts.report(): counts only, never a lead's name, phone or email.
 """
 from __future__ import annotations
@@ -13,6 +14,7 @@ import datetime as dt
 import logging
 import os
 import re
+from concurrent.futures import ThreadPoolExecutor
 
 from . import mchale_openai as openai_ads
 from . import mchale_reddit as reddit
@@ -26,7 +28,7 @@ META_NONE = "No Meta ad account is set up for McHale yet."
 
 
 def window(today=None, days=WINDOW_DAYS):
-    end = today or dt.date.today()
+    end = today or dt.datetime.now(wc.TZ).date()          # the accounts' own day: in UTC a new day (and week) would start on the evening before
     return (end - dt.timedelta(days=days - 1)).isoformat(), end.isoformat()
 
 
@@ -76,7 +78,7 @@ def meta(cfg, start, end, force=False, store=None):
         acct = meta_account(cfg, store)
         if not acct:
             return _off(META_NONE)
-        return _slim(m.campaign_days(store or paid_store, acct["id"], start, end, currency=acct.get("currency") or "USD", force=force))
+        return _slim(m.campaign_days(store or paid_store, acct["id"], start, end, currency=acct.get("currency") or "USD", force=force, own_results=True))
     except Exception as e:
         log.warning("mchale: meta read failed (%s)", e)
         return _off(str(e) if isinstance(e, m.AdsError) else "Meta Ads could not be read right now. Try again in a minute.")
@@ -102,6 +104,8 @@ def service_line(name):
         return "Design & Build"
     if re.search(r"landscap|lawn|maintenance|garden|tree|irrigation", n):
         return "Landscaping"
+    if "evergreen" in n:                          # campaigns for the whole company, not one service
+        return "Evergreen"
     return "Other"
 
 
@@ -111,6 +115,12 @@ GAQL_ASSET_GROUPS = ("SELECT campaign.name, campaign.advertising_channel_type, a
                      "metrics.cost_micros, metrics.conversions FROM asset_group WHERE segments.date BETWEEN '%s' AND '%s' AND metrics.impressions > 0")
 
 
+def _line(group, campaign):
+    """The service line of an ad group or asset group: a real service in its own name first, else what its campaign's name says."""
+    own = service_line(group)
+    return own if own not in ("Other", "Evergreen") else service_line(campaign) if service_line(campaign) != "Other" else own
+
+
 def service_rows(raw, group_key):
     """[[day, service line, impressions, clicks, cost, conversions], ...], only Non-Brand and Performance Max campaigns."""
     out = []
@@ -118,8 +128,7 @@ def service_rows(raw, group_key):
         c, g, m = r.get("campaign") or {}, r.get(group_key) or {}, r.get("metrics") or {}
         if campaign_type(c.get("name"), c.get("advertisingChannelType")) not in ("Non-Brand", "Performance Max"):
             continue
-        line = service_line(g.get("name")) if service_line(g.get("name")) != "Other" else service_line(c.get("name"))
-        out.append([(r.get("segments") or {}).get("date"), line, int(float(m.get("impressions") or 0)), int(float(m.get("clicks") or 0)),
+        out.append([(r.get("segments") or {}).get("date"), _line(g.get("name"), c.get("name")), int(float(m.get("impressions") or 0)), int(float(m.get("clicks") or 0)),
                     round(float(m.get("costMicros") or 0) / 1e6, 2), round(float(m.get("conversions") or 0), 2)])
     return out
 
@@ -152,15 +161,21 @@ GAQL_MQL_ASSET_GROUPS = ("SELECT campaign.name, campaign.advertising_channel_typ
                          "FROM asset_group WHERE segments.date BETWEEN '%s' AND '%s' AND metrics.conversions > 0")
 
 
-def _is_mql(raw):
-    return bool(re.search(r"\bmqls?\b|marketing qualified", str((raw.get("segments") or {}).get("conversionActionName") or ""), re.I))
+MQL = re.compile(r"\bmqls?\b|marketing qualified", re.I)
+# A lead's later steps, which Google counts as conversions of their own (HubSpot sends them back): the person is already in the leads.
+STAGES = re.compile(MQL.pattern + r"|\bsqls?\b|sales qualified|\bopportunit(?:y|ies)\b|\bhubspot\b.*\bcustomers?\b", re.I)
 
 
-def mql_rows(raw, group_key=None):
-    """Campaign level: [day, campaign name, status, channel, MQLs]. With a group key: [day, service line, MQLs] for Non-Brand and Performance Max."""
+def _action(raw):
+    return str((raw.get("segments") or {}).get("conversionActionName") or "")
+
+
+def mql_rows(raw, group_key=None, match=MQL):
+    """Campaign level: [day, campaign name, status, channel, MQLs]. With a group key: [day, service line, MQLs] for Non-Brand and Performance Max.
+    `match` picks the conversion actions by name."""
     out = []
     for r in raw:
-        if not _is_mql(r):
+        if not match.search(_action(r)):
             continue
         c, m = r.get("campaign") or {}, r.get("metrics") or {}
         day, n = (r.get("segments") or {}).get("date"), round(float(m.get("conversions") or 0), 2)
@@ -170,8 +185,33 @@ def mql_rows(raw, group_key=None):
         if campaign_type(c.get("name"), c.get("advertisingChannelType")) not in ("Non-Brand", "Performance Max"):
             continue
         g = (r.get(group_key) or {}).get("name")
-        out.append([day, service_line(g) if service_line(g) != "Other" else service_line(c.get("name")), n])
+        out.append([day, _line(g, c.get("name")), n])
     return out
+
+
+def take_out(rows, stages, key, col):
+    """Subtract stage conversions ([key, count] pairs) from the conversions in column `col` of the rows with the same key, never below zero."""
+    left = {}
+    for k, n in stages:
+        left[k] = left.get(k, 0) + n
+    for r in rows:
+        k = key(r)
+        if left.get(k) and r[col]:
+            off = min(r[col], left[k])
+            r[col], left[k] = round(r[col] - off, 2), left[k] - off
+
+
+def leads_only(google_part, lines_part, mql_part):
+    """Take the MQLs and later stages out of the Google conversions, in place, so a person counts once. True when it could be done everywhere."""
+    st = mql_part.pop("stages", None)
+    if not st:
+        return False
+    if google_part.get("connected"):
+        c, d = google_part["campaigns"], google_part["days"]
+        take_out(google_part["rows"], [((r[0], r[1]), r[4]) for r in st["campaigns"]], lambda r: (d[r[1]], c[r[0]]["name"]), 5)
+    if lines_part.get("connected"):
+        take_out(lines_part["rows"], [((r[0], r[1]), r[2]) for r in st["lines"]], lambda r: (r[0], r[1]), 5)
+    return st["complete"]
 
 
 def google_mql(cfg, start, end, store=None, search=None):
@@ -183,23 +223,32 @@ def google_mql(cfg, start, end, store=None, search=None):
         return _off(problem or GOOGLE_NOT_CONNECTED)
     search = search or (lambda q: g.search(cid, q, store or paid_store))
     try:
-        camp = mql_rows(search(GAQL_MQL_CAMPAIGNS % (start, end)))
+        raw = search(GAQL_MQL_CAMPAIGNS % (start, end))
+        camp = mql_rows(raw)
+        stages = {"campaigns": mql_rows(raw, match=STAGES), "lines": [], "complete": True}
     except Exception as e:
         log.warning("mchale: mql read failed (%s)", e)
         return _off(str(e) if isinstance(e, g.AdsError) else "Google Ads MQLs could not be read right now.")
     lines = []
     for q, k in ((GAQL_MQL_AD_GROUPS, "adGroup"), (GAQL_MQL_ASSET_GROUPS, "assetGroup")):
         try:
-            lines += mql_rows(search(q % (start, end)), k)
+            raw = search(q % (start, end))
+            lines += mql_rows(raw, k)
+            stages["lines"] += mql_rows(raw, k, STAGES)
         except Exception as e:
+            stages["complete"] = False
             log.info("mchale: mql lines not read (%s)", e)
-    return {"connected": True, "problem": None, "campaigns": camp, "lines": lines}
+    return {"connected": True, "problem": None, "campaigns": camp, "lines": lines, "stages": stages}
 
 
 def payload(cfg, force=False, today=None):
     start, end = window(today)
-    return {"start": start, "end": end, "google": google(cfg, start, end, force), "meta": meta(cfg, start, end, force),
-            "google_lines": google_lines(cfg, start, end), "whatconverts": wc.report(start, end, force=force),
-            "google_mql": google_mql(cfg, start, end),
-            "reddit": reddit.report(start, end, force=force),
-            "openai": openai_ads.report(start, end, force=force)}
+    jobs = {"google": lambda: google(cfg, start, end, force), "meta": lambda: meta(cfg, start, end, force),
+            "google_lines": lambda: google_lines(cfg, start, end), "whatconverts": lambda: wc.report(start, end, force=force),
+            "google_mql": lambda: google_mql(cfg, start, end), "reddit": lambda: reddit.report(start, end, force=force),
+            "openai": lambda: openai_ads.report(start, end, force=force)}
+    with ThreadPoolExecutor(max_workers=len(jobs)) as pool:          # each source answers on its own, so they are asked together
+        asked = {k: pool.submit(f) for k, f in jobs.items()}
+        out = {k: f.result() for k, f in asked.items()}
+    out["google_leads_only"] = leads_only(out["google"], out["google_lines"], out["google_mql"])
+    return dict(out, start=start, end=end)
