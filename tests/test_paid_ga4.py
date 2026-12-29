@@ -370,12 +370,22 @@ def test_status_says_what_is_missing_and_lists_the_properties(client_env, monkey
     s = client_as(STAFF).get(API + "/status").get_json()
     assert s["state"] == "not_connected" and s["isAdmin"] is False
     monkeypatch.setattr(store, "token_status", lambda p: {"connected_by": ADMIN})
-    assert [p["id"] for p in g.status(lambda: PROPS)["properties"]] == ["111", "333", "222"]
+    assert [p["id"] for p in g.status(lambda: PROPS, lambda: None)["properties"]] == ["111", "333", "222"]
     assert g.status(lambda: [])["state"] == "no_properties"
 
     def refused():
         raise g.AnalyticsError("Google Analytics said: API disabled")
     assert g.status(refused)["state"] == "error" and "API disabled" in g.status(refused)["detail"]
+    listed = g.status(lambda: PROPS, refused)                     # the list reads but reports are refused: not "connected"
+    assert listed["state"] == "error" and "API disabled" in listed["detail"]
+
+
+def test_the_data_api_check_reads_no_property():
+    api = Api()
+    g.check_data_api(token=lambda: "tok", request=api)
+    assert [c[:2] for c in api.calls] == [("GET", "https://analyticsdata.googleapis.com/v1beta/properties/0/metadata")]
+    with pytest.raises(g.AnalyticsError):
+        g.check_data_api(token=lambda: "tok", request=Api(status=403))
 
 
 def test_only_an_admin_connects_or_disconnects(client_env, monkeypatch):

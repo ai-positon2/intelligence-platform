@@ -3,6 +3,8 @@
 {% block head %}
 <style>
   .pm-cfa .cf-src-pop{left:0;right:auto}
+  .pm-cfa .cf-src>span:last-child{min-width:0;overflow-wrap:anywhere}
+  .cf-src-fix{font-size:12px;font-weight:600;color:var(--pm-a)}
   #connectError{margin:0 0 16px;max-width:none}
   .cf-src-acts{display:flex;gap:8px;padding:4px 0 12px}
   .cf-src-acts a,.cf-src-acts button{font-size:12px;padding:7px 12px}
@@ -53,6 +55,6 @@
 </div>
 {% endblock %}
 {% block scripts %}
-<script src="{{ url_for('static', filename='js/ga4_agent.js') }}?v=1"></script>
+<script src="{{ url_for('static', filename='js/ga4_agent.js') }}?v=2"></script>
 <script src="{{ url_for('static', filename='js/gsc_agent.js') }}?v=2"></script>
 {% endblock %}

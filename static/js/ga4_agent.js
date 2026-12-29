@@ -25,7 +25,12 @@ window.CHAT_AGENT={
     }
     else if(s.state==="not_connected") line='<span class="st">Not connected yet'+(s.isAdmin?'':'. Ask an admin to connect it.')+'</span>';
     else if(s.state==="no_properties") line='<span class="st">The connected account sees no Analytics properties. Give it the Viewer role under Admin, Property access management.</span>';
-    else if(s.state==="error") line='<span class="st">'+esc(s.detail||"Google Analytics could not be read.")+'</span>';
+    else if(s.state==="error"){
+      /* Google's message for an API that is switched off carries the address of the page that switches it on: shown as a link. */
+      var on=/https:\/\/console\.(?:developers|cloud)\.google\.com\/[^\s"'<>]+/.exec(s.detail||"");
+      line='<span class="st">'+esc(s.detail||"Google Analytics could not be read.")+'</span>'+
+        (on?'<br><a class="cf-src-fix" href="'+esc(on[0])+'" target="_blank" rel="noopener">Open the page that switches it on</a>':'');
+    }
     else line='<span class="st">The Google sign-in client is not set on the server yet.</span>';
     if(s.isAdmin&&s.state&&s.state!=="not_configured"){
       act='<a class="pm-btn-ghost" href="'+API+'/connect">'+(s.state==="not_connected"?"Connect":"Reconnect")+'</a>';
